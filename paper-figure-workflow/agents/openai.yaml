@@ -1,0 +1,4 @@
+interface:
+  display_name: "论文图文协同"
+  short_description: "结合论文论点和上下文设计图表，并联合核验科学内容与阅读效果"
+  default_prompt: "使用 $paper-figure-workflow 审阅论文上下文，设计并验证与章节论点一致的图表。"

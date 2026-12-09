@@ -1,0 +1,110 @@
+{
+  "module_id": "paper-figure-in-place-patcher",
+  "version": "3.2.0-harness",
+  "agent_workflow": "paper-figure-workflow/SKILL.md",
+  "gate": "paper-figure-workflow/scripts/workflow_guard.py",
+  "templates": "paper-figure-workflow/templates",
+  "runtime_lock": "runtime-lock.json",
+  "plugin_manifest": ".codex-plugin/plugin.json",
+  "cli": {
+    "entry": "harness/cli.py",
+    "invoke": ["python3", "harness/cli.py"],
+    "commands": [
+      "doctor",
+      "survey",
+      "render-scene",
+      "list-slots",
+      "prepare-asset",
+      "validate-svg",
+      "export-pptx",
+      "merge-text",
+      "patch-pdf",
+      "audit-preservation",
+      "self-test"
+    ],
+    "exit_codes": {
+      "0": "command completed or required checks passed",
+      "2": "invalid input, failed check, or test failure"
+    }
+  },
+  "runtime": {
+    "python": ">=3.9",
+    "packages": ["PyMuPDF", "Pillow", "matplotlib"],
+    "optional_packages": ["fontTools", "python-pptx"],
+    "guard_packages": ["Python standard library"],
+    "backends": {
+      "primary": "rich-svg-pymupdf",
+      "optional_render": "chrome-html",
+      "optional_editable_pptx": "pptx-ooxml"
+    }
+  },
+  "capabilities": [
+    "non-mutating runtime doctor and module SHA-256 integrity verification (passive browser detection)",
+    "source SHA-256, caption survey, verified blank ROI and annotated previews",
+    "v3 publication-grade declarative vector canvas: academic themes, PDF axial vector gradients, layered vector elevation, local scientific icons, 2.5D tensor/encoder/group-bar/dual-curve/vector-parallelogram motifs, rounded orthogonal & Bezier connectors",
+    "static SVG vector purity validation (zero unauthorized raster contamination, compound path integrity, unique IDs)",
+    "post-skeleton semantic visual slot extraction and deterministic transparent icon preparation (border-connected flood-fill matting preserving interior whites, tight trim, >=300 DPI verification, graceful vector fallback)",
+    "zero-PowerPoint native editable OOXML PPTX compilation preserving compound holes, back-to-front depth, live text and explicitly declared transparent icon pictures",
+    "figure-text separation and coordinate-mapped live text restoration onto static vector SVG",
+    "incremental native-size PDF placement with byte-prefix validation",
+    "independent six-property preservation evidence with 144 and 300 DPI outside-ROI comparisons",
+    "protected plan contracts, revision and failure history, independent multi-reviewer release"
+  ],
+  "input_contract": {
+    "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
+    "plan": "Run-local .workflow/plan.json pinned to the source and the skill",
+    "scientific_evidence": "Original supplied context, measurements, or authorized reference figures",
+    "scene": "Declarative v3 (or v2 backward-compatible) JSON plus any local explicitly supplied assets",
+    "placements": {
+      "source_sha256": "Required SHA-256 of the originally surveyed PDF",
+      "placements": [
+        {
+          "figure_id": "Figure 1",
+          "page": "1-based page index",
+          "roi_pt": ["x0", "y0", "x1", "y1"],
+          "figure_pdf": "Path relative to the placement manifest or absolute",
+          "figure_sha256": "Required SHA-256 of the one-page figure PDF"
+        }
+      ],
+      "coordinates": "Visible-page upper-left origin and points"
+    }
+  },
+  "output_contract": {
+    "deliverable_partitions": [
+      "deliverables/patched_paper/",
+      "deliverables/figures/",
+      "deliverables/editable_sources/",
+      "deliverables/qa_and_advisory/"
+    ],
+    "work_area": ["scratch/", "withdrawn/", ".workflow/"],
+    "survey": ["survey.json", "survey-page-NNN.png"],
+    "scene": [
+      "figure.svg",
+      "figure.pdf",
+      "figure.png",
+      "debug_overlay.png",
+      "svg_validation.json",
+      "geometry_audit.json",
+      "optional figure.pptx"
+    ],
+    "preservation": ["preservation.json", "hashed check evidence"],
+    "original_pdf": "Read-only source. A patched paper is a separate incrementally appended output."
+  },
+  "hard_blockers": [
+    {"id": "requires_manuscript_change", "action": "Hold the affected plate and report the exact scope change"},
+    {"id": "blocked_missing_data", "action": "Record the specific missing data per figure and continue eligible figures"},
+    {"id": "unverifiable_slot_or_pdf", "action": "Check locally, then hold the affected patch when its placement or preservation cannot be proved"},
+    {"id": "missing_required_runtime", "action": "Report the missing capability if no compatible local runtime is available"},
+    {"id": "unresolved_review_or_audit_failure", "action": "Keep the candidate out of formal delivery"}
+  ],
+  "boundaries": {
+    "modes": ["figures_only", "standalone_figures", "manuscript_revision", "workflow_maintenance"],
+    "default_mode": "figures_only",
+    "science": "Agent roles validate evidence, stylistics and blind-read the figures; numerical data must come from supplied traceable sources.",
+    "survey": "Automatic discovery is caption- and layout-based. Raster-only, nonmatching labels and ambiguous or occupied slots require agent verification.",
+    "overlay": "PDF page operators are pure vector (including PDF Type-2 axial shading gradients) with optional embedded raster decorations explicitly declared in the scene.",
+    "gate": "Plan and receipt integrity and evidence coverage; cooperative agents enforce scope.",
+    "network": "Local offline operation; no external original-paper retrieval from this module.",
+    "dependencies": "Headless Python toolchain with zero desktop PowerPoint or LibreOffice dependency."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "paper-figure-in-place-patcher",
+  "version": "3.2.0-harness",
+  "description": "Inspect and reconstruct manuscript figure slots with vector scene rendering, editable PPTX and independent PDF preservation evidence.",
+  "skills": "./",
+  "keywords": ["scientific-figures", "svg", "pdf", "editable-pptx", "offline"],
+  "interface": {
+    "displayName": "Paper Figure Workflow",
+    "shortDescription": "科研配图、矢量核验与原位 PDF 回填",
+    "longDescription": "Render editable academic figures locally, verify the scene and SVG, create native editable PPTX, and audit manuscript preservation.",
+    "category": "Productivity",
+    "capabilities": ["Write", "Interactive"],
+    "defaultPrompt": "Use paper-figure-workflow to produce and verify an editable scientific figure."
+  }
+}

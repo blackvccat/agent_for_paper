@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "module_id": "paper-figure-in-place-patcher",
+  "module_version": "3.2.0-harness",
+  "python": {"minimum": "3.9", "tested": "3.9.6"},
+  "packages": {
+    "PyMuPDF": {"import": "fitz", "minimum": "1.26.5", "tested": "1.26.5", "required": true},
+    "Pillow": {"import": "PIL", "minimum": "11.3.0", "tested": "11.3.0", "required": true},
+    "matplotlib": {"import": "matplotlib", "minimum": "3.9.4", "tested": "3.9.4", "required": true},
+    "fontTools": {"import": "fontTools", "minimum": "4.60.2", "tested": "4.60.2", "required": false},
+    "python-pptx": {"import": "pptx", "minimum": "1.0.2", "tested": "1.0.2", "required": false}
+  },
+  "backends": {
+    "rich-svg-pymupdf": {"required": true, "uses": ["PyMuPDF", "Pillow", "matplotlib"]},
+    "chrome-html": {"required": false, "uses": ["PyMuPDF", "Pillow", "matplotlib"], "browser_env": "PAPER_FIGURE_CHROME"},
+    "pptx-ooxml": {"required": false, "uses": ["fontTools", "python-pptx"]}
+  },
+  "integrity_index": "入口核验.json",
+  "environment_changes": "none"
+}

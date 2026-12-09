@@ -1,0 +1,61 @@
+{
+  "format_version": 2,
+  "package": "paper-figure-in-place-patcher",
+  "version": "3.2.0-harness",
+  "entry": "AGENTS.md",
+  "manifest": "module.json",
+  "runtime_lock": "runtime-lock.json",
+  "plugin": ".codex-plugin/plugin.json",
+  "workflow": "paper-figure-workflow/SKILL.md",
+  "guard": "paper-figure-workflow/scripts/workflow_guard.py",
+  "cli": "harness/cli.py",
+  "runtime": {
+    "python": ">=3.9",
+    "packages": [
+      "PyMuPDF",
+      "Pillow",
+      "matplotlib"
+    ],
+    "optional_packages": [
+      "fontTools",
+      "python-pptx"
+    ],
+    "guard_packages": [
+      "Python standard library"
+    ]
+  },
+  "files": {
+    ".codex-plugin/plugin.json": "4b254cc57d94aff4acfd83d2aa65f0ba2b3c501cfb05505a34367e629ded455a",
+    "AGENTS.md": "1b69c343f757b4cb55f383c96391a5905bef1a1d9246b20c8213c503705d37f9",
+    "harness/__init__.py": "0d22d3cb8e9be24c01c1195f0eb26804a01f64c4dc11704a6a23022538d562f0",
+    "harness/asset_slots.py": "1b329a11d5fa3589365c1a7e87c55653c4a3fbe293ebd3ad4131a0094e5fa5f0",
+    "harness/canvas_engine.py": "e15bd2d34d0a3632040568d4442b8aedbd0d14cd76505d2b0c8d0dcbebfb1b97",
+    "harness/canvas_geometry.py": "fc9ffc324983cbfc9eaf3c9946fc1898318b94b808d2bf4c00db6f52bafb8495",
+    "harness/cli.py": "04af81aead41cf10da3f1171b226690cf59b654c9fda99f859896d1911bc5f5b",
+    "harness/doctor.py": "09a8576e754803e705c2f9113242963923920f953c7c36745c700bc6fca0bb2e",
+    "harness/icons.py": "fd451fdc0e25370a274fb1c15b81f730e00c495c0e3fdbaf5190ad9af441a574",
+    "harness/pdf_patcher.py": "4cc9e2e216deb433f2fb95e8c368acd10bd4e8c55ef156e9143622dec278059e",
+    "harness/pptx_exporter.py": "382b4913e615bdf78bad9dd335d00879cb6d48150108eb37b9458d654350e3b7",
+    "harness/preservation_audit.py": "6a50afed8f20429e553f67d185e25e5b9ecd45757472a7a355cd7018943f50d3",
+    "harness/render_backends.py": "bee4d58618890ead429b8091c1a4a7e9038ab5c313731bb9023a36133d08283e",
+    "harness/rich_canvas.py": "efb1c457ccf92568719f7a47765f739e2a520b7878647b7ca8d13a1f438e28aa",
+    "harness/survey_pdf.py": "a34f679d8de9c438a72d2d2475b6dbcc36a1d76422686a11eb1ab8a61665ad3e",
+    "harness/svg_validator.py": "10fc69f994ac4b946ad8a7ca951f737d426cd3bf0a0d718326518933a4516120",
+    "harness/test_harness.py": "1c2ac9a123bb6147d2357da361f113c346f62457b76ecb54fdf016c5a9183081",
+    "harness/text_manifest.py": "5ce4c0d221eb894a35ff8f1fc77a13e32bda53b26c749db7559670f4b06f2c5c",
+    "harness/themes.py": "742a000a9c028f2723748a287548d9d7061fd9d70ca339422322da3370a3b82c",
+    "module.json": "6925282feb341e6779673e3956af3dcf9dcfe53c056901d7a3e13b9cc5901a91",
+    "paper-figure-workflow/SKILL.md": "f3c1f1d33e707c7e11f6a7ea27c3d7ca1ddf02f5324bef3392e7fc33fdcc7b3c",
+    "paper-figure-workflow/agents/openai.yaml": "6d0b9f455688d6ed50beb65eb854dee0936efcf7a913d722e6ea60efc08c9a69",
+    "paper-figure-workflow/scripts/test_workflow_guard.py": "91abb7872d13afc9039f4add0e92e0cb9824bf562e2a3779dcf3cec54fd6b5f7",
+    "paper-figure-workflow/scripts/workflow_guard.py": "8a505f355a65a0ad8416d13bdc37f5c33182d5b2048d4b1cd5d9fa87fef7516f",
+    "paper-figure-workflow/templates/plan.template.json": "838d1d37bd1c117a5c88a4a2b3e22d79b338f31dad2eb56126d2a0cb24544a40",
+    "paper-figure-workflow/templates/preservation.template.json": "55b9c8bb4cc7e7b526fd2e5a0fb98419fbfd4cf0b32d6eaae2910af1ff37b031",
+    "paper-figure-workflow/templates/review.template.json": "d3ad9ac05ec80bdd45c54a1626237acd083900cdfb7ab3710686d1bdfa2ce531",
+    "paper-figure-workflow/templates/scene.template.json": "dbfc0c3b41290714a3d595fd767ee31278846988c04f53113827dba4d1e49e84",
+    "paper-figure-workflow/templates/self_check.template.json": "9252e61a260995c991a27419b4b9439fe1dca65e51df3a05189ad6903577ad87",
+    "runtime-lock.json": "a1ed1dd143c06ebec3f4ad98579bff1139e6b6fc3899bca5d346235dc4060f2f"
+  },
+  "distribution": "all_listed_module_files_are_regular_files",
+  "scope": "Reusable module, templates and tests. Manuscripts, datasets and task-specific ledgers are outside this distributable snapshot."
+}

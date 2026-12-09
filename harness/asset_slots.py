@@ -1,0 +1,338 @@
+"""Deterministic semantic visual slot manifest extraction and transparent icon post-processing.
+
+Implements Route B ("Pure-Vector Skeleton First -> Semantic Slot Asset Enrichment"):
+1. Extracts bounded visual slots (`asset_slot`) from a verified pure-vector Scene IR,
+   generating strict prompt contracts (locked theme hex palette, zero embedded text,
+   pure solid white background, exact aspect ratio).
+2. Post-processes images returned by any external image-generation skill:
+   - Border-connected flood-fill background removal (preserves interior whites!)
+   - Anti-aliased edge feathering + color defringing (eliminates white halos on gradients)
+   - Tight transparent margin trim + aspect-preserving `contain` bbox fit
+   - Effective DPI validation (>= min_dpi) and clean LANCZOS downsampling (<= max_dpi)
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from hashlib import sha256
+import json
+import math
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from PIL import Image
+
+from .themes import load_theme
+
+
+def _finite_bbox(bbox):
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        raise ValueError("bbox_pt must be [x0, y0, x1, y1]")
+    vals = [float(v) for v in bbox]
+    if any(not math.isfinite(v) for v in vals) or vals[2] <= vals[0] or vals[3] <= vals[1]:
+        raise ValueError(f"Invalid bbox_pt: {bbox!r}")
+    return tuple(vals)
+
+
+def contain_rect(bbox_pt, img_w, img_h):
+    """Compute centered aspect-ratio-preserving sub-rectangle inside bbox_pt."""
+    x0, y0, x1, y1 = _finite_bbox(bbox_pt)
+    if img_w <= 0 or img_h <= 0:
+        raise ValueError("Image dimensions must be positive")
+    box_w, box_h = x1 - x0, y1 - y0
+    scale = min(box_w / img_w, box_h / img_h)
+    fit_w, fit_h = img_w * scale, img_h * scale
+    fx0 = x0 + (box_w - fit_w) / 2.0
+    fy0 = y0 + (box_h - fit_h) / 2.0
+    return (fx0, fy0, fx0 + fit_w, fy0 + fit_h)
+
+
+def extract_asset_slots(scene_path, out_path=None):
+    """Extract all semantic visual slots declared in a Scene IR JSON."""
+    source = Path(scene_path).resolve(strict=True)
+    spec = json.loads(source.read_text(encoding="utf-8"))
+    theme_name = spec.get("theme", "academic_editorial")
+    theme = load_theme(theme_name)
+    palette = {**theme["palette"], **spec.get("palette", {})}
+    slots = []
+    for obj in spec.get("objects", []):
+        meta = obj.get("asset_slot")
+        if not meta:
+            continue
+        if not isinstance(meta, dict) or not meta.get("semantic_subject"):
+            raise ValueError(f"asset_slot on {obj.get('id')!r} requires a non-empty semantic_subject")
+        x0, y0, x1, y1 = _finite_bbox(obj["bbox"])
+        w_pt, h_pt = x1 - x0, y1 - y0
+        ratio = round(w_pt / h_pt, 4)
+        slot_palette = meta.get("palette") or [
+            palette.get("accent", "#107C7A"),
+            palette.get("ink", "#162B3D"),
+            palette.get("outline", "#AEC0CF"),
+        ]
+        style = meta.get(
+            "style",
+            "clean flat-isometric academic editorial vector-style icon, crisp uniform linework, subtle soft shading",
+        )
+        subject = str(meta["semantic_subject"]).strip()
+        target_dpi = int(meta.get("target_dpi", 600))
+        min_w_px = max(512, math.ceil(w_pt / 72.0 * target_dpi))
+        min_h_px = max(512, math.ceil(h_pt / 72.0 * target_dpi))
+        prompt = (
+            f"Create a single isolated scientific diagram icon representing: {subject}. "
+            f"Visual style: {style}. "
+            f"Color palette strictly limited to: {', '.join(slot_palette)}. "
+            f"Composition: centered single icon filling ~85% of the frame with clean margin, "
+            f"aspect ratio approximately {w_pt:.1f}:{h_pt:.1f}. "
+            f"Hard constraints: PURE SOLID WHITE (#FFFFFF) background with no frame/border/drop-shadow box; "
+            f"STRICTLY ZERO text, ZERO letters, ZERO numbers, ZERO labels, ZERO watermarks."
+        )
+        slots.append({
+            "id": obj["id"],
+            "parent": obj.get("parent"),
+            "current_type": obj.get("type"),
+            "fallback_primitive": meta.get("fallback_primitive", obj.get("type")),
+            "bbox_pt": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
+            "size_pt": [round(w_pt, 3), round(h_pt, 3)],
+            "aspect_ratio": ratio,
+            "recommended_min_px": [min_w_px, min_h_px],
+            "semantic_subject": subject,
+            "palette": slot_palette,
+            "style": style,
+            "prompt": prompt,
+        })
+    manifest = {
+        "status": "pass",
+        "schema_version": 1,
+        "scene": str(source),
+        "scene_sha256": sha256(source.read_bytes()).hexdigest(),
+        "theme": theme_name,
+        "slot_count": len(slots),
+        "slots": slots,
+    }
+    if out_path:
+        dest = Path(out_path).resolve()
+        if dest == source:
+            raise ValueError("Slot manifest output aliases the scene JSON")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return manifest
+
+
+def _median_border_rgb(pixels, width, height):
+    samples = []
+    step_x = max(1, width // 64)
+    step_y = max(1, height // 64)
+    for x in range(0, width, step_x):
+        samples.append(pixels[x, 0][:3])
+        samples.append(pixels[x, height - 1][:3])
+    for y in range(0, height, step_y):
+        samples.append(pixels[0, y][:3])
+        samples.append(pixels[width - 1, y][:3])
+    samples.sort()
+    rs = sorted(c[0] for c in samples)
+    gs = sorted(c[1] for c in samples)
+    bs = sorted(c[2] for c in samples)
+    mid = len(samples) // 2
+    return (rs[mid], gs[mid], bs[mid])
+
+
+def _color_dist(rgb, ref):
+    return max(abs(rgb[0] - ref[0]), abs(rgb[1] - ref[1]), abs(rgb[2] - ref[2]))
+
+
+def _remove_border_background(rgba_img, bg_tolerance=28, feather=22):
+    """Remove only border-connected background pixels, preserving interior whites."""
+    width, height = rgba_img.size
+    px = rgba_img.load()
+    # Respect already-transparent inputs if border pixels are predominantly transparent
+    border_alphas = []
+    for x in range(0, width, max(1, width // 40)):
+        border_alphas.extend((px[x, 0][3], px[x, height - 1][3]))
+    for y in range(0, height, max(1, height // 40)):
+        border_alphas.extend((px[0, y][3], px[width - 1, y][3]))
+    if border_alphas and sum(a < 16 for a in border_alphas) / len(border_alphas) >= 0.75:
+        return rgba_img, None, False
+
+    bg_rgb = _median_border_rgb(px, width, height)
+    visited = bytearray(width * height)
+    bg_mask = bytearray(width * height)
+    queue = deque()
+
+    def try_seed(x, y):
+        idx = y * width + x
+        if visited[idx]:
+            return
+        r, g, b, a = px[x, y]
+        if a < 16 or _color_dist((r, g, b), bg_rgb) <= bg_tolerance:
+            visited[idx] = 1
+            bg_mask[idx] = 1
+            queue.append((x, y))
+
+    for x in range(width):
+        try_seed(x, 0)
+        try_seed(x, height - 1)
+    for y in range(height):
+        try_seed(0, y)
+        try_seed(width - 1, y)
+
+    while queue:
+        cx, cy = queue.popleft()
+        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+            if 0 <= nx < width and 0 <= ny < height:
+                idx = ny * width + nx
+                if not visited[idx]:
+                    r, g, b, a = px[nx, ny]
+                    if a < 16 or _color_dist((r, g, b), bg_rgb) <= bg_tolerance:
+                        visited[idx] = 1
+                        bg_mask[idx] = 1
+                        queue.append((nx, ny))
+
+    # Zero alpha for confirmed background pixels
+    for y in range(height):
+        row = y * width
+        for x in range(width):
+            if bg_mask[row + x]:
+                r, g, b, _ = px[x, y]
+                px[x, y] = (r, g, b, 0)
+
+    # Anti-aliased soft edge feathering + color defringing for 1-2px halo removal
+    if feather > 0:
+        band = bg_tolerance + feather
+        boundary = []
+        for y in range(height):
+            row = y * width
+            for x in range(width):
+                if bg_mask[row + x]:
+                    continue
+                if any(
+                    0 <= nx < width and 0 <= ny < height and bg_mask[ny * width + nx]
+                    for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+                ):
+                    boundary.append((x, y))
+        for x, y in boundary:
+            r, g, b, a = px[x, y]
+            dist = _color_dist((r, g, b), bg_rgb)
+            if dist < band:
+                ratio = max(0.0, min(1.0, (dist - bg_tolerance * 0.5) / max(1.0, band - bg_tolerance * 0.5)))
+                new_a = round(a * ratio)
+                if new_a <= 8:
+                    px[x, y] = (r, g, b, 0)
+                else:
+                    # Un-mix background color from semi-transparent edge pixel (defringe)
+                    inv = max(0.25, ratio)
+                    nr = max(0, min(255, round((r - bg_rgb[0] * (1.0 - inv)) / inv)))
+                    ng = max(0, min(255, round((g - bg_rgb[1] * (1.0 - inv)) / inv)))
+                    nb = max(0, min(255, round((b - bg_rgb[2] * (1.0 - inv)) / inv)))
+                    px[x, y] = (nr, ng, nb, new_a)
+
+    return rgba_img, list(bg_rgb), True
+
+
+def prepare_slot_asset(
+    raw_image_path,
+    output_png_path,
+    bbox_pt,
+    *,
+    min_dpi=300.0,
+    max_dpi=900.0,
+    remove_bg=True,
+    bg_tolerance=28,
+    feather=24,
+    pad_ratio=0.03,
+    report_path=None,
+):
+    """Clean, transparent-key, trim, DPI-check, and atomically write a slot PNG."""
+    source = Path(raw_image_path).resolve(strict=True)
+    dest = Path(output_png_path).absolute()
+    if dest.resolve() == source or (dest.exists() and dest.samefile(source)):
+        raise ValueError("Prepared asset output aliases the raw input image")
+    if dest.suffix.lower() != ".png":
+        raise ValueError("Prepared slot asset must be saved as a .png file")
+
+    x0, y0, x1, y1 = _finite_bbox(bbox_pt)
+    if min_dpi <= 0 or max_dpi < min_dpi:
+        raise ValueError("Invalid min_dpi / max_dpi bounds")
+
+    with Image.open(source) as raw:
+        raw.load()
+        orig_size = raw.size
+        rgba = raw.convert("RGBA")
+
+    bg_rgb = None
+    bg_removed = False
+    if remove_bg:
+        rgba, bg_rgb, bg_removed = _remove_border_background(rgba, bg_tolerance=bg_tolerance, feather=feather)
+
+    # Tightly trim fully transparent outer margin
+    alpha_bbox = rgba.getchannel("A").getbbox()
+    if alpha_bbox is None:
+        raise ValueError("Image became completely transparent after background removal")
+    trimmed = rgba.crop(alpha_bbox)
+    tw, th = trimmed.size
+
+    # Add subtle breathing padding so edge pixels are never clipped by renderers
+    pad_px = max(2, round(max(tw, th) * max(0.0, float(pad_ratio))))
+    padded = Image.new("RGBA", (tw + 2 * pad_px, th + 2 * pad_px), (0, 0, 0, 0))
+    padded.paste(trimmed, (pad_px, pad_px))
+
+    # Compute exact aspect-preserving fit inside bbox_pt
+    fx0, fy0, fx1, fy1 = contain_rect((x0, y0, x1, y1), padded.width, padded.height)
+    fit_w_pt, fit_h_pt = fx1 - fx0, fy1 - fy0
+
+    # Downsample cleanly if excessively high DPI (keeps PDF/PPTX compact and sharp)
+    cur_dpi_x = padded.width / (fit_w_pt / 72.0)
+    cur_dpi_y = padded.height / (fit_h_pt / 72.0)
+    cur_dpi = min(cur_dpi_x, cur_dpi_y)
+    if cur_dpi > max_dpi:
+        scale = max_dpi / cur_dpi
+        new_w = max(1, round(padded.width * scale))
+        new_h = max(1, round(padded.height * scale))
+        resampling = getattr(Image, "Resampling", Image).LANCZOS
+        padded = padded.resize((new_w, new_h), resampling)
+
+    eff_dpi_x = padded.width / (fit_w_pt / 72.0)
+    eff_dpi_y = padded.height / (fit_h_pt / 72.0)
+    eff_dpi = min(eff_dpi_x, eff_dpi_y)
+    if eff_dpi + 1e-6 < min_dpi:
+        raise ValueError(
+            f"Prepared asset effective DPI ({eff_dpi:.1f}) is below required min_dpi ({min_dpi:.1f})"
+        )
+
+    alpha_data = padded.getchannel("A").getdata()
+    transparent_px = sum(1 for a in alpha_data if a < 16)
+    transparent_ratio = transparent_px / max(1, padded.width * padded.height)
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=dest.parent, prefix=".slot-asset-", suffix=".png", delete=False) as handle:
+        stage = Path(handle.name)
+        try:
+            padded.save(stage, format="PNG", optimize=True)
+            handle.close()
+            os.replace(stage, dest)
+        finally:
+            stage.unlink(missing_ok=True)
+
+    report = {
+        "status": "pass",
+        "source": str(source),
+        "source_sha256": sha256(source.read_bytes()).hexdigest(),
+        "output": str(dest),
+        "sha256": sha256(dest.read_bytes()).hexdigest(),
+        "original_size_px": list(orig_size),
+        "output_size_px": [padded.width, padded.height],
+        "bbox_pt": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
+        "fit_bbox_pt": [round(fx0, 3), round(fy0, 3), round(fx1, 3), round(fy1, 3)],
+        "effective_dpi": round(eff_dpi, 1),
+        "min_dpi": float(min_dpi),
+        "background_removed": bg_removed,
+        "detected_bg_rgb": bg_rgb,
+        "transparent_ratio": round(transparent_ratio, 4),
+    }
+    if report_path:
+        rp = Path(report_path).resolve()
+        if rp in {source, dest.resolve()}:
+            raise ValueError("Asset report path aliases source or output image")
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report

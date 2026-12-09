@@ -1,0 +1,571 @@
+{
+  "scene_version": 3,
+  "canvas_pt": [
+    540,
+    320
+  ],
+  "theme": "academic_editorial",
+  "safe_margin_pt": 8,
+  "min_text_pt": 8,
+  "min_math_pt": 6,
+  "groups": [
+    {
+      "id": "input",
+      "bbox": [
+        16,
+        59,
+        168,
+        280
+      ],
+      "gradient": true,
+      "elevation": 2,
+      "accent_bar": {
+        "position": "top",
+        "color": "accent"
+      },
+      "badge": {
+        "text": "01",
+        "bbox": [
+          27,
+          73,
+          53,
+          90
+        ]
+      }
+    },
+    {
+      "id": "encode",
+      "bbox": [
+        194,
+        59,
+        346,
+        280
+      ],
+      "gradient": true,
+      "elevation": 2,
+      "accent_bar": {
+        "position": "top",
+        "color": "secondary"
+      },
+      "badge": {
+        "text": "02",
+        "bbox": [
+          205,
+          73,
+          231,
+          90
+        ]
+      }
+    },
+    {
+      "id": "assess",
+      "bbox": [
+        372,
+        59,
+        524,
+        280
+      ],
+      "gradient": true,
+      "elevation": 2,
+      "accent_bar": {
+        "position": "top",
+        "color": "series_3"
+      },
+      "badge": {
+        "text": "03",
+        "bbox": [
+          383,
+          73,
+          409,
+          90
+        ]
+      }
+    }
+  ],
+  "objects": [
+    {
+      "id": "input-name",
+      "type": "text",
+      "parent": "input",
+      "bbox": [
+        59,
+        72,
+        159,
+        92
+      ],
+      "text": "Observation",
+      "font_size": 12.5,
+      "weight": "bold"
+    },
+    {
+      "id": "input-rule",
+      "type": "divider",
+      "parent": "input",
+      "bbox": [
+        27,
+        96,
+        157,
+        97.2
+      ],
+      "style": "gradient"
+    },
+    {
+      "id": "encode-name",
+      "type": "text",
+      "parent": "encode",
+      "bbox": [
+        237,
+        72,
+        337,
+        92
+      ],
+      "text": "Representation",
+      "font_size": 12.5,
+      "weight": "bold"
+    },
+    {
+      "id": "encode-rule",
+      "type": "divider",
+      "parent": "encode",
+      "bbox": [
+        205,
+        96,
+        335,
+        97.2
+      ],
+      "style": "gradient"
+    },
+    {
+      "id": "assess-name",
+      "type": "text",
+      "parent": "assess",
+      "bbox": [
+        415,
+        72,
+        515,
+        92
+      ],
+      "text": "Comparison",
+      "font_size": 12.5,
+      "weight": "bold"
+    },
+    {
+      "id": "assess-rule",
+      "type": "divider",
+      "parent": "assess",
+      "bbox": [
+        383,
+        96,
+        513,
+        97.2
+      ],
+      "style": "gradient"
+    },
+    {
+      "id": "title",
+      "type": "text",
+      "parent": null,
+      "bbox": [
+        16,
+        13,
+        500,
+        35
+      ],
+      "text": "From observations to evidence",
+      "font_size": 20,
+      "weight": "bold"
+    },
+    {
+      "id": "subtitle",
+      "type": "text",
+      "parent": null,
+      "bbox": [
+        16,
+        36,
+        500,
+        48
+      ],
+      "text": "A vector workflow for transformation, comparison, and selection",
+      "font_size": 9,
+      "color": "muted"
+    },
+    {
+      "id": "tensor",
+      "type": "tensor_stack",
+      "parent": "input",
+      "bbox": [
+        27,
+        111,
+        155,
+        168
+      ],
+      "slices": 3
+    },
+    {
+      "id": "input-caption",
+      "type": "text",
+      "parent": "input",
+      "bbox": [
+        27,
+        177,
+        157,
+        190
+      ],
+      "text": "Windowed feature tensor",
+      "font_size": 9,
+      "align": "center",
+      "weight": "bold"
+    },
+    {
+      "id": "input-record-rule",
+      "type": "divider",
+      "parent": "input",
+      "bbox": [
+        31,
+        203,
+        153,
+        204
+      ],
+      "style": "dashed"
+    },
+    {
+      "id": "data-icon",
+      "type": "icon",
+      "parent": "input",
+      "bbox": [
+        45,
+        217,
+        74,
+        248
+      ],
+      "icon": "dataset"
+    },
+    {
+      "id": "input-meta",
+      "type": "text",
+      "parent": "input",
+      "bbox": [
+        76,
+        217,
+        152,
+        249
+      ],
+      "text": "Observed\ninput records",
+      "font_size": 8.8,
+      "color": "muted",
+      "line_height_pt": 12
+    },
+    {
+      "id": "encoder",
+      "type": "encoder_block",
+      "parent": "encode",
+      "bbox": [
+        221,
+        109,
+        319,
+        164
+      ],
+      "label": "Encoder"
+    },
+    {
+      "id": "encoding-caption",
+      "type": "text",
+      "parent": "encode",
+      "bbox": [
+        206,
+        177,
+        334,
+        190
+      ],
+      "text": "Shared representation",
+      "font_size": 9,
+      "align": "center",
+      "weight": "bold"
+    },
+    {
+      "id": "encoding-rule",
+      "type": "divider",
+      "parent": "encode",
+      "bbox": [
+        209,
+        203,
+        331,
+        204
+      ],
+      "style": "dashed"
+    },
+    {
+      "id": "vector-relations",
+      "type": "mini_plot",
+      "parent": "encode",
+      "bbox": [
+        209,
+        211,
+        331,
+        268
+      ],
+      "plot_type": "vectors",
+      "xlim": [
+        -0.18,
+        1.35
+      ],
+      "ylim": [
+        -0.18,
+        0.95
+      ],
+      "vectors": [
+        {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            0.86,
+            0.1
+          ],
+          "color": "series_1",
+          "label": "a",
+          "label_offset_pt": [
+            5,
+            0
+          ]
+        },
+        {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            0.22,
+            0.55
+          ],
+          "color": "series_2",
+          "label": "b",
+          "label_offset_pt": [
+            -2,
+            -15
+          ]
+        }
+      ],
+      "parallelogram": true,
+      "origin_marker": true
+    },
+    {
+      "id": "trend",
+      "type": "mini_plot",
+      "parent": "assess",
+      "bbox": [
+        383,
+        111,
+        513,
+        180
+      ],
+      "plot_type": "dual_curve",
+      "xlim": [
+        0,
+        4
+      ],
+      "ylim": [
+        0,
+        1
+      ],
+      "series": [
+        {
+          "label": "Train",
+          "points": [
+            [
+              0,
+              0.84
+            ],
+            [
+              1,
+              0.62
+            ],
+            [
+              2,
+              0.41
+            ],
+            [
+              3,
+              0.22
+            ],
+            [
+              4,
+              0.11
+            ]
+          ]
+        },
+        {
+          "label": "Validation",
+          "points": [
+            [
+              0,
+              0.86
+            ],
+            [
+              1,
+              0.65
+            ],
+            [
+              2,
+              0.48
+            ],
+            [
+              3,
+              0.49
+            ],
+            [
+              4,
+              0.59
+            ]
+          ]
+        }
+      ],
+      "shade_between": true
+    },
+    {
+      "id": "compare-label",
+      "type": "text",
+      "parent": "assess",
+      "bbox": [
+        383,
+        185,
+        513,
+        197
+      ],
+      "text": "Schematic convergence",
+      "font_size": 8.5,
+      "align": "center",
+      "color": "muted"
+    },
+    {
+      "id": "threshold-rule",
+      "type": "divider",
+      "parent": "assess",
+      "bbox": [
+        387,
+        203,
+        509,
+        204
+      ],
+      "style": "dashed"
+    },
+    {
+      "id": "groups",
+      "type": "mini_plot",
+      "parent": "assess",
+      "bbox": [
+        383,
+        213,
+        513,
+        261
+      ],
+      "plot_type": "group_bars",
+      "groups": [
+        {
+          "label": "A",
+          "value": 36
+        },
+        {
+          "label": "B",
+          "value": 28
+        },
+        {
+          "label": "C",
+          "value": 23
+        },
+        {
+          "label": "D",
+          "value": 13
+        }
+      ],
+      "threshold": 60,
+      "cut_label": "k"
+    },
+    {
+      "id": "footer",
+      "type": "text",
+      "parent": null,
+      "bbox": [
+        16,
+        291,
+        520,
+        307
+      ],
+      "text": "Illustrative mechanisms and curves",
+      "font_size": 8.5,
+      "color": "muted"
+    }
+  ],
+  "constraints": [
+    {
+      "type": "align_top",
+      "ids": [
+        "input",
+        "encode",
+        "assess"
+      ]
+    }
+  ],
+  "connectors": [
+    {
+      "id": "map",
+      "from": {
+        "id": "input",
+        "port": "right",
+        "offset": -41.5
+      },
+      "to": {
+        "id": "encode",
+        "port": "left",
+        "offset": -55.5
+      },
+      "waypoints": [
+        [
+          181,
+          128
+        ],
+        [
+          181,
+          114
+        ]
+      ],
+      "corner_radius_pt": 4,
+      "label": {
+        "text": "map",
+        "font_size": 8,
+        "bbox": [
+          170,
+          112,
+          192,
+          124
+        ]
+      }
+    },
+    {
+      "id": "compare",
+      "from": {
+        "id": "encode",
+        "port": "right",
+        "offset": -41.5
+      },
+      "to": {
+        "id": "assess",
+        "port": "left",
+        "offset": -58.5
+      },
+      "style": "curved",
+      "control_points_pt": [
+        [
+          355,
+          128
+        ],
+        [
+          363,
+          111
+        ]
+      ],
+      "color": "secondary"
+    }
+  ]
+}

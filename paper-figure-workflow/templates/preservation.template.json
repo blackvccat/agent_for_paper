@@ -1,0 +1,81 @@
+{
+  "task_id": "<plan task_id>",
+  "reviewer": "<independent auditor>",
+  "status": "pending",
+  "source_sha256": "<original PDF SHA-256>",
+  "outputs": [
+    {
+      "path": "<patched PDF path>",
+      "sha256": "<patched PDF SHA-256>",
+      "figure_ids": ["<audited figure id>"],
+      "checks": [
+        {
+          "id": "glyphs_fonts_positions_colors",
+          "status": "pending",
+          "evidence": [
+            {
+              "path": "<actual evidence path>",
+              "sha256": "<evidence SHA-256>",
+              "summary": "<specific measured or observed result>"
+            }
+          ]
+        },
+        {
+          "id": "captions_line_numbers_tables_layout",
+          "status": "pending",
+          "evidence": [
+            {
+              "path": "<actual evidence path>",
+              "sha256": "<evidence SHA-256>",
+              "summary": "<specific measured or observed result>"
+            }
+          ]
+        },
+        {
+          "id": "links_bookmarks_metadata_ids",
+          "status": "pending",
+          "evidence": [
+            {
+              "path": "<actual evidence path>",
+              "sha256": "<evidence SHA-256>",
+              "summary": "<specific measured or observed result>"
+            }
+          ]
+        },
+        {
+          "id": "original_objects_streams",
+          "status": "pending",
+          "evidence": [
+            {
+              "path": "<actual evidence path>",
+              "sha256": "<evidence SHA-256>",
+              "summary": "<specific measured or observed result>"
+            }
+          ]
+        },
+        {
+          "id": "outside_roi_pixels",
+          "status": "pending",
+          "evidence": [
+            {
+              "path": "<actual evidence path>",
+              "sha256": "<evidence SHA-256>",
+              "summary": "<specific measured or observed result>"
+            }
+          ]
+        },
+        {
+          "id": "figure_placement",
+          "status": "pending",
+          "evidence": [
+            {
+              "path": "<actual evidence path>",
+              "sha256": "<evidence SHA-256>",
+              "summary": "<specific measured or observed result>"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

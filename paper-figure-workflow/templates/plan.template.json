@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "task_id": "<run-id>",
+  "revision": 1,
+  "plan_owner": "coordinator",
+  "authorization": {
+    "source": "<user authorization location and exact scope>"
+  },
+  "workflow": {
+    "path": "<relative or current workflow path>",
+    "sha256": "<workflow SHA-256>"
+  },
+  "scope": {
+    "mode": "figures_only",
+    "blocked_figures": [],
+    "protected_inputs": [
+      {
+        "path": "../input/original.pdf",
+        "sha256": "<source SHA-256>"
+      }
+    ],
+    "allowed_write_paths": [
+      "plan.json",
+      {
+        "path": "receipts",
+        "kind": "directory"
+      },
+      {
+        "path": "../scratch",
+        "kind": "directory"
+      },
+      {
+        "path": "../withdrawn",
+        "kind": "directory"
+      },
+      {
+        "path": "../deliverables/patched_paper",
+        "kind": "directory"
+      },
+      {
+        "path": "../deliverables/figures",
+        "kind": "directory"
+      },
+      {
+        "path": "../deliverables/editable_sources",
+        "kind": "directory"
+      },
+      {
+        "path": "../deliverables/qa_and_advisory",
+        "kind": "directory"
+      }
+    ],
+    "allowed_delete_paths": [],
+    "deliverables_root": "../deliverables",
+    "preservation": {
+      "source": "../input/original.pdf",
+      "outputs": [
+        "../deliverables/patched_paper/paper.pdf"
+      ],
+      "incremental_pdf": true
+    }
+  },
+  "figures": [
+    {
+      "id": "Figure 1",
+      "page": 1,
+      "triage": "method_derivable",
+      "roi_pt": [
+        72,
+        130,
+        384,
+        254
+      ],
+      "canvas_pt": [
+        312,
+        124
+      ],
+      "original_caption": "<verbatim original caption>",
+      "source_locators": [
+        "<page, section, formula or data source locator>"
+      ],
+      "fact_map": "../scratch/figure-1/facts.json",
+      "safe_margin_pt": 8,
+      "min_text_pt": 8,
+      "min_math_pt": 6
+    }
+  ],
+  "tools": {
+    "probe": "../scratch/survey/survey.json",
+    "edit_source": "scene.json",
+    "export": "PyMuPDF SVG to PDF",
+    "audit_dpi": [
+      144,
+      300
+    ]
+  },
+  "steps": [
+    {
+      "id": "survey",
+      "owner": "survey-author",
+      "status": "planned",
+      "depends_on": [],
+      "outputs": [
+        "../scratch/survey/survey.json",
+        "../scratch/survey/survey-page-001.png"
+      ],
+      "required_checks": [
+        "source_fingerprint",
+        "verified_slots",
+        "triage",
+        "tools"
+      ],
+      "required_reviewers": [
+        "survey-reviewer"
+      ]
+    },
+    {
+      "id": "blueprint",
+      "owner": "science-author",
+      "status": "planned",
+      "depends_on": [
+        "survey"
+      ],
+      "outputs": [
+        "../scratch/figure-1/facts.json",
+        "../scratch/figure-1/blueprint.json"
+      ],
+      "required_checks": [
+        "bidirectional_facts",
+        "fidelity_boundaries",
+        "caption_alignment",
+        "blueprint_self_check"
+      ],
+      "required_reviewers": [
+        "science-reviewer"
+      ]
+    },
+    {
+      "id": "canvas",
+      "owner": "figure-author",
+      "status": "planned",
+      "depends_on": [
+        "blueprint"
+      ],
+      "outputs": [
+        "../scratch/figure-1/figure.svg",
+        "../scratch/figure-1/figure.pdf",
+        "../scratch/figure-1/figure.png",
+        "../scratch/figure-1/debug_overlay.png",
+        "../scratch/figure-1/geometry_audit.json",
+        "../scratch/figure-1/scene.json"
+      ],
+      "required_checks": [
+        "blind_read",
+        "caption_alignment",
+        "pdf_geometry",
+        "cross_figure_style"
+      ],
+      "required_reviewers": [
+        "science-blind-reader",
+        "visual-geometry-reviewer"
+      ],
+      "reviewer_checks": {
+        "science-blind-reader": [
+          "blind_read",
+          "caption_alignment"
+        ],
+        "visual-geometry-reviewer": [
+          "pdf_geometry",
+          "cross_figure_style"
+        ]
+      }
+    },
+    {
+      "id": "approved_figures",
+      "owner": "delivery-preparer",
+      "status": "planned",
+      "depends_on": [
+        "canvas"
+      ],
+      "outputs": [
+        "../deliverables/figures/figure-1.svg",
+        "../deliverables/figures/figure-1.pdf",
+        "../deliverables/figures/figure-1.png",
+        "../deliverables/editable_sources/figure-1.json",
+        "../scratch/placements.json"
+      ],
+      "required_checks": [
+        "active_figure_hashes",
+        "approved_slot_and_scale"
+      ],
+      "required_reviewers": [
+        "placement-reviewer"
+      ]
+    },
+    {
+      "id": "patch",
+      "owner": "pdf-producer",
+      "status": "planned",
+      "depends_on": [
+        "approved_figures"
+      ],
+      "outputs": [
+        "../deliverables/patched_paper/paper.pdf"
+      ],
+      "required_checks": [
+        "incremental_placement",
+        "independent_preservation"
+      ],
+      "required_reviewers": [
+        "preservation-auditor"
+      ]
+    },
+    {
+      "id": "release",
+      "owner": "coordinator",
+      "status": "planned",
+      "depends_on": [
+        "patch"
+      ],
+      "outputs": [
+        "../deliverables/qa_and_advisory/release.json"
+      ],
+      "required_checks": [
+        "current_delivery"
+      ]
+    }
+  ]
+}

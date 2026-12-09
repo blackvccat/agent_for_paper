@@ -1,0 +1,23 @@
+{
+  "task_id": "<plan task_id>",
+  "step_id": "<step id>",
+  "attempt": 1,
+  "status": "pending",
+  "artifact_hashes": {
+    "<declared output path>": "<current output SHA-256>"
+  },
+  "reviewer": "<assigned independent reviewer>",
+  "checks": [
+    {
+      "id": "<required check id>",
+      "status": "pending",
+      "evidence": [
+        {
+          "path": "<actual evidence path>",
+          "sha256": "<evidence SHA-256>",
+          "summary": "<specific measured or observed result>"
+        }
+      ]
+    }
+  ]
+}
