@@ -1,0 +1,298 @@
+"""Hash-bound figure review contracts. Standard library only; humans judge meaning and aesthetics."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import struct
+import zlib
+
+CHECKS = {"connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"}
+HELPERS = {"text", "math", "divider", "badge", "panel_label"}
+
+
+def need(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def nodes(scene):
+    rows = [{**v, "type": "group_panel"} for v in scene.get("groups", [])] + scene.get("objects", [])
+    result = {v["id"]: v for v in rows}
+    need(len(result) == len(rows), "Duplicate scene object ID")
+    return result
+
+
+def inventory_nodes(scene):
+    # Native labels stay vectors, but text/math serving as actual semantic nodes still need inventory.
+    endpoints = set()
+    for c in scene.get("connectors", []):
+        endpoints.update(c.get(end, {}).get("id") for end in ("from", "to"))
+        endpoints.update(c.get("semantics", {}).get(key) for key in ("source_object", "target_object"))
+    return {k: v for k, v in nodes(scene).items() if v["type"] not in HELPERS or k in endpoints or v.get("asset_slot")}
+
+
+def reference(path):
+    path = Path(path).resolve(strict=True)
+    return {"path": str(path), "sha256": sha(path)}
+
+
+def checked_ref(value, base, expected=None):
+    need(isinstance(value, dict) and nonempty(value.get("path")), "Missing artifact reference")
+    path = (Path(base) / value["path"]).resolve(strict=True)
+    need(path.is_file() and path.stat().st_size > 0 and sha(path) == value.get("sha256"),
+         f"Stale or empty review evidence: {path}")
+    need(expected is None or path == Path(expected).resolve(), f"Review targets another artifact: {path}")
+    return path
+
+
+def decode_png(path):
+    """Decode 8-bit RGB/RGBA PNG evidence, checking chunks, CRC, filters and complete image data."""
+    data = Path(path).read_bytes()
+    need(data[:8] == b"\x89PNG\r\n\x1a\n", "Expected complete PNG evidence")
+    pos, header, payload, ended = 8, None, [], False
+    while pos + 12 <= len(data):
+        size = struct.unpack(">I", data[pos:pos+4])[0]
+        kind = data[pos+4:pos+8]
+        end = pos + 12 + size
+        need(end <= len(data), "Truncated PNG evidence")
+        body = data[pos+8:pos+8+size]
+        need((zlib.crc32(kind + body) & 0xffffffff) == struct.unpack(">I", data[end-4:end])[0], "PNG CRC mismatch")
+        if header is None:
+            need(kind == b"IHDR" and size == 13, "Missing PNG IHDR")
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IHDR":
+            need(False, "Duplicate PNG IHDR")
+        if kind == b"IDAT":
+            payload.append(body)
+        if kind == b"IEND":
+            need(size == 0 and end == len(data), "Invalid PNG end")
+            ended = True
+            break
+        pos = end
+    need(header and payload and ended, "Incomplete PNG evidence")
+    w, h, bits, color, compression, filtering, interlace = header
+    need(0 < w*h <= 100_000_000 and bits == 8 and color in {2, 6} and (compression, filtering, interlace) == (0, 0, 0),
+         "Use non-interlaced 8-bit RGB/RGBA PNG review evidence")
+    bpp = 3 if color == 2 else 4
+    stride = w*bpp
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(b"".join(payload), (stride+1)*h + 1)
+    except zlib.error as error:
+        raise ValueError("Invalid PNG compressed image data") from error
+    need(decoder.eof and not decoder.unused_data and len(raw) == (stride+1)*h, "Invalid PNG image data")
+    previous, rows = bytearray(stride), []
+    for y in range(h):
+        off = y*(stride+1)
+        mode, row = raw[off], bytearray(raw[off+1:off+1+stride])
+        need(mode in {0, 1, 2, 3, 4}, "Invalid PNG filter")
+        if mode == 2:
+            row = bytearray((a+b) & 255 for a, b in zip(row, previous))
+        elif mode:
+            for x in range(stride):
+                left = row[x-bpp] if x >= bpp else 0
+                above, upper_left = previous[x], previous[x-bpp] if x >= bpp else 0
+                if mode == 1:
+                    prediction = left
+                elif mode == 3:
+                    prediction = (left+above)//2
+                else:
+                    p = left + above - upper_left
+                    distances = (abs(p-left), abs(p-above), abs(p-upper_left))
+                    prediction = (left, above, upper_left)[distances.index(min(distances))]
+                row[x] = (row[x]+prediction) & 255
+        previous = row
+        rows.append(bytes(row) if bpp == 3 else b"".join(row[x:x+3] for x in range(0, stride, bpp)))
+    return w, h, rows
+
+
+def png_size(path):
+    return decode_png(path)[:2]
+
+
+def semantic_contract(scene):
+    """Structural coverage only; never substitutes for independent arrow-by-arrow blind reading."""
+    objects = nodes(scene)
+    connectors = scene.get("connectors", [])
+    need(len({c["id"] for c in connectors}) == len(connectors), "Duplicate connector ID")
+    for c in connectors:
+        name = c["id"]
+        sem = c.get("semantics", {})
+        for field in ("source_object", "target_object", "action", "signal", "phase", "source_locator"):
+            need(nonempty(sem.get(field)), f"{name}: missing arrow semantics {field}")
+        need(sem["phase"] in {"training", "inference", "both", "schematic"}, f"{name}: invalid phase")
+        for end, key in (("from", "source_object"), ("to", "target_object")):
+            logical, actual = sem[key], c[end]["id"]
+            need(logical in objects and actual in objects, f"{name}: nonexistent semantic endpoint")
+            # Every group-boundary arrow needs a visible relation label, even for genuine whole-group flows.
+            if actual != logical or objects[actual]["type"] == "group_panel":
+                need(nonempty(sem.get(end + "_container_reason")), f"{name}: container endpoint lacks justification")
+                label = objects.get(sem.get("label_id"), {})
+                need(label.get("type") in {"text", "math"} and nonempty(label.get("text", label.get("latex"))),
+                     f"{name}: container endpoint needs a visible relation label")
+                parent, seen = logical, set()
+                while parent != actual and parent in objects and parent not in seen:
+                    seen.add(parent)
+                    parent = objects[parent].get("parent")
+                need(parent == actual, f"{name}: semantic endpoint is outside its attached container")
+        if c.get("bidirectional"):
+            need(nonempty(sem.get("reverse_action")), f"{name}: missing reverse arrow meaning")
+    return {"status": "pass", "connector_count": len(connectors), "claim_boundary": "Declared endpoints and evidence coverage; independent visual interpretation is still required."}
+
+
+def _review(path, scene, figure, reviewer):
+    path = Path(path).resolve(strict=True)
+    r = read(path)
+    need(r.get("schema_version") == 1 and r.get("status") == "pass", "Figure review is not a v1 PASS report")
+    need(r.get("reviewer") == reviewer, "Figure review reviewer mismatch")
+    checked_ref(r.get("final_scene"), path.parent, scene)
+    checked_ref(r.get("final_figure"), path.parent, figure)
+    return r, path.parent
+
+
+def validate_semantic_review(scene_path, figure_path, report_path, reviewer):
+    r, _ = _review(report_path, scene_path, figure_path, reviewer)
+    scene = read(scene_path)
+    semantic_contract(scene)
+    rows = r.get("arrows", [])
+    by_id = {v.get("id"): v for v in rows}
+    expected = {v["id"]: v for v in scene.get("connectors", [])}
+    need(len(by_id) == len(rows) and set(by_id) == set(expected), "Arrow blind read must cover every connector exactly once")
+    need(nonempty(r.get("blind_read_summary")), "Missing image-only blind read")
+    for key, c in expected.items():
+        row, sem = by_id[key], c["semantics"]
+        need(row.get("read_source") == sem["source_object"] and row.get("read_target") == sem["target_object"],
+             f"{key}: blind-read endpoints disagree with the scene")
+        for field in ("read_action", "read_signal", "visual_evidence", "source_verification"):
+            need(nonempty(row.get(field)), f"{key}: missing semantic observation {field}")
+        need(row.get("phase") == sem["phase"] and row.get("unambiguous") is True and row.get("matches_source") is True,
+             f"{key}: ambiguous, incorrect-phase or unsupported arrow cannot pass")
+        if c.get("bidirectional"):
+            need(nonempty(row.get("read_reverse_action")), f"{key}: reverse direction was not blind-read")
+    return {"status": "pass", "arrows_reviewed": len(rows)}
+
+
+def validate_visual_review(scene_path, figure_path, report_path, reviewer):
+    r, base = _review(report_path, scene_path, figure_path, reviewer)
+    final = read(scene_path)
+    baseline_path = checked_ref(r.get("baseline_scene"), base)
+    before = checked_ref(r.get("before_figure"), base)
+    comparison = checked_ref(r.get("comparison"), base)
+    need(baseline_path != Path(scene_path).resolve(), "Baseline must be an immutable separate scene snapshot")
+    need(before != Path(figure_path).resolve() and not before.samefile(figure_path), "Before preview must be an immutable separate snapshot")
+    baseline = read(baseline_path)
+    need(baseline.get("canvas_pt") == final.get("canvas_pt"), "Before/after physical canvas sizes differ")
+    w, h, after_pixels = decode_png(figure_path)
+    bw, bh, before_pixels = decode_png(before)
+    cw, ch, comparison_pixels = decode_png(comparison)
+    need((bw, bh) == (w, h) and (cw, ch) == (2*w + 24, h + 32),
+         "Before/after comparison must use equal-size, unscaled views")
+    need(all(comparison_pixels[y+32][:w*3] == before_pixels[y] and
+             comparison_pixels[y+32][(w+24)*3:] == after_pixels[y] for y in range(h)),
+         "Comparison pixels do not contain the actual before/after images")
+    old, new = inventory_nodes(baseline), inventory_nodes(final)
+    rows = r.get("inventory", [])
+    items = {v.get("id"): v for v in rows}
+    need(len(items) == len(rows) and set(items) == set(old) | set(new), "Visual inventory omits or duplicates figure elements")
+    changed = []
+    candidates = set()
+    for key, row in items.items():
+        action = row.get("action")
+        need(action in {"retain", "redraw", "add", "remove"}, f"{key}: unresolved inventory decision")
+        need(nonempty(row.get("reason")) and nonempty(row.get("semantic_purpose")), f"{key}: inventory decision needs a specific reason and purpose")
+        valid = {"retain": key in old and key in new, "redraw": key in old and key in new,
+                 "add": key not in old and key in new, "remove": key in old and key not in new}
+        need(valid[action], f"{key}: inventory action disagrees with baseline/final objects")
+        if action != "retain":
+            changed.append(key)
+        # Existing non-text visual elements cannot be changed while being labelled 'retain'.
+        if action == "retain":
+            need(old[key] == new[key], f"{key}: changed visual element falsely marked retained")
+        for candidate in row.get("candidate_additions", []):
+            cid = candidate.get("id")
+            need(nonempty(cid) and cid not in candidates and nonempty(candidate.get("reason")), "New-element candidate needs a unique ID and a resolution reason")
+            candidates.add(cid)
+            need(candidate.get("decision") in {"implement", "decline"}, f"{cid}: unresolved new-element candidate")
+            if candidate["decision"] == "implement":
+                need(cid in items and items[cid]["action"] in {"add", "redraw"}, f"{cid}: planned candidate was not implemented")
+    style = r.get("style_contract", {})
+    need(nonempty(style.get("id")) and isinstance(style.get("palette"), list) and style["palette"], "Missing shared image-generation style contract")
+    for field in ("linework", "corners", "rendering"):
+        need(nonempty(style.get(field)), f"Missing unified icon style: {field}")
+    generations = r.get("generations", [])
+    generated = set()
+    for g in generations:
+        key = g.get("id")
+        need(key in changed and key not in generated, "Generated asset must bind to one resolved changed element")
+        generated.add(key)
+        need(g.get("provider") == "builtin_image_gen" and g.get("operation") in {"generate", "edit"}, "Use built-in image generation for semantic asset enrichment")
+        need(g.get("style_id") == style["id"] and nonempty(g.get("prompt")), "Generated asset lacks shared style or exact prompt")
+        need(new[key].get("type") == "image", "Generated semantic artwork must occupy a declared image slot")
+        asset = checked_ref(g.get("asset"), base, Path(scene_path).parent / new[key].get("path", new[key].get("src", "")))
+        need(asset.suffix.lower() == ".png", "Expected cleaned PNG slot asset")
+        if g["operation"] == "edit":
+            checked_ref(g.get("reference_image"), base)
+        proof = read(checked_ref(g.get("preparation_report"), base))
+        need(proof.get("status") == "pass" and proof.get("sha256") == sha(asset) and proof.get("effective_dpi", 0) >= 300,
+             "Generated asset preparation evidence is stale or below 300 DPI")
+        bbox = new[key]["bbox"]
+        need(proof.get("bbox_pt") == bbox, "Asset preparation bbox differs from the final slot")
+        pw, ph = png_size(asset)
+        sw, sh = bbox[2]-bbox[0], bbox[3]-bbox[1]
+        need(sw > 0 and sh > 0 and new[key].get("fit", "contain") in {"contain", "stretch"}, "Invalid final asset fit")
+        actual_dpi = (max if new[key].get("fit", "contain") == "contain" else min)(pw/sw, ph/sh)*72
+        need(actual_dpi >= 300, "Actual final asset DPI is below 300")
+    exemption = {}
+    if not generations:
+        exemption = r.get("exemption", {})
+        need(exemption.get("kind") in {"pure_quantitative_or_math", "imagegen_unavailable"} and nonempty(exemption.get("reason")),
+             "Image generation cannot be silently skipped")
+        if exemption["kind"] == "imagegen_unavailable":
+            checked_ref(exemption.get("failure_evidence"), base)
+    expected_images = {key for key in changed if key in new and new[key].get("type") == "image"}
+    expected_icons = {key for key in changed if key in new and new[key].get("type") == "icon"}
+    need(expected_images <= generated and (expected_icons <= generated or exemption.get("kind") == "imagegen_unavailable"),
+         "A new/redrawn icon lacks image-generation evidence")
+    comparisons = r.get("comparisons", [])
+    compared = {v.get("id"): v for v in comparisons}
+    need(len(compared) == len(comparisons) and set(compared) == {"overview", *changed}, "Comparison must cover the whole figure and each changed element")
+    for key, row in compared.items():
+        need(row.get("result") in {"improved", "preserved"}, f"{key}: worsening/unresolved beautification cannot pass")
+        for field in ("before_observation", "after_observation", "benefit"):
+            need(nonempty(row.get(field)), f"{key}: missing before/after benefit evidence")
+    if changed:
+        need(sha(before) != sha(figure_path) and compared["overview"]["result"] == "improved", "Beautification requires observed overall improvement")
+    panels = {v["id"] for v in baseline.get("groups", []) + final.get("groups", [])} or {"overview"}
+    assessed = r.get("panel_assessments", [])
+    need(len(assessed) == len(panels) and {v.get("id") for v in assessed} == panels, "Every panel needs a whole-figure impact review")
+    for row in assessed:
+        need(row.get("no_regression") is True and nonempty(row.get("observation")), "Panel readability/style regression is unresolved")
+    if len(changed) <= 1 and generations:
+        need(nonempty(r.get("limited_change_justification")), "One small asset is insufficient without a full-inventory sufficiency justification")
+    need({"before", "after", "comparison", "print_size"} <= set(r.get("inspected", [])), "Missing before/after and print-size visual inspection")
+    return {"status": "pass", "inventory_items": len(items), "changed_items": len(changed), "generated_assets": len(generations),
+            "claim_boundary": "Coverage, identities and observations checked; independent reviewer judges visual improvement."}
+
+
+def validate_bundle(scene, figure, reviewer, checks, semantic_review=None, visual_review=None):
+    results = {}
+    if "connector_semantics" in checks:
+        need(semantic_review is not None, "Missing per-arrow semantic review")
+        results["connector_semantics"] = validate_semantic_review(scene, figure, semantic_review, reviewer)
+    if set(checks) & (CHECKS - {"connector_semantics"}):
+        need(visual_review is not None, "Missing comprehensive visual review and before/after comparison")
+        results["beautification"] = validate_visual_review(scene, figure, visual_review, reviewer)
+    return {"status": "pass", "checks": results}

@@ -213,6 +213,17 @@ class Gate:
             if required_reviewers:
                 covered = {c for agent in required_reviewers for c in review_checks.get(agent, self.required(s))}
                 need(set(self.required(s)) == covered, f"Required checks lack independent reviewer coverage: {sid}")
+            if s.get("figure_reviews"):
+                required_new = {"connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"}
+                need(isinstance(s["figure_reviews"], list) and required_new <= set(self.required(s)),
+                     f"Figure review contract lacks required checks: {sid}")
+                scenes = []
+                for row in s["figure_reviews"]:
+                    need(isinstance(row, dict) and row.get("scene") and row.get("figure"), "Figure review needs scene and final PNG paths")
+                    scenes.append(self.key(row["scene"]))
+                    need(all(self.key(row[key]) in {self.key(v) for v in s.get("outputs", [])} for key in ("scene", "figure")),
+                         "Reviewed scene/figure must be declared step outputs")
+                need(len(scenes) == len(set(scenes)), "Duplicate figure review scene")
             for dep in s.get("depends_on", []):
                 need(dep in self.steps and dep != sid, f"Invalid dependency: {sid}/{dep}")
             for out in s.get("outputs", []):
@@ -231,6 +242,21 @@ class Gate:
             visited.add(sid)
         for sid in self.steps:
             visit(sid)
+        version = p.get("figure_review_contract_version")
+        need(version is None or (type(version) is int and version == 1), "Unsupported figure review contract version")
+        workflow_text = self.path(p["workflow"]["path"]).read_text(encoding="utf-8")
+        header = workflow_text.split("---", 2)[1] if workflow_text.startswith("---") else ""
+        mandated = re.search(r"^\s+figure_review_contract_version:\s*1\s*$", header, re.M)
+        if mandated and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
+            need(version == 1, "Current workflow requires figure_review_contract_version: 1; amend legacy work before continuing")
+        if version == 1 and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
+            all_blocked = bool(p.get("figures")) and len(self.blocked_figures()) == len(p["figures"])
+            survey_only = not p.get("figures") and set(self.steps) <= {"doctor", "survey"}
+            need(all_blocked or survey_only or any(s.get("figure_reviews") for s in self.steps.values()), "New figure plans require semantic and comprehensive visual review contracts")
+            if p.get("figures") and not all_blocked:
+                active = self.figure_ids() - {v["figure_id"] for v in self.blocked_figures()}
+                ids = [v.get("figure_id") for s in self.steps.values() for v in s.get("figure_reviews", [])]
+                need(len(ids) == len(set(ids)) and set(ids) == active, "Every active figure requires its own unique review contract")
         return p
 
     def write_allowed(self, value):
@@ -346,7 +372,65 @@ class Gate:
             if c["status"] == "not_applicable":
                 need(c["id"] in step.get("allow_not_applicable", []) and str(c.get("reason", "")).strip(), "N/A needs an explicit Plan allowance and reason")
             self.evidence(c)
+        self.scene_output_coverage(step)
+        self.figure_review_reports(s=step, report=r, reviewer=agent, required=required)
         return r
+
+    def scene_output_coverage(self, step):
+        if self.plan.get("figure_review_contract_version") != 1 or self.mode() == "workflow_maintenance":
+            return
+        own = {self.key(row[key]) for row in step.get("figure_reviews", [])
+               for key in ("scene", "baseline_scene") if row.get(key)}
+        approved = {digest(self.path(row["scene"])) for s in self.steps.values() if s["status"] == "passed"
+                    for row in s.get("figure_reviews", [])}
+        for value in step.get("outputs", []):
+            path = self.path(value)
+            if path.suffix.lower() != ".json":
+                continue
+            data = load_json(path)
+            if isinstance(data, dict) and "canvas_pt" in data and ("objects" in data or "groups" in data):
+                need(self.key(value) in own or digest(path) in approved,
+                     f"Scientific scene output has no approved figure review: {value}")
+
+    def figure_review_reports(self, s, report, reviewer, required):
+        contracts = s.get("figure_reviews", [])
+        if not contracts:
+            return
+        root = Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from harness.review_contracts import validate_bundle
+
+        rows = report.get("figure_reviews", [])
+        need(isinstance(rows, list) and len(rows) == len(contracts), "Missing structured per-figure reviews")
+        bound = {self.key(v["scene"]): v for v in rows}
+        need(len(bound) == len(rows) and set(bound) == {self.key(v["scene"]) for v in contracts}, "Figure review scene set mismatch")
+        for contract in contracts:
+            row = bound[self.key(contract["scene"])]
+            need(self.key(row.get("figure", "")) == self.key(contract["figure"]), "Figure review PNG mismatch")
+            evidence = {(self.key(e["path"]), e["sha256"]) for c in report["checks"] for e in c["evidence"]}
+            proof_fields = []
+            if "connector_semantics" in required:
+                proof_fields.append("semantic_review")
+            if set(required) & {"visual_inventory", "beautification_comparison", "icon_enrichment"}:
+                proof_fields.append("visual_review")
+            for field in proof_fields:
+                need(row.get(field) and (self.key(row[field]), digest(self.path(row[field]))) in evidence,
+                     f"Structured {field} must be hash-bound in check evidence")
+            try:
+                if row.get("visual_review"):
+                    visual_path = self.path(row["visual_review"])
+                    visual = load_json(visual_path)
+                    for key, report_key in (("baseline_scene", "baseline_scene"), ("before_figure", "before_figure")):
+                        if contract.get(key):
+                            proof = visual.get(report_key, {})
+                            need(proof.get("path") and (visual_path.parent / proof["path"]).resolve() == self.path(contract[key]).resolve(),
+                                 f"Visual review must use the declared {key}")
+                validate_bundle(self.path(contract["scene"]), self.path(contract["figure"]), reviewer, required,
+                                self.path(row["semantic_review"]) if row.get("semantic_review") else None,
+                                self.path(row["visual_review"]) if row.get("visual_review") else None)
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                raise GateError(f"Figure review contract failed: {error}") from error
 
     def preflight(self, s, writes, deletes):
         proposed = writes or s.get("outputs", [])
@@ -611,7 +695,7 @@ class Gate:
                 for item in folder.rglob("*"):
                     relative = item.relative_to(root)
                     excluded = {"scratch", "withdrawn"} & set(relative.parts)
-                    need(not item.is_symlink() and not excluded and not item.name.endswith("debug_overlay.png"),
+                    need(not item.is_symlink() and not excluded and not item.name.endswith(("debug_overlay.png", "micro_crops.png")),
                          f"Draft, withdrawn or linked artifact under deliverables: {item}")
                     if item.is_dir():
                         continue
@@ -623,6 +707,28 @@ class Gate:
                  and len(final_receipt.relative_to(root).parts) > 1, "Release receipt belongs in qa_and_advisory")
             official.add(final_receipt)
         patched = {path for path in official if path.relative_to(root).parts[0] == "patched_paper"}
+        if self.plan.get("figure_review_contract_version") == 1:
+            approved = {suffix: set() for suffix in (".json", ".png", ".pdf", ".svg", ".pptx")}
+            for s in self.steps.values():
+                if s.get("status") != "passed":
+                    continue
+                declared = {self.key(v) for v in s.get("outputs", [])}
+                for row in s.get("figure_reviews", []):
+                    approved[".json"].add(digest(self.path(row["scene"])))
+                    for suffix in (".png", ".pdf", ".svg", ".pptx"):
+                        sibling = self.path(row["figure"]).with_suffix(suffix)
+                        if self.key(sibling) in declared:
+                            approved[suffix].add(digest(sibling))
+            for path in official:
+                partition = path.relative_to(root).parts[0]
+                suffix = path.suffix.lower()
+                scientific = partition == "figures" and suffix in {".png", ".pdf", ".svg"}
+                scientific |= partition == "editable_sources" and suffix == ".pptx"
+                if partition == "editable_sources" and suffix == ".json":
+                    data = load_json(path)
+                    scientific |= isinstance(data, dict) and "canvas_pt" in data and ("objects" in data or "groups" in data)
+                if scientific:
+                    need(digest(path) in approved[suffix], f"Formal figure/editable source is not a copy of an approved figure: {path}")
         need(all(path.suffix.lower() == ".pdf" for path in patched), "patched_paper may contain only audited PDF files")
         if self.mode() == "standalone_figures":
             need(not patched, "standalone_figures cannot publish a patched manuscript")

@@ -241,6 +241,58 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GateError, "Empty all-PASS"):
             self.gate().finish("draw", "author", report)
 
+    def test_geometry_pass_cannot_bypass_structured_figure_review(self):
+        scene, preview = self.outdir / "scene.json", self.outdir / "figure.png"
+        self.step()["outputs"] += [str(scene), str(preview)]
+        self.step()["required_checks"] = ["connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"]
+        self.step()["figure_reviews"] = [{"scene": str(scene), "figure": str(preview)}]
+        self.save()
+        self.started()
+        scene.write_text('{"canvas_pt":[100,60],"objects":[],"connectors":[]}')
+        preview.write_bytes(b"isolated evidence fixture")
+        with self.assertRaisesRegex(guard.GateError, "structured per-figure"):
+            self.gate().finish("draw", "author", self.report())
+
+    def test_new_figure_plan_cannot_omit_review_contract(self):
+        self.figures_plan()
+        self.plan["figure_review_contract_version"] = 1
+        self.save()
+        with self.assertRaisesRegex(guard.GateError, "require semantic"):
+            self.gate().validate()
+
+    def test_current_workflow_cannot_downgrade_to_legacy_plan(self):
+        self.figures_plan()
+        self.flow.write_text("---\nmetadata:\n  figure_review_contract_version: 1\n---\nFixture")
+        self.plan["workflow"]["sha256"] = guard.digest(self.flow)
+        self.save()
+        with self.assertRaisesRegex(guard.GateError, "requires figure_review_contract_version"):
+            self.gate().validate()
+
+    def test_every_active_figure_requires_a_review_contract(self):
+        self.figures_plan()
+        self.plan["figure_review_contract_version"] = 1
+        self.plan["figures"] = [{"id": "Figure 1"}, {"id": "Figure 2"}]
+        scene = self.outdir / "scene.json"
+        preview = self.outdir / "figure.png"
+        self.step()["outputs"] += [str(scene), str(preview)]
+        self.step()["required_checks"] = ["connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"]
+        self.step()["figure_reviews"] = [{"figure_id": "Figure 1", "scene": str(scene), "figure": str(preview)}]
+        self.save()
+        with self.assertRaisesRegex(guard.GateError, "Every active figure"):
+            self.gate().validate()
+
+    def test_narrow_survey_can_precede_measured_figure_contract(self):
+        self.figures_plan()
+        self.plan["figure_review_contract_version"] = 1
+        self.plan["figures"] = []
+        self.plan["steps"] = [{"id": "survey", "owner": "surveyor", "status": "planned", "outputs": [], "required_checks": ["measured"]}]
+        self.save()
+        self.gate().validate()
+        self.plan["steps"].append({"id": "release", "owner": "coordinator", "status": "planned", "outputs": [], "required_checks": ["verified"]})
+        self.save()
+        with self.assertRaisesRegex(guard.GateError, "require semantic"):
+            self.gate().validate()
+
     def test_stale_report_artifact_hash_rejected(self):
         self.started()
         report = self.report()
@@ -688,12 +740,13 @@ class GateTests(unittest.TestCase):
 
     def test_out_of_partition_debug_and_withdrawn_files_reject_release(self):
         root = self.strict_figures()
-        bad = root / "figures" / "debug_overlay.png"
-        bad.parent.mkdir()
-        bad.write_bytes(b"debug preview")
-        with self.assertRaisesRegex(guard.GateError, "Draft, withdrawn"):
-            self.gate().release("release", "coordinator", self.release_file, self.preservation())
-        bad.unlink()
+        (root / "figures").mkdir()
+        for forbidden_name in ("debug_overlay.png", "micro_crops.png"):
+            bad = root / "figures" / forbidden_name
+            bad.write_bytes(b"debug preview")
+            with self.assertRaisesRegex(guard.GateError, "Draft, withdrawn"):
+                self.gate().release("release", "coordinator", self.release_file, self.preservation())
+            bad.unlink()
         (root / "withdrawn").mkdir()
         with self.assertRaisesRegex(guard.GateError, "Unexpected deliverable partition"):
             self.gate().release("release", "coordinator", self.release_file, self.preservation())

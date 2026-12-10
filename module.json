@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.2.0-harness",
+  "version": "3.3.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -8,7 +8,10 @@
   "plugin_manifest": ".codex-plugin/plugin.json",
   "cli": {
     "entry": "harness/cli.py",
-    "invoke": ["python3", "harness/cli.py"],
+    "invoke": [
+      "python3",
+      "harness/cli.py"
+    ],
     "commands": [
       "doctor",
       "survey",
@@ -20,7 +23,10 @@
       "merge-text",
       "patch-pdf",
       "audit-preservation",
-      "self-test"
+      "self-test",
+      "plan-beautification",
+      "compare-beautification",
+      "check-figure-review"
     ],
     "exit_codes": {
       "0": "command completed or required checks passed",
@@ -29,9 +35,18 @@
   },
   "runtime": {
     "python": ">=3.9",
-    "packages": ["PyMuPDF", "Pillow", "matplotlib"],
-    "optional_packages": ["fontTools", "python-pptx"],
-    "guard_packages": ["Python standard library"],
+    "packages": [
+      "PyMuPDF",
+      "Pillow",
+      "matplotlib"
+    ],
+    "optional_packages": [
+      "fontTools",
+      "python-pptx"
+    ],
+    "guard_packages": [
+      "Python standard library"
+    ],
     "backends": {
       "primary": "rich-svg-pymupdf",
       "optional_render": "chrome-html",
@@ -41,14 +56,16 @@
   "capabilities": [
     "non-mutating runtime doctor and module SHA-256 integrity verification (passive browser detection)",
     "source SHA-256, caption survey, verified blank ROI and annotated previews",
-    "v3 publication-grade declarative vector canvas: academic themes, PDF axial vector gradients, layered vector elevation, local scientific icons, 2.5D tensor/encoder/group-bar/dual-curve/vector-parallelogram motifs, rounded orthogonal & Bezier connectors",
+    "v3 publication-grade declarative vector canvas: four top-venue flat-editorial masters (nature_editorial, neurips_ml, acl_compact, ieee_systems), first-class primitives (bidirectional arrows, operator junction nodes, multi-panel labels), deterministic publication_flat anti-AI & anti-loophole audits (zero decorative gradients, zero transparent shadows, restrained corner radii, minimal connector bends, zero micro-jogs/staircases/toothpicks/parallel crowding/invisible anchor boxes/dangling bus dividers), automatic 250% micro-detail zoom inspection sheets, native PDF/SVG/PPTX dashed strokes, and explicit scientific PDF axial shading when needed",
     "static SVG vector purity validation (zero unauthorized raster contamination, compound path integrity, unique IDs)",
-    "post-skeleton semantic visual slot extraction and deterministic transparent icon preparation (border-connected flood-fill matting preserving interior whites, tight trim, >=300 DPI verification, graceful vector fallback)",
+    "default post-vector visual review and venue-matched semantic visual slot enrichment (Route B): theme-inherited flat-editorial icon prompt contracts, deterministic border-connected flood-fill transparent matting preserving interior whites, tight trim, >=300 DPI and anti-AI matte/grayscale hygiene metrics, PDF seam-free parent-fill pre-compositing, and audited fallback when offline or strictly quantitative",
     "zero-PowerPoint native editable OOXML PPTX compilation preserving compound holes, back-to-front depth, live text and explicitly declared transparent icon pictures",
     "figure-text separation and coordinate-mapped live text restoration onto static vector SVG",
     "incremental native-size PDF placement with byte-prefix validation",
     "independent six-property preservation evidence with 144 and 300 DPI outside-ROI comparisons",
-    "protected plan contracts, revision and failure history, independent multi-reviewer release"
+    "protected plan contracts, revision and failure history, independent multi-reviewer release",
+    "Per-arrow semantic endpoints/actions/signals/phases with independent complete blind-read coverage; labelled and justified container proxies",
+    "Complete visual-element inventory, unified built-in image generation/editing provenance and same-scale before/after whole-figure and per-change benefit review"
   ],
   "input_contract": {
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
@@ -61,13 +78,19 @@
         {
           "figure_id": "Figure 1",
           "page": "1-based page index",
-          "roi_pt": ["x0", "y0", "x1", "y1"],
+          "roi_pt": [
+            "x0",
+            "y0",
+            "x1",
+            "y1"
+          ],
           "figure_pdf": "Path relative to the placement manifest or absolute",
           "figure_sha256": "Required SHA-256 of the one-page figure PDF"
         }
       ],
       "coordinates": "Visible-page upper-left origin and points"
-    }
+    },
+    "figure_review_contract_version": 1
   },
   "output_contract": {
     "deliverable_partitions": [
@@ -76,34 +99,70 @@
       "deliverables/editable_sources/",
       "deliverables/qa_and_advisory/"
     ],
-    "work_area": ["scratch/", "withdrawn/", ".workflow/"],
-    "survey": ["survey.json", "survey-page-NNN.png"],
+    "work_area": [
+      "scratch/",
+      "withdrawn/",
+      ".workflow/"
+    ],
+    "survey": [
+      "survey.json",
+      "survey-page-NNN.png"
+    ],
     "scene": [
       "figure.svg",
       "figure.pdf",
       "figure.png",
       "debug_overlay.png",
+      "micro_crops.png",
       "svg_validation.json",
       "geometry_audit.json",
       "optional figure.pptx"
     ],
-    "preservation": ["preservation.json", "hashed check evidence"],
-    "original_pdf": "Read-only source. A patched paper is a separate incrementally appended output."
+    "preservation": [
+      "preservation.json",
+      "hashed check evidence"
+    ],
+    "original_pdf": "Read-only source. A patched paper is a separate incrementally appended output.",
+    "figure_review": [
+      "semantic_review.json",
+      "visual_review.json (complete inventory, generations, panel and per-change comparisons)",
+      "before_after.png"
+    ]
   },
   "hard_blockers": [
-    {"id": "requires_manuscript_change", "action": "Hold the affected plate and report the exact scope change"},
-    {"id": "blocked_missing_data", "action": "Record the specific missing data per figure and continue eligible figures"},
-    {"id": "unverifiable_slot_or_pdf", "action": "Check locally, then hold the affected patch when its placement or preservation cannot be proved"},
-    {"id": "missing_required_runtime", "action": "Report the missing capability if no compatible local runtime is available"},
-    {"id": "unresolved_review_or_audit_failure", "action": "Keep the candidate out of formal delivery"}
+    {
+      "id": "requires_manuscript_change",
+      "action": "Hold the affected plate and report the exact scope change"
+    },
+    {
+      "id": "blocked_missing_data",
+      "action": "Record the specific missing data per figure and continue eligible figures"
+    },
+    {
+      "id": "unverifiable_slot_or_pdf",
+      "action": "Check locally, then hold the affected patch when its placement or preservation cannot be proved"
+    },
+    {
+      "id": "missing_required_runtime",
+      "action": "Report the missing capability if no compatible local runtime is available"
+    },
+    {
+      "id": "unresolved_review_or_audit_failure",
+      "action": "Keep the candidate out of formal delivery"
+    }
   ],
   "boundaries": {
-    "modes": ["figures_only", "standalone_figures", "manuscript_revision", "workflow_maintenance"],
+    "modes": [
+      "figures_only",
+      "standalone_figures",
+      "manuscript_revision",
+      "workflow_maintenance"
+    ],
     "default_mode": "figures_only",
     "science": "Agent roles validate evidence, stylistics and blind-read the figures; numerical data must come from supplied traceable sources.",
     "survey": "Automatic discovery is caption- and layout-based. Raster-only, nonmatching labels and ambiguous or occupied slots require agent verification.",
     "overlay": "PDF page operators are pure vector (including PDF Type-2 axial shading gradients) with optional embedded raster decorations explicitly declared in the scene.",
-    "gate": "Plan and receipt integrity and evidence coverage; cooperative agents enforce scope.",
+    "gate": "Plan receipts, hashes, arrow/visual coverage and evidence contracts are deterministic; independent humans/agents judge semantic clarity and aesthetic benefit.",
     "network": "Local offline operation; no external original-paper retrieval from this module.",
     "dependencies": "Headless Python toolchain with zero desktop PowerPoint or LibreOffice dependency."
   }

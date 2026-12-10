@@ -17,8 +17,13 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "harness/review_contracts.py", "harness/test_review_contracts.py",
+    "paper-figure-workflow/references/review_contracts.md",
+    "paper-figure-workflow/templates/semantic_review.template.json",
+    "paper-figure-workflow/templates/visual_review.template.json",
     "AGENTS.md", "module.json", "runtime-lock.json", ".codex-plugin/plugin.json",
-    "paper-figure-workflow/SKILL.md", "paper-figure-workflow/templates/scene.template.json",
+    "paper-figure-workflow/SKILL.md", "paper-figure-workflow/references/design_self_prompt.md",
+    "paper-figure-workflow/templates/scene.template.json",
     "harness/cli.py", "harness/canvas_engine.py", "harness/canvas_geometry.py", "harness/rich_canvas.py",
     "harness/themes.py", "harness/icons.py", "harness/svg_validator.py", "harness/pptx_exporter.py",
     "harness/text_manifest.py", "harness/render_backends.py", "harness/doctor.py",

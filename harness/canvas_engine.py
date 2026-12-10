@@ -14,15 +14,17 @@ from xml.etree import ElementTree as XML
 
 import fitz
 
-from .canvas_geometry import EPS, Paint, audit, contains, debug_overlay
+from .canvas_geometry import EPS, Paint, audit, contains, debug_overlay, micro_crops_sheet
 from .icons import ICONS
-from .rich_canvas import RichDrawing, inject_pdf_shading, marked_gradients, orthogonal_path, route_crossing
+from .rich_canvas import (RichDrawing, inject_pdf_dashes, inject_pdf_shading,
+                          marked_dashes, marked_gradients, orthogonal_path, route_crossing)
 from .themes import load_theme
 
-OUTPUT_NAMES = ("figure.svg", "figure.pdf", "figure.png", "debug_overlay.png", "svg_validation.json", "geometry_audit.json")
+OUTPUT_NAMES = ("figure.svg", "figure.pdf", "figure.png", "debug_overlay.png",
+                "micro_crops.png", "svg_validation.json", "geometry_audit.json")
 BACKENDS = ("auto", "rich-svg-pymupdf", "chrome-html")
 KINDS = {"group_panel", "box", "text", "math", "mini_plot", "icon", "image",
-         "badge", "divider", "tensor_stack", "encoder_block"}
+         "badge", "divider", "tensor_stack", "encoder_block", "operator", "panel_label"}
 SVG = "http://www.w3.org/2000/svg"
 
 
@@ -85,11 +87,28 @@ class Scene(RichDrawing):
         self.folder = folder
         self.assets = set()
         self.use_theme = "theme" in spec
-        self.theme = spec.get("theme", "academic_editorial")
+        self.theme = spec.get("theme", "acl_compact")
         self.style = load_theme(self.theme)
+        self.style_policy = spec.get("style_policy", self.style.get("style_policy", "legacy") if self.use_theme else "legacy")
+        if self.style_policy not in {"publication_flat", "legacy"}:
+            raise ValueError(f"Unknown style_policy: {self.style_policy!r}")
+        self.style_rules = {
+            "policy": self.style_policy,
+            "max_group_radius_pt": finite(spec.get("max_group_radius_pt", self.style.get("max_group_radius_pt", 2.5)), "max_group_radius_pt"),
+            "max_box_radius_pt": finite(spec.get("max_box_radius_pt", self.style.get("max_box_radius_pt", 3.0)), "max_box_radius_pt"),
+            "max_connector_bends": int(spec.get("max_connector_bends", 2)),
+            "min_bend_segment_pt": finite(spec.get("min_bend_segment_pt", 8.0), "min_bend_segment_pt"),
+            "min_staircase_offset_pt": finite(spec.get("min_staircase_offset_pt", 18.0), "min_staircase_offset_pt"),
+            "min_connector_length_pt": finite(spec.get("min_connector_length_pt", 12.0), "min_connector_length_pt"),
+            "min_arrowhead_pt": finite(spec.get("min_arrowhead_pt", 2.5), "min_arrowhead_pt"),
+            "max_head_ratio": finite(spec.get("max_head_ratio", 0.35), "max_head_ratio"),
+            "max_bidirectional_head_ratio": finite(spec.get("max_bidirectional_head_ratio", 0.48), "max_bidirectional_head_ratio"),
+            "min_parallel_gap_pt": finite(spec.get("min_parallel_gap_pt", 6.0), "min_parallel_gap_pt"),
+        }
         self.palette = {**self.style["palette"], **spec.get("palette", {})}
         self.gradients = {}
         self.frame_fills = {}
+        self.frame_style_records = []
         size = spec["canvas_pt"]
         if isinstance(size, dict):
             size = [size["width_pt"], size["height_pt"]]
@@ -234,7 +253,11 @@ class Scene(RichDrawing):
         self.shape(node, owner, "polyline", points=points, stroke=stroke, **style)
 
     def frame(self, node, obj):
-        radius = finite(obj.get("radius", self.style["radius_pt"] if self.use_theme else 7), "corner radius")
+        if self.use_theme:
+            default_r = self.style.get("group_radius_pt", self.style["radius_pt"]) if obj["type"] == "group_panel" else self.style["radius_pt"]
+        else:
+            default_r = 7
+        radius = finite(obj.get("radius", default_r), "corner radius")
         if radius < 0:
             raise ValueError("Corner radius cannot be negative")
         self.rich_frame(node, obj, radius)
@@ -335,25 +358,109 @@ class Scene(RichDrawing):
                       fill=fill, role="math_rule")
 
     def arrow(self, node, owner, shaft, color, head_color, width=1.2, head=5, connector=False,
-              path=None, modern=False):
-        tail, tip = shaft[-2], shaft[-1]
-        dx, dy = (tip[0] - tail[0], tip[1] - tail[1])
-        distance = math.hypot(dx, dy)
-        if not distance:
+              path=None, modern=False, dash_array=None, bidirectional=False, start_head_path=None):
+        def _head_points(tail, tip):
+            dx, dy = (tip[0] - tail[0], tip[1] - tail[1])
+            distance = math.hypot(dx, dy)
+            if not distance:
+                return None
+            dx, dy = dx / distance, dy / distance
+            h = min(head, distance)
+            base = (tip[0] - dx * h, tip[1] - dy * h)
+            half = h * (0.39 if modern else 0.52)
+            sides = [(base[0] + sign * dy * half, base[1] - sign * dx * half) for sign in (1, -1)]
+            return " ".join(",".join(map(number, p)) for p in [tip, *sides])
+
+        end_pts = _head_points(shaft[-2], shaft[-1])
+        if not end_pts:
             return
-        dx, dy = dx / distance, dy / distance
-        head = min(head, distance)
-        base = (tip[0] - dx * head, tip[1] - dy * head)
-        half = head * (0.39 if modern else 0.52)
-        sides = [(base[0] + sign * dy * half, base[1] - sign * dx * half) for sign in (1, -1)]
+        dash_attrs = {"stroke_dasharray": dash_array} if dash_array else {}
         if path:
             self.shape(node, owner, "path", d=path, stroke=color, stroke_width=width,
-                       role="route" if connector else "graphic")
+                       role="route" if connector else "graphic", **dash_attrs)
         else:
-            self.line(node, owner, shaft, color, stroke_width=width, role="route" if connector else "graphic")
-        points = " ".join(",".join(map(number, p)) for p in [tip, *sides])
-        self.shape(node, owner, "polygon", points=points, fill=head_color,
+            self.line(node, owner, shaft, color, stroke_width=width, role="route" if connector else "graphic", **dash_attrs)
+        self.shape(node, owner, "polygon", points=end_pts, fill=head_color,
                    role="head" if connector else "graphic")
+        if bidirectional:
+            rev = start_head_path if start_head_path else [shaft[1], shaft[0]]
+            start_pts = _head_points(rev[0], rev[1])
+            if start_pts:
+                self.shape(node, owner, "polygon", points=start_pts, fill=head_color,
+                           role="head" if connector else "graphic")
+
+    def operator(self, node, obj):
+        """Render a first-class mathematical/logical junction operator node (add, mul, concat, avg, split, merge, gate)."""
+        owner = obj["id"]
+        x0, y0, x1, y1 = obj["bbox"]
+        w, h = x1 - x0, y1 - y0
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        r = min(w, h) / 2.0
+        op = str(obj.get("op", "add")).lower()
+        shape_kind = obj.get("shape", "circle")
+        fill = obj.get("fill", "#FFFFFF")
+        stroke = obj.get("stroke", "accent" if self.use_theme else "#203542")
+        glyph_color = obj.get("symbol_color", stroke)
+        sw = positive(obj.get("stroke_width", 0.85), "operator stroke_width")
+        if shape_kind == "circle":
+            self.shape(node, owner, "circle", cx=cx, cy=cy, r=r, fill=fill, stroke=stroke,
+                       stroke_width=sw, role="frame")
+        elif shape_kind == "square":
+            rad = finite(obj.get("radius", min(1.5, r * 0.25)), "operator radius")
+            self.rect(node, owner, (x0, y0, x1, y1), fill=fill, stroke=stroke,
+                      stroke_width=sw, rx=rad, role="frame")
+        else:
+            raise ValueError(f"Unsupported operator shape: {shape_kind!r}")
+        arm = r * 0.46
+        sym_w = max(0.75, sw * 1.05)
+        if op in {"add", "+"}:
+            self.line(node, owner, [(cx - arm, cy), (cx + arm, cy)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx, cy - arm), (cx, cy + arm)], glyph_color, stroke_width=sym_w)
+        elif op in {"mul", "x", "hadamard"}:
+            d = arm * 0.78
+            self.line(node, owner, [(cx - d, cy - d), (cx + d, cy + d)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx - d, cy + d), (cx + d, cy - d)], glyph_color, stroke_width=sym_w)
+        elif op in {"concat", "||"}:
+            dx = arm * 0.42
+            self.line(node, owner, [(cx - dx, cy - arm), (cx - dx, cy + arm)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx + dx, cy - arm), (cx + dx, cy + arm)], glyph_color, stroke_width=sym_w)
+        elif op in {"avg", "mean"}:
+            self.line(node, owner, [(cx - arm, cy), (cx + arm, cy)], glyph_color, stroke_width=sym_w)
+            dot_r = max(0.7, r * 0.12)
+            self.shape(node, owner, "circle", cx=cx, cy=cy - arm * 0.65, r=dot_r, fill=glyph_color)
+            self.shape(node, owner, "circle", cx=cx, cy=cy + arm * 0.65, r=dot_r, fill=glyph_color)
+        elif op == "split":
+            self.line(node, owner, [(cx - arm, cy), (cx, cy)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx, cy), (cx + arm, cy - arm * 0.72)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx, cy), (cx + arm, cy + arm * 0.72)], glyph_color, stroke_width=sym_w)
+        elif op == "merge":
+            self.line(node, owner, [(cx - arm, cy - arm * 0.72), (cx, cy)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx - arm, cy + arm * 0.72), (cx, cy)], glyph_color, stroke_width=sym_w)
+            self.line(node, owner, [(cx, cy), (cx + arm, cy)], glyph_color, stroke_width=sym_w)
+        elif op == "gate":
+            pts = " ".join(",".join(map(number, p)) for p in
+                           [(cx, cy - arm), (cx + arm, cy), (cx, cy + arm), (cx - arm, cy)])
+            self.shape(node, owner, "polygon", points=pts, fill="none", stroke=glyph_color, stroke_width=sym_w)
+        else:
+            raise ValueError(f"Unsupported operator type: {op!r}")
+
+    def panel_label(self, node, obj):
+        """Render a publication-standard multi-panel identifier (e.g., 'a', 'b', '(a)', '(b)')."""
+        if obj.get("fill") or obj.get("stroke"):
+            rad = finite(obj.get("radius", 1.5), "panel_label radius")
+            self.rect(node, obj["id"], obj["bbox"],
+                      fill=obj.get("fill", "none"), stroke=obj.get("stroke", "none"),
+                      stroke_width=obj.get("stroke_width", 0.6), rx=rad, role="frame")
+        spec = {
+            **obj,
+            "font_size": obj.get("font_size", 9.0),
+            "weight": obj.get("weight", "bold"),
+            "color": obj.get("color", "ink" if self.use_theme else "#1F2933"),
+            "align": obj.get("align", "left"),
+            "valign": obj.get("valign", "center"),
+            "wrap": False,
+        }
+        self.text(node, spec)
 
     def plot(self, node, obj):
         kind = obj.get("plot_type", "group_bars" if "group_bars" in obj else "basic")
@@ -569,7 +676,8 @@ class Scene(RichDrawing):
         drawing = {"group_panel": self.frame, "box": self.frame, "text": self.text,
                    "math": self.math, "mini_plot": self.plot, "icon": self.icon, "image": self.image,
                    "badge": self.badge, "divider": self.divider, "tensor_stack": self.tensor_stack,
-                   "encoder_block": self.encoder_block}
+                   "encoder_block": self.encoder_block, "operator": self.operator,
+                   "panel_label": self.panel_label}
         drawing[kind](layer, obj)
         for child in self.children[id_]:
             self.drawable(layer, child)
@@ -664,6 +772,7 @@ class Scene(RichDrawing):
             path = "M " + " ".join(map(number,start)) + " C " + " ".join(
                 number(v) for p in (a,b,end) for v in p)
             head_path = [b,end]
+            start_head_path = [a, start]
         elif style == "orthogonal":
             points = self.routing(source, head_size)
             radius = finite(source.get("corner_radius_pt", 0), "connector corner radius")
@@ -681,18 +790,32 @@ class Scene(RichDrawing):
             gap = positive(source.get("bridge_gap_pt", 5), "connector bridge gap") if crossings else 0
             path = orthogonal_path(points,radius,crossings,gap,head_size) if radius or crossings else None
             head_path = points
+            start_head_path = [points[1], points[0]]
             self.route_paths.append(points)
         else:
             raise ValueError(f"Unknown connector style {style!r}")
-        self.routes[id_] = route = {"endpoints": [source[k]["id"] for k in ("from", "to")],
-                                    "anchors": [points[0], points[-1]]}
+        bidirectional = bool(source.get("bidirectional", False))
+        self.routes[id_] = route = {
+            "endpoints": [source[k]["id"] for k in ("from", "to")],
+            "ports": [source["from"]["port"], source["to"]["port"]],
+            "style": style,
+            "points": points,
+            "anchors": [points[0], points[-1]],
+            "max_bends": source.get("max_bends"),
+            "head_pt": float(head_size),
+            "bidirectional": bidirectional,
+        }
         group = add(self.root, "g", id=id_, data_type="connector")
         color = source.get("color", "accent" if self.use_theme else "#2f776f")
+        dash = source.get("dash_array")
+        if dash is None and source.get("dashed"):
+            dash = "3.0,2.0"
         self.arrow(group, id_, head_path, color, source.get("head_color", color),
                    width=positive(source.get("width_pt", self.style["line_pt"] if self.use_theme else 1.3),
                                   "connector width"),
                    head=head_size, connector=True, path=path,
-                   modern=bool(self.use_theme or curve or source.get("arrowhead") == "wedge"))
+                   modern=bool(self.use_theme or curve or source.get("arrowhead") == "wedge"),
+                   dash_array=dash, bidirectional=bidirectional, start_head_path=start_head_path)
         if source.get("label"):
             label = source["label"] if isinstance(source["label"], dict) else {"text": source["label"]}
             label_id = id_ + ":label"
@@ -742,7 +865,8 @@ def _measure_pdf(data, scene):
         if not all(math.isclose(real, requested, abs_tol=.001, rel_tol=1e-7)
                    for real, requested in zip((page.rect.width, page.rect.height), scene.size)):
             raise ValueError(f"Canvas export changed the physical PDF page size: {page.rect}")
-        return audit(page, scene.paints, scene.entries, scene.safe, scene.routes, scene.minima), page.get_pixmap(
+        return audit(page, scene.paints, scene.entries, scene.safe, scene.routes, scene.minima,
+                     style_rules=scene.style_rules, frame_styles=scene.frame_style_records), page.get_pixmap(
             dpi=300, alpha=False).tobytes("png")
 
 
@@ -897,9 +1021,12 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False):
         if active == "rich-svg-pymupdf":
             pdf_svg = _flatten_rgba_images_for_pdf(svg, scene) if raster_declared else svg
             marked, markers = marked_gradients(pdf_svg, scene.gradients) if scene.gradients else (pdf_svg,{})
+            marked, dash_markers = marked_dashes(marked)
             data = pdf_from_svg(marked)
             if markers:
                 data = inject_pdf_shading(data, markers)
+            if dash_markers:
+                data = inject_pdf_dashes(data, dash_markers)
             report, preview = _measure_pdf(data, scene)
         if not raster_declared and not report["vector_only"]:
             report["violations"].append({"code":"unexpected_raster","object_id":"canvas","bbox_pt":None,
@@ -910,6 +1037,7 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False):
         png = stage / "figure.png"
         png.write_bytes(preview)
         debug_overlay(png, stage / "debug_overlay.png", report, scene.entries, scene.lanes, scene.routes)
+        micro_crops_sheet(png, stage / "micro_crops.png", report, scene.entries, scene.routes)
         report.update({"schema_version": 2, "requested_canvas_pt": scene.size, "dpi": 300,
                        "theme": scene.theme if scene.use_theme else None,
                        "backend": active, "requested_backend": backend, "fallback_reason": fallback,

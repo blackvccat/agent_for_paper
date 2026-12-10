@@ -53,6 +53,20 @@ def _parser():
     slots.add_argument("--scene", required=True, type=Path)
     slots.add_argument("--out", type=Path)
 
+    inventory = commands.add_parser("plan-beautification", help="Inventory all baseline visual elements before image generation")
+    inventory.add_argument("--scene", required=True, type=Path)
+    inventory.add_argument("--out", required=True, type=Path)
+    comparison = commands.add_parser("compare-beautification", help="Create an unscaled before/after visual evidence sheet")
+    comparison.add_argument("--before", required=True, type=Path)
+    comparison.add_argument("--after", required=True, type=Path)
+    comparison.add_argument("--output", required=True, type=Path)
+    review = commands.add_parser("check-figure-review", help="Validate arrow semantics, complete inventory and beautification evidence")
+    review.add_argument("--scene", required=True, type=Path)
+    review.add_argument("--figure", required=True, type=Path)
+    review.add_argument("--reviewer", required=True)
+    review.add_argument("--semantic-review", type=Path)
+    review.add_argument("--visual-review", type=Path)
+
     prep = commands.add_parser("prepare-asset", help="Remove white background, trim, and DPI-verify a local icon asset")
     prep.add_argument("--input", required=True, type=Path)
     prep.add_argument("--output", required=True, type=Path)
@@ -111,6 +125,21 @@ def _run(args):
         from harness.asset_slots import extract_asset_slots
 
         return extract_asset_slots(args.scene, out_path=args.out)
+    if args.command == "plan-beautification":
+        from harness.asset_slots import plan_beautification
+
+        # A successfully created inventory is intentionally pending design review.
+        result = plan_beautification(args.scene, args.out)
+        return {"status": "pass", "inventory_status": result["status"], "items": len(result["inventory"]), "out": str(args.out)}
+    if args.command == "compare-beautification":
+        from harness.asset_slots import compare_beautification
+
+        return compare_beautification(args.before, args.after, args.output)
+    if args.command == "check-figure-review":
+        from harness.review_contracts import CHECKS, validate_bundle
+
+        return validate_bundle(args.scene, args.figure, args.reviewer, CHECKS,
+                               args.semantic_review, args.visual_review)
     if args.command == "prepare-asset":
         from harness.asset_slots import prepare_slot_asset
 
@@ -171,6 +200,7 @@ def main(argv=None):
         scripts = (
             ROOT / "paper-figure-workflow/scripts/test_workflow_guard.py",
             ROOT / "harness/test_harness.py",
+            ROOT / "harness/test_review_contracts.py",
         )
         results = [subprocess.run([sys.executable, str(script)], cwd=ROOT).returncode for script in scripts]
         return 2 if any(results) else 0

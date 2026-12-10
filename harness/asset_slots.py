@@ -26,6 +26,52 @@ from PIL import Image
 from .themes import load_theme
 
 
+def plan_beautification(scene_path, out_path):
+    """Inventory the complete baseline, leaving every design decision pending."""
+    from .review_contracts import inventory_nodes, reference
+
+    scene_path = Path(scene_path).resolve(strict=True)
+    output = Path(out_path).resolve()
+    if output == scene_path or (output.exists() and output.samefile(scene_path)):
+        raise ValueError("Inventory output aliases the source scene")
+    spec = json.loads(scene_path.read_text(encoding="utf-8"))
+    rows = [{"id": key, "type": obj["type"], "parent": obj.get("parent"),
+             "bbox_pt": obj["bbox"], "action": "pending", "reason": "",
+             "semantic_purpose": "", "candidate_additions": []}
+            for key, obj in inventory_nodes(spec).items()]
+    result = {"schema_version": 1, "status": "pending", "baseline_scene": reference(scene_path),
+              "inventory": rows, "instructions": "Resolve every retain/redraw/remove decision; add explicit rows for new semantic elements. Pending items cannot pass review. Native labels and equations remain editable vectors."}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return result
+
+
+def compare_beautification(before_path, after_path, output_path):
+    """An unscaled side-by-side QA sheet; source images are never changed."""
+    from PIL import ImageDraw
+    from .review_contracts import reference
+
+    before_path, after_path = (Path(p).resolve(strict=True) for p in (before_path, after_path))
+    output_path = Path(output_path).resolve()
+    if output_path in {before_path, after_path} or (output_path.exists() and any(output_path.samefile(p) for p in (before_path, after_path))):
+        raise ValueError("Comparison output aliases an input preview")
+    with Image.open(before_path) as raw_before, Image.open(after_path) as raw_after:
+        before, after = raw_before.convert("RGB"), raw_after.convert("RGB")
+        if before.size != after.size:
+            raise ValueError("Before/after previews must have the same dimensions; do not rescale for comparison")
+        w, h = before.size
+        canvas = Image.new("RGB", (2*w + 24, h + 32), "white")
+        canvas.paste(before, (0, 32))
+        canvas.paste(after, (w + 24, 32))
+        draw = ImageDraw.Draw(canvas)
+        draw.text((8, 8), "BEFORE - same print scale", fill="#263441")
+        draw.text((w + 32, 8), "AFTER - same print scale", fill="#263441")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        canvas.save(output_path, format="PNG")
+    return {"status": "pass", "before": reference(before_path), "after": reference(after_path),
+            "comparison": reference(output_path), "dimensions_px": [2*w + 24, h + 32]}
+
+
 def _finite_bbox(bbox):
     if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
         raise ValueError("bbox_pt must be [x0, y0, x1, y1]")
@@ -52,9 +98,19 @@ def extract_asset_slots(scene_path, out_path=None):
     """Extract all semantic visual slots declared in a Scene IR JSON."""
     source = Path(scene_path).resolve(strict=True)
     spec = json.loads(source.read_text(encoding="utf-8"))
-    theme_name = spec.get("theme", "academic_editorial")
+    theme_name = spec.get("theme", "acl_compact")
     theme = load_theme(theme_name)
     palette = {**theme["palette"], **spec.get("palette", {})}
+    icon_style_cfg = theme.get("icon_style", {})
+    default_style = icon_style_cfg.get(
+        "style_prompt",
+        "clean flat 2D academic editorial glyph, crisp uniform linework, matte low-saturation solid fills, restrained corners",
+    )
+    forbidden = icon_style_cfg.get(
+        "forbidden",
+        "NO gradients, NO 3D bevels, NO glossy highlights, NO drop shadows, NO bounding frame/card, NO cute cartoon mascots, STRICTLY ZERO text/letters/numbers/watermarks",
+    )
+    venue_label = icon_style_cfg.get("venue", theme.get("venue_family", theme_name))
     slots = []
     for obj in spec.get("objects", []):
         meta = obj.get("asset_slot")
@@ -66,26 +122,23 @@ def extract_asset_slots(scene_path, out_path=None):
         w_pt, h_pt = x1 - x0, y1 - y0
         ratio = round(w_pt / h_pt, 4)
         slot_palette = meta.get("palette") or [
-            palette.get("accent", "#107C7A"),
-            palette.get("ink", "#162B3D"),
-            palette.get("outline", "#AEC0CF"),
+            palette.get("accent", "#2C5E8A"),
+            palette.get("ink", "#1F2D3D"),
+            palette.get("outline", "#A8B5C2"),
+            "#FFFFFF",
         ]
-        style = meta.get(
-            "style",
-            "clean flat-isometric academic editorial vector-style icon, crisp uniform linework, subtle soft shading",
-        )
+        style = meta.get("style", default_style)
         subject = str(meta["semantic_subject"]).strip()
         target_dpi = int(meta.get("target_dpi", 600))
         min_w_px = max(512, math.ceil(w_pt / 72.0 * target_dpi))
         min_h_px = max(512, math.ceil(h_pt / 72.0 * target_dpi))
         prompt = (
-            f"Create a single isolated scientific diagram icon representing: {subject}. "
+            f"Create a single isolated publication-grade scientific icon ({venue_label}) representing: {subject}. "
             f"Visual style: {style}. "
-            f"Color palette strictly limited to: {', '.join(slot_palette)}. "
-            f"Composition: centered single icon filling ~85% of the frame with clean margin, "
-            f"aspect ratio approximately {w_pt:.1f}:{h_pt:.1f}. "
-            f"Hard constraints: PURE SOLID WHITE (#FFFFFF) background with no frame/border/drop-shadow box; "
-            f"STRICTLY ZERO text, ZERO letters, ZERO numbers, ZERO labels, ZERO watermarks."
+            f"Color palette strictly limited to matte flat solid fills from: {', '.join(slot_palette)}. "
+            f"Composition: centered single geometric icon filling ~80% of the frame with clean margin, "
+            f"aspect ratio approximately {w_pt:.1f}:{h_pt:.1f}, crisp legibility at {min(w_pt, h_pt):.1f}pt print size. "
+            f"Hard constraints: PURE SOLID WHITE (#FFFFFF) background edge-to-edge; {forbidden}."
         )
         slots.append({
             "id": obj["id"],
@@ -97,6 +150,8 @@ def extract_asset_slots(scene_path, out_path=None):
             "aspect_ratio": ratio,
             "recommended_min_px": [min_w_px, min_h_px],
             "semantic_subject": subject,
+            "venue_style": venue_label,
+            "grayscale_required": bool(icon_style_cfg.get("grayscale_required", False)),
             "palette": slot_palette,
             "style": style,
             "prompt": prompt,
@@ -299,8 +354,27 @@ def prepare_slot_asset(
             f"Prepared asset effective DPI ({eff_dpi:.1f}) is below required min_dpi ({min_dpi:.1f})"
         )
 
-    alpha_data = padded.getchannel("A").getdata()
-    transparent_px = sum(1 for a in alpha_data if a < 16)
+    rgba_data = list(padded.getdata())
+    transparent_px = sum(1 for _, _, _, a in rgba_data if a < 16)
+    opaque_pixels = [(r, g, b) for r, g, b, a in rgba_data if a >= 240]
+    interior_white_px = sum(1 for r, g, b in opaque_pixels if r >= 240 and g >= 240 and b >= 240)
+    if opaque_pixels:
+        lumas = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in opaque_pixels]
+        luma_span = round(max(lumas) - min(lumas), 1)
+        high_sat = 0
+        for r, g, b in opaque_pixels:
+            mx, mn = max(r, g, b), min(r, g, b)
+            sat = (mx - mn) / mx if mx > 0 else 0.0
+            if sat > 0.85 and mx > 120:
+                high_sat += 1
+        high_sat_ratio = round(high_sat / len(opaque_pixels), 4)
+    else:
+        luma_span, high_sat_ratio = 0.0, 0.0
+    hygiene_warnings = []
+    if high_sat_ratio > 0.15:
+        hygiene_warnings.append("High neon saturation fraction (>15%); consider lower-saturation matte editorial colors.")
+    if luma_span < 35.0:
+        hygiene_warnings.append("Low grayscale luminance span (<35); may lose contrast in B&W print.")
     transparent_ratio = transparent_px / max(1, padded.width * padded.height)
 
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -328,6 +402,10 @@ def prepare_slot_asset(
         "background_removed": bg_removed,
         "detected_bg_rgb": bg_rgb,
         "transparent_ratio": round(transparent_ratio, 4),
+        "interior_white_preserved_px": interior_white_px,
+        "grayscale_luma_span": luma_span,
+        "high_saturation_ratio": high_sat_ratio,
+        "style_hygiene_warnings": hygiene_warnings,
     }
     if report_path:
         rp = Path(report_path).resolve()

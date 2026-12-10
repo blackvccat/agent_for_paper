@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "status": "pending",
+  "reviewer": "science-blind-reader",
+  "final_scene": {
+    "path": "REPLACE_WITH_ACTUAL_PATH",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "final_figure": {
+    "path": "REPLACE_WITH_ACTUAL_PATH",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "blind_read_summary": "",
+  "arrows": [
+    {
+      "id": "REPLACE_WITH_EACH_CONNECTOR_ID",
+      "read_source": "",
+      "read_target": "",
+      "read_action": "",
+      "read_signal": "",
+      "phase": "training",
+      "visual_evidence": "",
+      "source_verification": "",
+      "unambiguous": false,
+      "matches_source": false
+    }
+  ]
+}

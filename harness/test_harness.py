@@ -184,13 +184,16 @@ class HarnessTests(unittest.TestCase):
     def test_scene_template_is_clean_vector_pdf_and_real_glyphs(self):
         source, scene = self.scene()
         out = self.base / "render"
-        report = render_scene(source, out)
+        report = render_scene(source, out, export_pptx=True)
         self.assertEqual(report["status"], "pass", report.get("violations"))
         self.assertEqual(report["violations"], [])
         self.assertEqual(report["backend"], "rich-svg-pymupdf")
-        self.assertGreater(report["vector_gradients"], 0)
+        self.assertEqual(report["style_policy"], "publication_flat")
+        self.assertEqual(report["vector_gradients"], 0)
+        self.assertEqual(report["connector_metrics"]["max_bends"], 0)
+        self.assertEqual(report["pptx"]["gradient_downgrades"], [])
         for file in ("figure.svg", "figure.pdf", "figure.png", "debug_overlay.png",
-                     "svg_validation.json", "geometry_audit.json"):
+                     "micro_crops.png", "svg_validation.json", "geometry_audit.json", "figure.pptx"):
             self.assertGreater((out / file).stat().st_size, 0, file)
         self.assertEqual(report, json.loads((out / "geometry_audit.json").read_text()))
         with fitz.open(out / "figure.pdf") as document:
@@ -201,7 +204,6 @@ class HarnessTests(unittest.TestCase):
             self.assertIn("Comparison", page.get_text())
             self.assertGreater(len(page.get_drawings()), 10)
             self.assertEqual(page.get_images(), [])
-            self.assertTrue(any(kind == "fill-shade" for kind, _ in page.get_bboxlog()))
             self.assertTrue(any(span["chars"] for span in page.get_texttrace()))
         with Image.open(out / "figure.png") as image:
             page_pixels = tuple(round(side * 300 / 72) for side in scene["canvas_pt"])
@@ -209,6 +211,113 @@ class HarnessTests(unittest.TestCase):
             image.verify()
         with Image.open(out / "debug_overlay.png") as debug:
             debug.verify()
+        with Image.open(out / "micro_crops.png") as crops:
+            self.assertGreater(crops.width, 400)
+            self.assertGreater(crops.height, 300)
+            crops.verify()
+
+    def test_v32_publication_flat_policy_enforces_anti_ai_and_minimal_bends(self):
+        from harness.asset_slots import extract_asset_slots
+        from harness.themes import VENUE_THEMES, load_theme
+
+        # All four flagship venue themes enforce publication_flat, matte defaults, and icon_style contracts
+        for name in VENUE_THEMES:
+            t = load_theme(name)
+            self.assertEqual(t["style_policy"], "publication_flat")
+            self.assertFalse(t["default_gradient"])
+            self.assertEqual(t["default_elevation"], 0)
+            self.assertLessEqual(t["group_radius_pt"], 2.5)
+            self.assertLessEqual(t["radius_pt"], 3.0)
+            self.assertIn("NO gradients", t["icon_style"]["forbidden"])
+
+        # Bad scene violating all 6 publication_flat anti-AI / connector rules
+        bad_scene = write_json(self.base / "bad-pub.json", {
+            "scene_version": 3,
+            "canvas_pt": [320, 160],
+            "theme": "acl_compact",
+            "safe_margin_pt": 8,
+            "groups": [
+                {"id": "g1", "bbox": [12, 16, 130, 120], "gradient": True, "elevation": 1, "radius": 8},
+                {"id": "g2", "bbox": [170, 22, 304, 126], "fill": "#F7F9FB", "stroke": "#A8B5C2", "radius": 1.5, "dashed": True},
+            ],
+            "objects": [
+                {"id": "b1", "type": "box", "parent": "g1", "bbox": [24, 30, 116, 62], "fill": "#FFFFFF", "stroke": "#A8B5C2", "radius": 6},
+                {"id": "b2", "type": "box", "parent": "g2", "bbox": [182, 36, 290, 68], "fill": "#FFFFFF", "stroke": "#A8B5C2", "radius": 2},
+                {"id": "t1", "type": "text", "parent": "b1", "bbox": [28, 38, 112, 54], "text": "Stage A", "font_size": 9},
+                {"id": "t2", "type": "text", "parent": "b2", "bbox": [186, 44, 286, 60], "text": "Stage B", "font_size": 9},
+            ],
+            "connectors": [
+                # Unnecessary 2-bend Z-staircase with 6pt vertical offset (micro-jog + staircase)
+                {"id": "jog", "from": {"id": "b1", "port": "right"}, "to": {"id": "b2", "port": "left"}, "dashed": True},
+                # Excessive 3-bend wraparound
+                {"id": "wrap", "from": {"id": "g1", "port": "bottom"}, "to": {"id": "g2", "port": "right"},
+                 "waypoints": [[71, 142], [310, 142], [310, 74]]},
+            ],
+        })
+        bad_audit = render_scene(bad_scene, self.base / "bad-pub-out")
+        self.assertEqual(bad_audit["status"], "fail")
+        codes = {v["code"] for v in bad_audit["violations"]}
+        self.assertTrue({
+            "decorative_gradient",
+            "transparent_frame_or_shadow",
+            "excessive_corner_radius",
+            "connector_micro_jog",
+            "connector_unnecessary_staircase",
+            "connector_excessive_bends",
+        } <= codes, bad_audit["violations"])
+
+        # Clean publication_flat scene with dashed group, dashed feedback, 0-bend forward + 1-bend L feedback + venue icon slot
+        clean_scene = write_json(self.base / "clean-pub.json", {
+            "scene_version": 3,
+            "canvas_pt": [320, 150],
+            "theme": "ieee_systems",
+            "safe_margin_pt": 8,
+            "groups": [
+                {"id": "g1", "bbox": [14, 16, 134, 96], "fill": "#F4F6F8", "stroke": "#8C9AA6", "dashed": True},
+                {"id": "g2", "bbox": [184, 16, 304, 96], "fill": "#F4F6F8", "stroke": "#8C9AA6", "dashed": True},
+            ],
+            "objects": [
+                {"id": "b1", "type": "box", "parent": "g1", "bbox": [24, 30, 124, 62], "fill": "#FFFFFF", "stroke": "#1D4B7A"},
+                {"id": "b2", "type": "box", "parent": "g2", "bbox": [194, 30, 294, 62], "fill": "#FFFFFF", "stroke": "#1D4B7A"},
+                {"id": "ic1", "type": "icon", "parent": "b1", "bbox": [28, 38, 42, 54], "icon": "dataset",
+                 "asset_slot": {"semantic_subject": "Technical specification sheet"}},
+                {"id": "t1", "type": "text", "parent": "b1", "bbox": [46, 38, 120, 54], "text": "Stage A", "font_size": 9},
+                {"id": "t2", "type": "text", "parent": "b2", "bbox": [198, 38, 290, 54], "text": "Stage B", "font_size": 9},
+                {"id": "fb", "type": "box", "bbox": [184, 114, 304, 136], "fill": "#E8EEF3", "stroke": "#334E68"},
+                {"id": "t3", "type": "text", "parent": "fb", "bbox": [190, 118, 298, 132], "text": "Verifier", "font_size": 9, "align": "center"},
+            ],
+            "connectors": [
+                {"id": "main", "from": {"id": "b1", "port": "right"}, "to": {"id": "b2", "port": "left"}},
+                {"id": "check", "from": {"id": "g2", "port": "bottom"}, "to": {"id": "fb", "port": "top"}},
+                {"id": "ret", "from": {"id": "fb", "port": "left"}, "to": {"id": "g1", "port": "bottom"},
+                 "waypoints": [[74, 125]], "dashed": True},
+            ],
+        })
+        manifest = extract_asset_slots(clean_scene)
+        self.assertTrue(manifest["slots"][0]["grayscale_required"])
+        self.assertIn("grayscale/B&W print", manifest["slots"][0]["prompt"])
+        clean_audit = render_scene(clean_scene, self.base / "clean-pub-out", export_pptx=True)
+        self.assertEqual(clean_audit["status"], "pass", clean_audit.get("violations"))
+        self.assertEqual(clean_audit["connector_metrics"]["max_bends"], 1)
+        self.assertEqual(clean_audit["pptx"]["gradient_downgrades"], [])
+        with fitz.open(self.base / "clean-pub-out/figure.pdf") as doc:
+            dashes = [dr.get("dashes") for dr in doc[0].get_drawings() if dr.get("dashes") and dr.get("dashes") != "[] 0"]
+            self.assertGreaterEqual(len(dashes), 3, "Dashed group frames and dashed connectors must emit native PDF dashes")
+
+        # Explicit PDF Type-2 axial shading remains fully supported when explicitly enabled in legacy/colorbar mode
+        grad_scene = write_json(self.base / "grad-compat.json", {
+            "scene_version": 3,
+            "canvas_pt": [180, 90],
+            "theme": "academic_editorial",
+            "safe_margin_pt": 6,
+            "groups": [{"id": "g", "bbox": [12, 12, 168, 78], "gradient": True}],
+            "objects": [{"id": "lbl", "type": "text", "parent": "g", "bbox": [24, 34, 156, 56], "text": "Shading", "font_size": 10}],
+        })
+        grad_audit = render_scene(grad_scene, self.base / "grad-out")
+        self.assertEqual(grad_audit["status"], "pass", grad_audit.get("violations"))
+        self.assertGreater(grad_audit["vector_gradients"], 0)
+        with fitz.open(self.base / "grad-out/figure.pdf") as doc:
+            self.assertTrue(any(kind == "fill-shade" for kind, _ in doc[0].get_bboxlog()))
 
     def test_geometry_flags_overflow_overlap_and_crossing(self):
         source, scene = self.legacy_scene()
@@ -335,7 +444,7 @@ class HarnessTests(unittest.TestCase):
         checks = {check["id"]: check["status"] for check in report["outputs"][0]["checks"]}
         self.assertEqual(checks["figure_placement"], "fail")
 
-    def test_guard_accepts_real_preservation_report(self):
+    def test_legacy_guard_accepts_real_preservation_report(self):
         release_root = self.base / "deliverables"
         for partition in ("patched_paper", "figures", "editable_sources", "qa_and_advisory"):
             (release_root / partition).mkdir(parents=True)
@@ -344,7 +453,10 @@ class HarnessTests(unittest.TestCase):
         patched = release_root / "patched_paper" / "paper.pdf"
         release = release_root / "qa_and_advisory" / "release.json"
         evidence = release_root / "qa_and_advisory"
-        flow = ROOT / "paper-figure-workflow/SKILL.md"
+        # This fixture isolates legacy six-property preservation, not a full v3.3 figure review.
+        # The comprehensive new figure contract has its own positive/negative integration tests.
+        flow = self.base / "legacy-preservation-workflow.md"
+        flow.write_text("Isolated legacy preservation-only workflow fixture.\n", encoding="utf-8")
         plan = write_json(ledger / "plan.json", {
             "schema_version": 1, "revision": 1, "task_id": "harness-test", "plan_owner": "coordinator",
             "workflow": {"path": str(flow), "sha256": sha(flow)},
@@ -525,7 +637,7 @@ class HarnessTests(unittest.TestCase):
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.2.0-harness")
+        self.assertEqual(report["module_version"], "3.3.0-harness")
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])
         self.assertNotEqual(report["backends"]["chrome-html"]["status"], "installed_but_unusable")
@@ -656,6 +768,112 @@ class HarnessTests(unittest.TestCase):
         ).stdout)
         self.assertEqual(exp["status"], "pass")
         self.assertEqual(exp["image_shapes"], 1)
+
+    def test_bidirectional_head_ratio_respects_publication_limit(self):
+        from harness.canvas_geometry import _evaluate_connectors
+
+        for style in ("orthogonal", "curved"):
+            for rules in ({}, {"max_head_ratio": 0.8, "max_bidirectional_head_ratio": 0.48}):
+                with self.subTest(style=style, rules=rules):
+                    routes = {
+                        str(length): {"points": [[0, 0], [length, 0]], "style": style,
+                                      "head_pt": 2.8, "bidirectional": True}
+                        for length in (15, 16, 17)
+                    }
+                    metrics = _evaluate_connectors(routes, rules)
+                    self.assertEqual(metrics["connectors_too_short"], ["15"])
+                    self.assertEqual(metrics["per_connector"]["16"]["head_ratio"], 0.35)
+                    self.assertEqual(metrics["per_connector"]["17"]["head_ratio"], 0.3294)
+                    stricter = _evaluate_connectors(routes, {"max_head_ratio": 0.30})
+                    self.assertEqual(stricter["connectors_too_short"], ["15", "16", "17"])
+
+    def test_v32_primitives_and_micro_detail_firewall(self):
+        from xml.etree import ElementTree as XML
+
+        # 1) Positive test: bidirectional connectors, operator nodes (circle & square), panel_label, and micro_crops.png
+        good_scene = write_json(self.base / "primitives-good.json", {
+            "scene_version": 3,
+            "canvas_pt": [420, 180],
+            "theme": "acl_compact",
+            "style_policy": "publication_flat",
+            "safe_margin_pt": 8,
+            "groups": [
+                {"id": "panel-a", "bbox": [12, 24, 204, 168], "fill": "#F7F9FB", "stroke": "#A8B5C2", "radius": 2.0, "dashed": True},
+                {"id": "panel-b", "bbox": [224, 24, 408, 168], "fill": "#F7F9FB", "stroke": "#A8B5C2", "radius": 2.0, "dashed": True},
+            ],
+            "objects": [
+                {"id": "lbl-a", "type": "panel_label", "bbox": [12, 9, 28, 22], "text": "a", "font_size": 10},
+                {"id": "lbl-b", "type": "panel_label", "bbox": [224, 9, 240, 22], "text": "b", "font_size": 10},
+                {"id": "node-1", "type": "box", "parent": "panel-a", "bbox": [22, 42, 92, 74], "fill": "#FFFFFF", "stroke": "#A8B5C2", "radius": 2.0},
+                {"id": "node-1-t", "type": "text", "parent": "node-1", "bbox": [26, 50, 88, 66], "text": "Agent 1", "font_size": 8.5, "align": "center", "weight": "bold"},
+                {"id": "node-2", "type": "box", "parent": "panel-a", "bbox": [22, 106, 92, 138], "fill": "#FFFFFF", "stroke": "#A8B5C2", "radius": 2.0},
+                {"id": "node-2-t", "type": "text", "parent": "node-2", "bbox": [26, 114, 88, 130], "text": "Agent 2", "font_size": 8.5, "align": "center", "weight": "bold"},
+                {"id": "op-add", "type": "operator", "parent": "panel-a", "bbox": [116, 50, 132, 66], "op": "add", "shape": "circle"},
+                {"id": "op-concat", "type": "operator", "parent": "panel-a", "bbox": [116, 114, 132, 130], "op": "concat", "shape": "square"},
+                {"id": "pool", "type": "box", "parent": "panel-a", "bbox": [154, 42, 194, 138], "fill": "#EFF3F7", "stroke": "#8E9FAD", "radius": 2.0},
+                {"id": "pool-t", "type": "text", "parent": "pool", "bbox": [157, 74, 191, 106], "text": "Peer\npool", "font_size": 8.0, "align": "center", "weight": "bold"},
+                {"id": "op-mul", "type": "operator", "parent": "panel-b", "bbox": [244, 44, 260, 60], "op": "mul", "shape": "circle"},
+                {"id": "op-avg", "type": "operator", "parent": "panel-b", "bbox": [290, 44, 308, 62], "op": "avg", "shape": "square"},
+                {"id": "op-split", "type": "operator", "parent": "panel-b", "bbox": [340, 44, 358, 62], "op": "split", "shape": "circle"},
+                {"id": "op-merge", "type": "operator", "parent": "panel-b", "bbox": [266, 108, 284, 126], "op": "merge", "shape": "circle"},
+                {"id": "op-gate", "type": "operator", "parent": "panel-b", "bbox": [326, 108, 344, 126], "op": "gate", "shape": "square"},
+            ],
+            "connectors": [
+                {"id": "n1-op", "from": {"id": "node-1", "port": "right"}, "to": {"id": "op-add", "port": "left"}, "width_pt": 0.9, "head_pt": 3.0},
+                {"id": "n2-op", "from": {"id": "node-2", "port": "right"}, "to": {"id": "op-concat", "port": "left"}, "width_pt": 0.9, "head_pt": 3.0},
+                {"id": "bidir-1", "from": {"id": "op-add", "port": "right"}, "to": {"id": "pool", "port": "left", "offset": -32}, "bidirectional": True, "width_pt": 0.9, "head_pt": 3.0},
+                {"id": "bidir-2", "from": {"id": "op-concat", "port": "right"}, "to": {"id": "pool", "port": "left", "offset": 32}, "bidirectional": True, "width_pt": 0.9, "head_pt": 3.0},
+                {"id": "ab-link", "from": {"id": "panel-a", "port": "right"}, "to": {"id": "panel-b", "port": "left"}, "width_pt": 1.0, "head_pt": 3.5},
+            ],
+        })
+        good_out = self.base / "primitives-good-out"
+        good_report = render_scene(good_scene, good_out, export_pptx=True)
+        self.assertEqual(good_report["status"], "pass", good_report.get("violations"))
+        self.assertEqual(good_report["violations"], [])
+        self.assertTrue(good_report["connector_metrics"]["per_connector"]["bidir-1"]["bidirectional"])
+        self.assertEqual(good_report["connector_metrics"]["per_connector"]["bidir-1"]["total_length_pt"], 22.0)
+        self.assertEqual(good_report["connector_metrics"]["parallel_crowding"], [])
+        self.assertEqual(good_report["pptx"]["status"], "pass")
+        self.assertEqual(good_report["pptx"]["gradient_downgrades"], [])
+        svg_root = XML.fromstring((good_out / "figure.svg").read_bytes())
+        bidir_group = next(g for g in svg_root.iter() if g.get("id") == "bidir-1")
+        polygons = [el for el in bidir_group if el.tag.endswith("polygon")]
+        self.assertEqual(len(polygons), 2, "Bidirectional connector must render both start and end arrowheads")
+        with Image.open(good_out / "micro_crops.png") as sheet:
+            self.assertGreater(sheet.width, 400)
+            sheet.verify()
+
+        # 2) Negative firewall fixture replicating the invisible anchor + short crowded bus hack
+        bad_scene = write_json(self.base / "firewall-bad.json", {
+            "scene_version": 3,
+            "canvas_pt": [220, 140],
+            "theme": "acl_compact",
+            "style_policy": "publication_flat",
+            "safe_margin_pt": 8,
+            "objects": [
+                {"id": "card-1", "type": "box", "bbox": [20, 20, 110, 52], "fill": "#FFFFFF", "stroke": "#A8B5C2", "radius": 2.0},
+                {"id": "card-1-t", "type": "text", "parent": "card-1", "bbox": [24, 28, 106, 44], "text": "Agent 1", "font_size": 8.5, "align": "center"},
+                {"id": "card-2", "type": "box", "bbox": [20, 72, 110, 104], "fill": "#FFFFFF", "stroke": "#A8B5C2", "radius": 2.0},
+                {"id": "card-2-t", "type": "text", "parent": "card-2", "bbox": [24, 80, 106, 96], "text": "Agent 2", "font_size": 8.5, "align": "center"},
+                {"id": "fake-bus", "type": "divider", "bbox": [120, 22, 120.8, 102], "color": "#8E9FAD", "stroke_width": 0.9},
+                {"id": "ghost-1", "type": "box", "bbox": [119, 28, 120, 44], "fill": "none", "stroke": "none"},
+                {"id": "ghost-2", "type": "box", "bbox": [119, 80, 120, 96], "fill": "none", "stroke": "none"},
+            ],
+            "connectors": [
+                {"id": "pub-1", "from": {"id": "card-1", "port": "right", "offset": -2}, "to": {"id": "ghost-1", "port": "left", "offset": -2}, "width_pt": 0.75, "head_pt": 2.0},
+                {"id": "read-1", "from": {"id": "ghost-1", "port": "left", "offset": 2}, "to": {"id": "card-1", "port": "right", "offset": 2}, "width_pt": 0.75, "head_pt": 2.0},
+                {"id": "pub-2", "from": {"id": "card-2", "port": "right", "offset": -2}, "to": {"id": "ghost-2", "port": "left", "offset": -2}, "width_pt": 0.75, "head_pt": 2.0},
+                {"id": "read-2", "from": {"id": "ghost-2", "port": "left", "offset": 2}, "to": {"id": "card-2", "port": "right", "offset": 2}, "width_pt": 0.75, "head_pt": 2.0},
+            ],
+        })
+        bad_out = self.base / "firewall-bad-out"
+        bad_report = render_scene(bad_scene, bad_out, export_pptx=False)
+        self.assertEqual(bad_report["status"], "fail")
+        codes = {v["code"] for v in bad_report["violations"]}
+        for required_code in ("invisible_anchor_box", "connector_too_short",
+                              "connector_parallel_crowding", "dangling_bus_divider"):
+            self.assertIn(required_code, codes, f"Missing firewall violation {required_code}; got {codes}")
+        self.assertTrue((bad_out / "micro_crops.png").is_file())
 
 
 if __name__ == "__main__":

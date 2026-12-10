@@ -88,7 +88,8 @@
   "tools": {
     "probe": "../scratch/survey/survey.json",
     "edit_source": "scene.json",
-    "export": "PyMuPDF SVG to PDF",
+    "render": "harness/cli.py render-scene --backend rich-svg-pymupdf --export-pptx",
+    "icon_slots": "harness/cli.py list-slots + prepare-asset",
     "audit_dpi": [
       144,
       300
@@ -143,18 +144,30 @@
         "blueprint"
       ],
       "outputs": [
+        "../scratch/figure-1/visual_review.json",
+        "../scratch/figure-1/scene.json",
         "../scratch/figure-1/figure.svg",
         "../scratch/figure-1/figure.pdf",
         "../scratch/figure-1/figure.png",
         "../scratch/figure-1/debug_overlay.png",
+        "../scratch/figure-1/micro_crops.png",
+        "../scratch/figure-1/svg_validation.json",
         "../scratch/figure-1/geometry_audit.json",
-        "../scratch/figure-1/scene.json"
+        "../scratch/figure-1/figure.pptx",
+        "../scratch/figure-1/baseline.scene.json",
+        "../scratch/figure-1/before.png",
+        "../scratch/figure-1/before_after.png",
+        "../scratch/figure-1/semantic_review.json"
       ],
       "required_checks": [
         "blind_read",
         "caption_alignment",
         "pdf_geometry",
-        "cross_figure_style"
+        "cross_figure_style",
+        "icon_enrichment",
+        "connector_semantics",
+        "visual_inventory",
+        "beautification_comparison"
       ],
       "required_reviewers": [
         "science-blind-reader",
@@ -163,13 +176,26 @@
       "reviewer_checks": {
         "science-blind-reader": [
           "blind_read",
-          "caption_alignment"
+          "caption_alignment",
+          "connector_semantics"
         ],
         "visual-geometry-reviewer": [
           "pdf_geometry",
-          "cross_figure_style"
+          "cross_figure_style",
+          "icon_enrichment",
+          "visual_inventory",
+          "beautification_comparison"
         ]
-      }
+      },
+      "figure_reviews": [
+        {
+          "scene": "../scratch/figure-1/scene.json",
+          "figure": "../scratch/figure-1/figure.png",
+          "figure_id": "Figure 1",
+          "baseline_scene": "../scratch/figure-1/baseline.scene.json",
+          "before_figure": "../scratch/figure-1/before.png"
+        }
+      ]
     },
     {
       "id": "approved_figures",
@@ -182,8 +208,14 @@
         "../deliverables/figures/figure-1.svg",
         "../deliverables/figures/figure-1.pdf",
         "../deliverables/figures/figure-1.png",
-        "../deliverables/editable_sources/figure-1.json",
-        "../scratch/placements.json"
+        "../deliverables/editable_sources/figure-1.scene.json",
+        "../deliverables/editable_sources/figure-1.pptx",
+        "../scratch/placements.json",
+        "../deliverables/qa_and_advisory/geometry_audit.json",
+        "../deliverables/qa_and_advisory/svg_validation.json",
+        "../deliverables/qa_and_advisory/semantic_review.json",
+        "../deliverables/qa_and_advisory/visual_review.json",
+        "../deliverables/qa_and_advisory/before_after.png"
       ],
       "required_checks": [
         "active_figure_hashes",
@@ -225,5 +257,6 @@
         "current_delivery"
       ]
     }
-  ]
+  ],
+  "figure_review_contract_version": 1
 }

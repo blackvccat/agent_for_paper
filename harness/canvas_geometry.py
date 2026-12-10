@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from io import BytesIO
+import math
 from math import sqrt
 import re
 
@@ -310,7 +311,180 @@ def measure(page, paints):
     return measured, glyphs, errors
 
 
-def audit(page, paints, entries, safe, routes, minima):
+def _simplify_orthogonal(points):
+    """Collapse collinear intermediate vertices on an orthogonal polyline."""
+    if len(points) <= 2:
+        return list(points)
+    out = [points[0]]
+    for pt in points[1:]:
+        if math.hypot(pt[0] - out[-1][0], pt[1] - out[-1][1]) < 1e-6:
+            continue
+        if len(out) >= 2:
+            a, b = out[-2], out[-1]
+            same_x = abs(a[0] - b[0]) < 1e-5 and abs(b[0] - pt[0]) < 1e-5
+            same_y = abs(a[1] - b[1]) < 1e-5 and abs(b[1] - pt[1]) < 1e-5
+            if same_x or same_y:
+                out[-1] = pt
+                continue
+        out.append(pt)
+    return out
+
+
+def _evaluate_connectors(routes, style_rules):
+    max_bends_default = int((style_rules or {}).get("max_connector_bends", 2))
+    min_seg = float((style_rules or {}).get("min_bend_segment_pt", 8.0))
+    min_stair = float((style_rules or {}).get("min_staircase_offset_pt", 18.0))
+    min_conn_len = float((style_rules or {}).get("min_connector_length_pt", 12.0))
+    min_head = float((style_rules or {}).get("min_arrowhead_pt", 2.5))
+    # Publication policy counts both heads and permits only stricter overrides.
+    max_head_ratio = min(0.35, float((style_rules or {}).get("max_head_ratio", 0.35)))
+    max_bidir_head_ratio = min(max_head_ratio, float(
+        (style_rules or {}).get("max_bidirectional_head_ratio", max_head_ratio)))
+    min_parallel_gap = float((style_rules or {}).get("min_parallel_gap_pt", 6.0))
+    per_connector = {}
+    straight_count = 0
+    total_bends = 0
+    max_bends_seen = 0
+    micro_jog_ids = []
+    staircase_ids = []
+    excess_bend_ids = []
+    too_short_ids = []
+    ortho_segments = []
+
+    for cid, info in routes.items():
+        style = info.get("style", "orthogonal")
+        pts = _simplify_orthogonal(info.get("points", info.get("anchors", [])))
+        head_pt = float(info.get("head_pt", 5.0))
+        bidirectional = bool(info.get("bidirectional", False))
+        ratio_limit = max_bidir_head_ratio if bidirectional else max_head_ratio
+        if style == "curved":
+            total_len = round(math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]), 3) if len(pts) >= 2 else 0.0
+            head_ratio = round(((2.0 if bidirectional else 1.0) * head_pt) / total_len, 4) if total_len > 1e-6 else 999.0
+            short_reasons = []
+            if total_len + 1e-6 < min_conn_len:
+                short_reasons.append(f"length {total_len:.2f} pt < {min_conn_len:g} pt")
+            if head_pt + 1e-6 < min_head:
+                short_reasons.append(f"head_pt {head_pt:.2f} pt < {min_head:g} pt")
+            if head_ratio > ratio_limit + 1e-6:
+                short_reasons.append(f"head ratio {head_ratio:.2f} > {ratio_limit:g}")
+            too_short = bool(short_reasons)
+            if too_short:
+                too_short_ids.append(cid)
+            per_connector[cid] = {
+                "style": "curved",
+                "bends": 0,
+                "segments": 1,
+                "min_segment_pt": None,
+                "total_length_pt": total_len,
+                "head_pt": head_pt,
+                "bidirectional": bidirectional,
+                "head_ratio": head_ratio,
+                "too_short": too_short,
+                "too_short_reasons": short_reasons,
+            }
+            continue
+        seg_lens = [round(math.hypot(b[0] - a[0], b[1] - a[1]), 3) for a, b in zip(pts, pts[1:])]
+        total_len = round(sum(seg_lens), 3)
+        head_ratio = round(((2.0 if bidirectional else 1.0) * head_pt) / total_len, 4) if total_len > 1e-6 else 999.0
+        short_reasons = []
+        if total_len + 1e-6 < min_conn_len:
+            short_reasons.append(f"length {total_len:.2f} pt < {min_conn_len:g} pt")
+        if head_pt + 1e-6 < min_head:
+            short_reasons.append(f"head_pt {head_pt:.2f} pt < {min_head:g} pt")
+        if head_ratio > ratio_limit + 1e-6:
+            short_reasons.append(f"head ratio {head_ratio:.2f} > {ratio_limit:g}")
+        too_short = bool(short_reasons)
+        bends = max(0, len(seg_lens) - 1)
+        min_seg_len = min(seg_lens) if seg_lens else 0.0
+        if bends == 0:
+            straight_count += 1
+        total_bends += bends
+        max_bends_seen = max(max_bends_seen, bends)
+        limit = max_bends_default if info.get("max_bends") is None else int(info["max_bends"])
+        has_micro_jog = bends >= 2 and min_seg_len + 1e-6 < min_seg
+        ports = info.get("ports") or []
+        opposite_h = set(ports) == {"left", "right"}
+        opposite_v = set(ports) == {"top", "bottom"}
+        lateral = abs(pts[-1][1] - pts[0][1]) if opposite_h else abs(pts[-1][0] - pts[0][0]) if opposite_v else None
+        has_staircase = bends == 2 and lateral is not None and 0.01 < lateral + 1e-6 < min_stair
+        exceeds_bends = bends > limit
+        if has_micro_jog:
+            micro_jog_ids.append(cid)
+        if has_staircase:
+            staircase_ids.append(cid)
+        if exceeds_bends:
+            excess_bend_ids.append(cid)
+        if too_short:
+            too_short_ids.append(cid)
+        for a, b in zip(pts, pts[1:]):
+            if abs(a[1] - b[1]) < 1e-5 and abs(b[0] - a[0]) > 1e-5:
+                ortho_segments.append(("h", a[1], min(a[0], b[0]), max(a[0], b[0]), cid))
+            elif abs(a[0] - b[0]) < 1e-5 and abs(b[1] - a[1]) > 1e-5:
+                ortho_segments.append(("v", a[0], min(a[1], b[1]), max(a[1], b[1]), cid))
+        per_connector[cid] = {
+            "style": style,
+            "bends": bends,
+            "max_bends_allowed": limit,
+            "segments": len(seg_lens),
+            "segment_lengths_pt": seg_lens,
+            "total_length_pt": total_len,
+            "min_segment_pt": min_seg_len,
+            "head_pt": head_pt,
+            "bidirectional": bidirectional,
+            "head_ratio": head_ratio,
+            "micro_jog": has_micro_jog,
+            "unnecessary_staircase": has_staircase,
+            "exceeds_max_bends": exceeds_bends,
+            "too_short": too_short,
+            "too_short_reasons": short_reasons,
+        }
+
+    crowded_pairs = {}
+    for i, seg_a in enumerate(ortho_segments):
+        axis_a, coord_a, lo_a, hi_a, cid_a = seg_a
+        for seg_b in ortho_segments[i + 1:]:
+            axis_b, coord_b, lo_b, hi_b, cid_b = seg_b
+            if axis_a != axis_b or cid_a == cid_b:
+                continue
+            overlap_lo = max(lo_a, lo_b)
+            overlap_hi = min(hi_a, hi_b)
+            overlap = overlap_hi - overlap_lo
+            gap = abs(coord_a - coord_b)
+            if overlap > 2.0 and 0.01 < gap + 1e-6 < min_parallel_gap:
+                pair_key = tuple(sorted((cid_a, cid_b)))
+                if axis_a == "h":
+                    cbox = [overlap_lo, min(coord_a, coord_b), overlap_hi, max(coord_a, coord_b)]
+                else:
+                    cbox = [min(coord_a, coord_b), overlap_lo, max(coord_a, coord_b), overlap_hi]
+                prev = crowded_pairs.get(pair_key)
+                if prev is None or gap < prev["gap_pt"]:
+                    crowded_pairs[pair_key] = {
+                        "connector_a": pair_key[0],
+                        "connector_b": pair_key[1],
+                        "axis": axis_a,
+                        "gap_pt": round(gap, 3),
+                        "overlap_pt": round(overlap, 3),
+                        "bbox_pt": [round(v, 3) for v in cbox],
+                    }
+
+    parallel_crowding = [crowded_pairs[k] for k in sorted(crowded_pairs)]
+    total = len(routes)
+    return {
+        "total_connectors": total,
+        "straight_connectors": straight_count,
+        "straight_ratio": round(straight_count / total, 4) if total else 1.0,
+        "total_bends": total_bends,
+        "max_bends": max_bends_seen,
+        "connectors_with_micro_jog": micro_jog_ids,
+        "connectors_with_unnecessary_staircase": staircase_ids,
+        "connectors_exceeding_max_bends": excess_bend_ids,
+        "connectors_too_short": too_short_ids,
+        "parallel_crowding": parallel_crowding,
+        "per_connector": per_connector,
+    }
+
+
+def audit(page, paints, entries, safe, routes, minima, *, style_rules=None, frame_styles=None):
     measured, glyphs, errors = measure(page, paints)
     violations, seen = [], set()
 
@@ -414,10 +588,79 @@ def audit(page, paints, entries, safe, routes, minima):
                 issue(f"{kind}_below_minimum", item["id"], item["bbox"],
                       f"Measured {item['size_pt']:.3f} pt; requires {limit:g} pt.",
                       "Increase font size or simplify the label/formula to create space.")
+    connector_metrics = _evaluate_connectors(routes, style_rules)
+    policy = (style_rules or {}).get("policy", "legacy")
+    if policy == "publication_flat":
+        max_group_r = float(style_rules.get("max_group_radius_pt", 2.5))
+        max_box_r = float(style_rules.get("max_box_radius_pt", 3.0))
+        min_seg = float(style_rules.get("min_bend_segment_pt", 8.0))
+        min_stair = float(style_rules.get("min_staircase_offset_pt", 18.0))
+        min_parallel_gap = float(style_rules.get("min_parallel_gap_pt", 6.0))
+        connector_endpoints = {ep for info in routes.values() for ep in info.get("endpoints", [])}
+        for cid, metric in connector_metrics["per_connector"].items():
+            pts = routes[cid].get("points", routes[cid]["anchors"])
+            cbox = [min(p[0] for p in pts), min(p[1] for p in pts),
+                    max(p[0] for p in pts), max(p[1] for p in pts)]
+            if metric.get("exceeds_max_bends"):
+                issue("connector_excessive_bends", cid, cbox,
+                      f"Orthogonal connector has {metric['bends']} bends (max allowed {metric['max_bends_allowed']}).",
+                      "Realign modules or simplify layout topology so links use 0-1 bends (at most 2).")
+            if metric.get("micro_jog"):
+                issue("connector_micro_jog", cid, cbox,
+                      f"Bent connector has short jog segment ({metric['min_segment_pt']:.2f} pt < {min_seg:g} pt).",
+                      "Align endpoint ports or boxes so the connector runs straight without stair-step jogs.")
+            if metric.get("unnecessary_staircase"):
+                issue("connector_unnecessary_staircase", cid, cbox,
+                      f"Opposite-face 2-bend Z-staircase has tiny lateral offset (< {min_stair:g} pt).",
+                      "Align the two boxes or port offsets so this link becomes a clean 0-bend straight line.")
+            if metric.get("too_short"):
+                issue("connector_too_short", cid, cbox,
+                      f"Connector {cid} violates minimum legibility proportions ({'; '.join(metric['too_short_reasons'])}).",
+                      "Widen the inter-module gutter (>= 12 pt), use head_pt >= 2.5 pt, or merge dual opposite links into a single bidirectional connector.")
+        for crowd in connector_metrics.get("parallel_crowding", []):
+            issue("connector_parallel_crowding", crowd["connector_a"], crowd["bbox_pt"],
+                  f"Parallel segments of {crowd['connector_a']} and {crowd['connector_b']} run only {crowd['gap_pt']:.2f} pt apart (< {min_parallel_gap:g} pt) over {crowd['overlap_pt']:.2f} pt.",
+                  "Increase parallel spacing to >= 6 pt or merge opposite-direction links into a single bidirectional connector.",
+                  crowd["connector_b"])
+        all_anchors = [(cid, pt) for cid, info in routes.items() for pt in info.get("anchors", [])]
+        for eid, entry in entries.items():
+            if entry.get("type") != "divider":
+                continue
+            dbox = entry["bbox"]
+            touching = sorted({
+                cid for cid, pt in all_anchors
+                if math.hypot(max(dbox[0] - pt[0], 0.0, pt[0] - dbox[2]),
+                              max(dbox[1] - pt[1], 0.0, pt[1] - dbox[3])) <= 3.5
+            })
+            if len(touching) >= 2:
+                issue("dangling_bus_divider", eid, list(dbox),
+                      f"Divider {eid} acts as an unlabeled bus with {len(touching)} connector anchors within 3.5 pt ({', '.join(touching[:4])}).",
+                      "Replace the dangling divider line with a real labeled entity/pool card or an explicit operator junction node.")
+        for rec in (frame_styles or []):
+            fid, ftype, fbox = rec["id"], rec["type"], list(rec["bbox"])
+            if rec.get("fill") == "none" and rec.get("stroke") == "none" and fid in connector_endpoints:
+                issue("invisible_anchor_box", fid, fbox,
+                      f"Frame {fid} ({ftype}) has fill='none' and stroke='none' yet serves as a connector endpoint.",
+                      "Replace the invisible anchor box with a visible labeled entity/pool card or an explicit operator node.")
+            if rec.get("has_gradient"):
+                issue("decorative_gradient", fid, fbox,
+                      f"Frame {fid} ({ftype}) uses a decorative gradient fill under publication_flat policy.",
+                      "Replace decorative gradient with a crisp matte flat solid fill.")
+            if rec.get("elevation", 0) > 0 or rec.get("opacity", 1.0) < 1.0 - 1e-6:
+                issue("transparent_frame_or_shadow", fid, fbox,
+                      f"Frame {fid} ({ftype}) uses elevation={rec.get('elevation')} or opacity={rec.get('opacity')}.",
+                      "Remove transparent shadows and translucent fills; use opaque flat fills and hairline strokes.")
+            limit_r = max_group_r if ftype == "group_panel" else max_box_r
+            if rec.get("radius_pt", 0.0) > limit_r + 1e-6:
+                issue("excessive_corner_radius", fid, fbox,
+                      f"Frame {fid} ({ftype}) corner radius {rec['radius_pt']:.2f} pt exceeds limit {limit_r:g} pt.",
+                      f"Tighten corner radius to <= {limit_r:g} pt for crisp publication editorial geometry.")
+
     return {"status": "fail" if violations else "pass", "canvas_pt": [page.rect.width, page.rect.height],
             "safe_rect_pt": safe, "violations": violations, "glyphs": glyphs,
             "measured_objects": measured, "min_text_pt": observed_minima["text"],
             "min_math_pt": observed_minima["math"], "minimum_required_pt": minima,
+            "style_policy": policy, "connector_metrics": connector_metrics,
             "measurement": "PDF embedded font outlines, glyph origins and text sizes; exported math and figure paths",
             "vector_only": not any(op == "fill-image" for op, _ in page.get_bboxlog())}
 
@@ -473,3 +716,161 @@ def debug_overlay(clean_png, destination, report, entries, lanes, routes, dpi=30
             draw.text((rect[0] * scale + 2, rect[1] * scale + 2), item["code"],
                       fill=(178, 10, 20, 255), stroke_width=1, stroke_fill="white", font=font)
     Image.alpha_composite(clean, layer).convert("RGB").save(destination, dpi=(dpi, dpi))
+
+
+def micro_crops_sheet(clean_png, destination, report, entries, routes, dpi=300, zoom=2.5, max_tiles=6):
+    """Assemble a 250%-zoom inspection contact sheet of the tightest micro-details."""
+    clean = Image.open(clean_png).convert("RGB")
+    scale = dpi / 72.0
+    canvas_w, canvas_h = float(report["canvas_pt"][0]), float(report["canvas_pt"][1])
+
+    def _clamp_window(rect):
+        x0, y0, x1, y1 = (float(v) for v in rect)
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        w = max(64.0, min(124.0, (x1 - x0) + 28.0))
+        h = max(44.0, min(86.0, (y1 - y0) + 24.0))
+        w = min(w, canvas_w)
+        h = min(h, canvas_h)
+        nx0 = max(0.0, min(canvas_w - w, cx - w / 2.0))
+        ny0 = max(0.0, min(canvas_h - h, cy - h / 2.0))
+        return (nx0, ny0, nx0 + w, ny0 + h)
+
+    def _iou(a, b):
+        ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+        iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        inter = ix * iy
+        area_a = max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+        area_b = max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
+        return inter / max(1e-6, area_a + area_b - inter)
+
+    candidates = []
+    # Priority 0: Any audit violation bboxes
+    for v in report.get("violations", []):
+        if v.get("bbox_pt"):
+            candidates.append((0, f"[!] {v['code']}: {v['object_id']}", tuple(v["bbox_pt"])))
+
+    # Priority 1: Parallel crowding pairs & shortest/tightest connectors
+    cm = report.get("connector_metrics") or {}
+    for crowd in cm.get("parallel_crowding", []):
+        candidates.append((1, f"Crowded: {crowd['connector_a']} / {crowd['connector_b']} ({crowd['gap_pt']:.1f}pt)",
+                           tuple(crowd["bbox_pt"])))
+    per_conn = cm.get("per_connector") or {}
+    shortest = sorted(
+        per_conn.items(),
+        key=lambda kv: (kv[1].get("total_length_pt") if kv[1].get("total_length_pt") is not None else 1e9, kv[0]),
+    )
+    for cid, metric in shortest[:4]:
+        pts = routes[cid].get("points", routes[cid]["anchors"])
+        rbox = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+        if (rbox[2] - rbox[0]) > 110.0 or (rbox[3] - rbox[1]) > 80.0:
+            # Focus on destination arrowhead junction if route spans across the canvas
+            tx, ty = pts[-1]
+            rbox = (tx - 24.0, ty - 16.0, tx + 24.0, ty + 16.0)
+        tag = "bidir" if metric.get("bidirectional") else f"{metric.get('bends', 0)}b"
+        tlen = metric.get("total_length_pt")
+        len_s = f"{tlen:.1f}pt" if tlen is not None else "curve"
+        candidates.append((2, f"Link {cid} ({len_s}, {tag})", rbox))
+
+    # Priority 2: Bent connector elbows (focus on tightest bend vertex)
+    bent = sorted(
+        [(cid, m) for cid, m in per_conn.items() if (m.get("bends") or 0) >= 1],
+        key=lambda kv: (-(kv[1].get("bends") or 0), kv[1].get("min_segment_pt") or 1e9, kv[0]),
+    )
+    for cid, metric in bent[:3]:
+        pts = _simplify_orthogonal(routes[cid].get("points", routes[cid]["anchors"]))
+        pivot = pts[1] if len(pts) >= 3 else pts[-1]
+        pbox = (pivot[0] - 26.0, pivot[1] - 18.0, pivot[0] + 26.0, pivot[1] + 18.0)
+        candidates.append((3, f"Elbow {cid} ({metric['bends']} bends)", pbox))
+
+    # Priority 3: Operators, images, icons, math, mini-plots
+    for kind, prio, prefix in (("operator", 4, "Op"), ("image", 4, "Asset"),
+                               ("icon", 5, "Icon"), ("math", 5, "Math"), ("mini_plot", 6, "Plot")):
+        for eid, entry in entries.items():
+            if entry.get("type") == kind:
+                candidates.append((prio, f"{prefix}: {eid}", tuple(entry["bbox"])))
+
+    # Fallback quadrants so minimal diagrams still produce a readable contact sheet
+    mx, my = canvas_w / 2.0, canvas_h / 2.0
+    for qname, qbox in (
+        ("Region TL", (0, 0, mx, my)),
+        ("Region TR", (mx, 0, canvas_w, my)),
+        ("Region BL", (0, my, mx, canvas_h)),
+        ("Region BR", (mx, my, canvas_w, canvas_h)),
+    ):
+        candidates.append((9, qname, qbox))
+
+    selected = []
+    for _, label, raw_box in sorted(candidates, key=lambda item: item[0]):
+        win = _clamp_window(raw_box)
+        cx, cy = (win[0] + win[2]) / 2.0, (win[1] + win[3]) / 2.0
+        duplicate = False
+        for _, prev in selected:
+            pcx, pcy = (prev[0] + prev[2]) / 2.0, (prev[1] + prev[3]) / 2.0
+            if _iou(win, prev) > 0.42 or math.hypot(cx - pcx, cy - pcy) < 26.0:
+                duplicate = True
+                break
+        if not duplicate:
+            selected.append((label, win))
+            if len(selected) >= max_tiles:
+                break
+
+    if not selected:
+        selected = [("Full canvas", (0.0, 0.0, canvas_w, canvas_h))]
+
+    cols = 2 if len(selected) > 1 else 1
+    rows = math.ceil(len(selected) / cols)
+    tile_w, tile_h = 840, 560
+    label_h = 44
+    pad = 28
+    header_h = 64
+    sheet_w = pad + cols * (tile_w + pad)
+    sheet_h = header_h + pad + rows * (tile_h + label_h + pad)
+
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (248, 250, 252))
+    draw = ImageDraw.Draw(sheet)
+    title_font = ImageFont.load_default(size=24)
+    tile_font = ImageFont.load_default(size=18)
+    meta_font = ImageFont.load_default(size=14)
+
+    status = report.get("status", "unknown").upper()
+    vcount = len(report.get("violations", []))
+    draw.rectangle((0, 0, sheet_w, header_h), fill=(26, 39, 52))
+    draw.text(
+        (pad, 18),
+        f"Micro-Detail Inspection ({int(round(zoom * 100))}% Zoom) | Status: {status} | Violations: {vcount} | Regions: {len(selected)}",
+        font=title_font,
+        fill=(255, 255, 255),
+    )
+
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    for idx, (label, win) in enumerate(selected):
+        r, c = divmod(idx, cols)
+        tx = pad + c * (tile_w + pad)
+        ty = header_h + pad + r * (tile_h + label_h + pad)
+        draw.rectangle((tx, ty, tx + tile_w, ty + label_h + tile_h), fill=(255, 255, 255),
+                       outline=(176, 189, 202), width=2)
+        draw.rectangle((tx + 1, ty + 1, tx + tile_w - 1, ty + label_h), fill=(238, 243, 248))
+        draw.line((tx, ty + label_h, tx + tile_w, ty + label_h), fill=(195, 206, 217), width=1)
+        short_label = label if len(label) <= 46 else label[:43] + "..."
+        draw.text((tx + 12, ty + 10), short_label, font=tile_font, fill=(24, 39, 54))
+        coord_text = f"[{win[0]:.0f}..{win[2]:.0f}, {win[1]:.0f}..{win[3]:.0f}] pt"
+        draw.text((tx + tile_w - 185, ty + 14), coord_text, font=meta_font, fill=(85, 102, 118))
+
+        px0 = max(0, int(round(win[0] * scale)))
+        py0 = max(0, int(round(win[1] * scale)))
+        px1 = min(clean.width, max(px0 + 1, int(round(win[2] * scale))))
+        py1 = min(clean.height, max(py0 + 1, int(round(win[3] * scale))))
+        crop = clean.crop((px0, py0, px1, py1))
+        cw, ch = crop.size
+        target_w = int(round(cw * zoom))
+        target_h = int(round(ch * zoom))
+        fit = min((tile_w - 16) / max(1, target_w), (tile_h - 16) / max(1, target_h), 1.0)
+        out_w = max(1, int(round(target_w * fit)))
+        out_h = max(1, int(round(target_h * fit)))
+        zoomed = crop.resize((out_w, out_h), resample=resampling)
+        ox = tx + (tile_w - out_w) // 2
+        oy = ty + label_h + (tile_h - out_h) // 2
+        sheet.paste(zoomed, (ox, oy))
+        draw.rectangle((ox - 1, oy - 1, ox + out_w, oy + out_h), outline=(215, 222, 230), width=1)
+
+    sheet.save(destination, dpi=(dpi, dpi))

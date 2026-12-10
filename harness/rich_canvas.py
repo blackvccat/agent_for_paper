@@ -12,7 +12,9 @@ from .icons import contours
 
 _NUMBER = rb"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 _RGB = re.compile(rb"(?<!\S)(" + _NUMBER + rb")\s+(" + _NUMBER + rb")\s+(" + _NUMBER + rb")\s+rg\b")
+_RGB_STROKE = re.compile(rb"(?<!\S)(" + _NUMBER + rb")\s+(" + _NUMBER + rb")\s+(" + _NUMBER + rb")\s+(?:RG|SCN)\b")
 _PATH_FILL = re.compile(rb"\s+((?:(?:" + _NUMBER + rb"|re|[mlcqhvb])\s+)+)(f\*?)(?=$|[\s/])")
+_STROKE_TAIL = re.compile(rb"[\s\S]*?\bS(?=$|[\s/])")
 
 
 def fmt(value):
@@ -114,6 +116,72 @@ def inject_pdf_shading(pdf_bytes, markers):
         else:
             owner, key = page.xref, "Resources/Shading"
         pdf.xref_set_key(owner, key, "<<" + " ".join(resources) + ">>")
+        pdf.update_stream(streams[0], contents)
+        return pdf.tobytes(garbage=0, deflate=True, no_new_id=True)
+
+
+def marked_dashes(svg_bytes):
+    """Substitute unique stroke color markers so MuPDF preserves dash definitions into PDF."""
+    XML.register_namespace("", "http://www.w3.org/2000/svg")
+    root = XML.fromstring(svg_bytes)
+    used = {tuple(int(hexcolor[i:i+2], 16) for i in (0, 2, 4))
+            for hexcolor in re.findall(r"#([a-fA-F0-9]{6})(?![a-fA-F0-9])", svg_bytes.decode("utf-8"))}
+    for hexcolor in re.findall(r"#([a-fA-F0-9]{3})(?![a-fA-F0-9])", svg_bytes.decode("utf-8")):
+        used.add(_color_components("#" + hexcolor))
+    markers = {}
+    counter = 0x10D010
+    for element in root.iter():
+        dash = element.get("stroke-dasharray", "")
+        stroke = element.get("stroke", "none")
+        if not dash or dash == "none" or stroke == "none":
+            continue
+        vals = [float(v) for v in re.split(r"[,\s]+", dash.strip()) if v]
+        if not vals:
+            continue
+        while _color_components(f"#{counter:06x}") in used:
+            counter += 1
+        replacement = f"#{counter:06x}"
+        color = _color_components(replacement)
+        used.add(color)
+        orig_rgb = _color_components(stroke)
+        element.set("stroke", replacement)
+        markers[color] = {"stroke_rgb": orig_rgb, "dashes": vals}
+        counter += 1
+    return (XML.tostring(root), markers) if markers else (svg_bytes, {})
+
+
+def inject_pdf_dashes(pdf_bytes, dash_markers):
+    """Restore real stroke colors and inject native PDF dash operators `[a b] 0 d`."""
+    if not dash_markers:
+        return pdf_bytes
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
+        page = pdf[0]
+        streams = page.get_contents()
+        if len(streams) != 1:
+            raise ValueError("SVG compiler emitted an unexpected PDF stream form")
+        contents = page.read_contents()
+        replacements = []
+        seen = set()
+        for match in _RGB_STROKE.finditer(contents):
+            rgb = tuple(round(255 * float(channel)) for channel in match.groups())
+            if rgb not in dash_markers:
+                continue
+            tail = _STROKE_TAIL.match(contents, match.end())
+            if tail is None or rgb in seen:
+                raise ValueError("Could not isolate one dashed vector stroke in the PDF")
+            seen.add(rgb)
+            spec = dash_markers[rgb]
+            orig = " ".join(fmt(c / 255.0) for c in spec["stroke_rgb"]).encode()
+            dash_arr = " ".join(fmt(v) for v in spec["dashes"]).encode()
+            # Keep line-width/color graphics state intact for subsequent MuPDF SCN/S ops;
+            # switch dash & butt-cap for this stroke only, then restore solid & round-cap.
+            body = contents[match.end():tail.end()]
+            rep = b" " + orig + b" RG 0 J [" + dash_arr + b"] 0 d" + body + b" [] 0 d 1 J "
+            replacements.append((match.start(), tail.end(), rep))
+        if seen != set(dash_markers):
+            raise ValueError("The PDF compiler did not preserve every dashed stroke marker")
+        for start, end, rep in reversed(replacements):
+            contents = contents[:start] + rep + contents[end:]
         pdf.update_stream(streams[0], contents)
         return pdf.tobytes(garbage=0, deflate=True, no_new_id=True)
 
@@ -227,20 +295,43 @@ class RichDrawing:
         default_stroke = "none" if obj["type"] == "group_panel" else "#78958f"
         fill = obj.get("fill", "surface_end" if themed else default_fill)
         stroke = obj.get("stroke", "outline" if themed else default_stroke)
-        gradient = obj.get("gradient", themed and "fill" not in obj)
+        default_grad = bool(themed and self.style.get("default_gradient", False) and "fill" not in obj)
+        gradient = obj.get("gradient", default_grad)
         if gradient:
             fill = self.gradient_fill(gradient, rect)
         elevation = obj.get("elevation", 0)
         if type(elevation) is not int or elevation not in (0,1,2):
             raise ValueError("elevation must be 0, 1, or 2")
+        opacity = obj.get("opacity", 1.0)
+        dash = obj.get("dash_array")
+        if dash is None and obj.get("dashed"):
+            dash = "3.2,2.2"
+        if hasattr(self, "frame_style_records"):
+            self.frame_style_records.append({
+                "id": owner,
+                "type": obj["type"],
+                "bbox": tuple(rect),
+                "fill": str(fill),
+                "stroke": str(stroke),
+                "radius_pt": float(radius),
+                "has_gradient": bool(gradient),
+                "elevation": int(elevation),
+                "opacity": float(opacity),
+                "has_accent_bar": bool(obj.get("accent_bar")),
+                "dashed": bool(dash),
+            })
         if elevation:
             x0,y0,x1,y1 = rect
-            for spread, offset, opacity in ((1.5,2.8,0.65),(0.7,2.0,1),(0,1.5,1.35))[-(elevation+1):]:
+            base_shadow = self.style.get("shadow_opacity", 0.035) or 0.035
+            for spread, offset, op in ((1.5,2.8,0.65),(0.7,2.0,1),(0,1.5,1.35))[-(elevation+1):]:
                 self.rect(node, owner, (x0-spread,y0+offset-spread,x1+spread,y1+offset+spread),
-                          fill="shadow", opacity=self.style["shadow_opacity"]*opacity,
+                          fill="shadow", opacity=base_shadow*op,
                           rx=radius+spread, role="decoration")
+        frame_attrs = {"stroke_dasharray": dash} if dash else {}
         self.rect(node, owner, rect, role="frame", rx=radius, fill=fill, stroke=stroke,
-                  stroke_width=obj.get("stroke_width", self.style["outline_pt"] if themed else .8))
+                  opacity=opacity,
+                  stroke_width=obj.get("stroke_width", self.style["outline_pt"] if themed else .8),
+                  **frame_attrs)
         if obj.get("accent_bar"):
             bar = obj["accent_bar"]
             bar = {"color":bar} if isinstance(bar,str) else {} if bar is True else bar

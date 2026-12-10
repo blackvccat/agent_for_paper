@@ -4,7 +4,8 @@
     540,
     320
   ],
-  "theme": "academic_editorial",
+  "theme": "neurips_ml",
+  "style_policy": "publication_flat",
   "safe_margin_pt": 8,
   "min_text_pt": 8,
   "min_math_pt": 6,
@@ -17,19 +18,17 @@
         168,
         280
       ],
-      "gradient": true,
-      "elevation": 2,
-      "accent_bar": {
-        "position": "top",
-        "color": "accent"
-      },
+      "fill": "#F6F8FA",
+      "stroke": "#A3B1BF",
+      "radius": 2.0,
+      "dashed": true,
       "badge": {
         "text": "01",
         "bbox": [
           27,
           73,
-          53,
-          90
+          51,
+          89
         ]
       }
     },
@@ -41,19 +40,17 @@
         346,
         280
       ],
-      "gradient": true,
-      "elevation": 2,
-      "accent_bar": {
-        "position": "top",
-        "color": "secondary"
-      },
+      "fill": "#F6F8FA",
+      "stroke": "#A3B1BF",
+      "radius": 2.0,
+      "dashed": true,
       "badge": {
         "text": "02",
         "bbox": [
           205,
           73,
-          231,
-          90
+          229,
+          89
         ]
       }
     },
@@ -65,19 +62,17 @@
         524,
         280
       ],
-      "gradient": true,
-      "elevation": 2,
-      "accent_bar": {
-        "position": "top",
-        "color": "series_3"
-      },
+      "fill": "#F6F8FA",
+      "stroke": "#A3B1BF",
+      "radius": 2.0,
+      "dashed": true,
       "badge": {
         "text": "03",
         "bbox": [
           383,
           73,
-          409,
-          90
+          407,
+          89
         ]
       }
     }
@@ -88,13 +83,13 @@
       "type": "text",
       "parent": "input",
       "bbox": [
-        59,
-        72,
+        57,
+        71,
         159,
-        92
+        91
       ],
       "text": "Observation",
-      "font_size": 12.5,
+      "font_size": 12.0,
       "weight": "bold"
     },
     {
@@ -103,24 +98,26 @@
       "parent": "input",
       "bbox": [
         27,
-        96,
+        95,
         157,
-        97.2
+        96.0
       ],
-      "style": "gradient"
+      "style": "solid",
+      "color": "outline",
+      "stroke_width": 0.6
     },
     {
       "id": "encode-name",
       "type": "text",
       "parent": "encode",
       "bbox": [
-        237,
-        72,
+        235,
+        71,
         337,
-        92
+        91
       ],
       "text": "Representation",
-      "font_size": 12.5,
+      "font_size": 12.0,
       "weight": "bold"
     },
     {
@@ -129,24 +126,26 @@
       "parent": "encode",
       "bbox": [
         205,
-        96,
+        95,
         335,
-        97.2
+        96.0
       ],
-      "style": "gradient"
+      "style": "solid",
+      "color": "outline",
+      "stroke_width": 0.6
     },
     {
       "id": "assess-name",
       "type": "text",
       "parent": "assess",
       "bbox": [
-        415,
-        72,
+        413,
+        71,
         515,
-        92
+        91
       ],
       "text": "Comparison",
-      "font_size": 12.5,
+      "font_size": 12.0,
       "weight": "bold"
     },
     {
@@ -155,11 +154,13 @@
       "parent": "assess",
       "bbox": [
         383,
-        96,
+        95,
         513,
-        97.2
+        96.0
       ],
-      "style": "gradient"
+      "style": "solid",
+      "color": "outline",
+      "stroke_width": 0.6
     },
     {
       "id": "title",
@@ -172,7 +173,7 @@
         35
       ],
       "text": "From observations to evidence",
-      "font_size": 20,
+      "font_size": 18,
       "weight": "bold"
     },
     {
@@ -185,7 +186,7 @@
         500,
         48
       ],
-      "text": "A vector workflow for transformation, comparison, and selection",
+      "text": "Flat-editorial vector workflow for transformation, comparison, and selection",
       "font_size": 9,
       "color": "muted"
     },
@@ -495,6 +496,32 @@
       "text": "Illustrative mechanisms and curves",
       "font_size": 8.5,
       "color": "muted"
+    },
+    {
+      "id": "map-label",
+      "type": "text",
+      "bbox": [
+        169,
+        118,
+        193,
+        130
+      ],
+      "text": "map",
+      "font_size": 8,
+      "align": "center"
+    },
+    {
+      "id": "compare-label-arrow",
+      "type": "text",
+      "bbox": [
+        347,
+        118,
+        371,
+        130
+      ],
+      "text": "score",
+      "font_size": 8,
+      "align": "center"
     }
   ],
   "constraints": [
@@ -513,33 +540,26 @@
       "from": {
         "id": "input",
         "port": "right",
-        "offset": -41.5
+        "offset": -30
       },
       "to": {
         "id": "encode",
         "port": "left",
-        "offset": -55.5
+        "offset": -30
       },
-      "waypoints": [
-        [
-          181,
-          128
-        ],
-        [
-          181,
-          114
-        ]
-      ],
-      "corner_radius_pt": 4,
-      "label": {
-        "text": "map",
-        "font_size": 8,
-        "bbox": [
-          170,
-          112,
-          192,
-          124
-        ]
+      "color": "accent",
+      "width_pt": 1.1,
+      "head_pt": 4.2,
+      "semantics": {
+        "source_object": "tensor",
+        "target_object": "encoder",
+        "action": "encode observations",
+        "signal": "feature tensor",
+        "phase": "schematic",
+        "source_locator": "Synthetic template example; replace with the actual source section/formula",
+        "from_container_reason": "The labelled source stage stands for its named visual object",
+        "to_container_reason": "The labelled target stage stands for its named visual object",
+        "label_id": "map-label"
       }
     },
     {
@@ -547,25 +567,27 @@
       "from": {
         "id": "encode",
         "port": "right",
-        "offset": -41.5
+        "offset": -30
       },
       "to": {
         "id": "assess",
         "port": "left",
-        "offset": -58.5
+        "offset": -30
       },
-      "style": "curved",
-      "control_points_pt": [
-        [
-          355,
-          128
-        ],
-        [
-          363,
-          111
-        ]
-      ],
-      "color": "secondary"
+      "color": "secondary",
+      "width_pt": 1.1,
+      "head_pt": 4.2,
+      "semantics": {
+        "source_object": "vector-relations",
+        "target_object": "trend",
+        "action": "evaluate representation",
+        "signal": "representation",
+        "phase": "schematic",
+        "source_locator": "Synthetic template example; replace with the actual source section/formula",
+        "from_container_reason": "The labelled source stage stands for its named visual object",
+        "to_container_reason": "The labelled target stage stands for its named visual object",
+        "label_id": "compare-label-arrow"
+      }
     }
   ]
 }
