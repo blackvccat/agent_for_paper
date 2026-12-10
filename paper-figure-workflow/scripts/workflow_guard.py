@@ -243,13 +243,13 @@ class Gate:
         for sid in self.steps:
             visit(sid)
         version = p.get("figure_review_contract_version")
-        need(version is None or (type(version) is int and version == 1), "Unsupported figure review contract version")
+        need(version is None or (type(version) is int and version in {1, 2}), "Unsupported figure review contract version")
         workflow_text = self.path(p["workflow"]["path"]).read_text(encoding="utf-8")
         header = workflow_text.split("---", 2)[1] if workflow_text.startswith("---") else ""
-        mandated = re.search(r"^\s+figure_review_contract_version:\s*1\s*$", header, re.M)
+        mandated = re.search(r"^\s+figure_review_contract_version:\s*([12])\s*$", header, re.M)
         if mandated and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
-            need(version == 1, "Current workflow requires figure_review_contract_version: 1; amend legacy work before continuing")
-        if version == 1 and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
+            need(version == int(mandated[1]), f"Current workflow requires figure_review_contract_version: {mandated[1]}; amend legacy work before continuing")
+        if version in {1, 2} and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
             all_blocked = bool(p.get("figures")) and len(self.blocked_figures()) == len(p["figures"])
             survey_only = not p.get("figures") and set(self.steps) <= {"doctor", "survey"}
             need(all_blocked or survey_only or any(s.get("figure_reviews") for s in self.steps.values()), "New figure plans require semantic and comprehensive visual review contracts")
@@ -257,7 +257,44 @@ class Gate:
                 active = self.figure_ids() - {v["figure_id"] for v in self.blocked_figures()}
                 ids = [v.get("figure_id") for s in self.steps.values() for v in s.get("figure_reviews", [])]
                 need(len(ids) == len(set(ids)) and set(ids) == active, "Every active figure requires its own unique review contract")
+                if version == 2:
+                    self.validate_planning_order(active)
         return p
+
+    def validate_planning_order(self, active):
+        """A canvas cannot stand in for an independently approved source graph."""
+        def producers(field, artifact, checks):
+            result = {}
+            for sid, step in self.steps.items():
+                for row in step.get(field, []):
+                    need(row.get("figure_id") in active and row["figure_id"] not in result,
+                         f"Missing/duplicate active figure in {field}")
+                    need(row.get(artifact) and self.key(row[artifact]) in {self.key(v) for v in step.get("outputs", [])},
+                         f"{artifact} must be a declared step output")
+                    need(set(checks) <= set(self.required(step)) and step.get("required_reviewers"),
+                         f"{field} needs independent required checks")
+                    result[row["figure_id"]] = (sid, row)
+            need(set(result) == active, f"Every figure needs source-first {field}")
+            return result
+        ms = producers("mechanism_reviews", "mechanism", {"source_reconstruction", "mechanism_completeness", "dependency_coverage"})
+        bs = producers("blueprint_contracts", "blueprint", {"semantic_layout", "art_direction", "visual_slot_reservation"})
+        def ancestors(sid):
+            found=set(); todo=list(self.steps[sid].get("depends_on", []))
+            while todo:
+                item=todo.pop()
+                if item not in found:
+                    found.add(item); todo.extend(self.steps[item].get("depends_on", []))
+            return found
+        for fid, (sid, b) in bs.items():
+            source_sid, mechanism = ms[fid]
+            need(source_sid != sid and source_sid in ancestors(sid), "Mechanism review must pass before layout/art blueprint begins")
+            need(self.key(b.get("mechanism", "")) == self.key(mechanism["mechanism"]), "Blueprint changed its source mechanism")
+        for sid, step in self.steps.items():
+            for row in step.get("figure_reviews", []):
+                fid=row["figure_id"]; design_sid,b=bs[fid]
+                need(design_sid != sid and design_sid in ancestors(sid), "Approved semantic/art blueprint must precede canvas")
+                need(all(self.key(row.get(k,"")) == self.key(b[k]) for k in ("mechanism","blueprint")), "Canvas must bind its approved mechanism and blueprint")
+                need({"mechanism_completeness","dependency_coverage","art_direction","visual_slot_fulfillment"} <= set(self.required(step)), "Canvas lacks source completeness or whole-figure art checks")
 
     def write_allowed(self, value):
         target = self.path(value).resolve()
@@ -373,11 +410,40 @@ class Gate:
                 need(c["id"] in step.get("allow_not_applicable", []) and str(c.get("reason", "")).strip(), "N/A needs an explicit Plan allowance and reason")
             self.evidence(c)
         self.scene_output_coverage(step)
+        self.planning_reports(step, r, agent)
         self.figure_review_reports(s=step, report=r, reviewer=agent, required=required)
         return r
 
+    def planning_reports(self, step, report, reviewer):
+        if not (step.get("mechanism_reviews") or step.get("blueprint_contracts")):
+            return
+        root = Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path: sys.path.insert(0, str(root))
+        from harness.mechanism_contracts import validate_mechanism_review, validate_blueprint
+        from harness.review_contracts import checked_ref
+        proofs = {(self.key(e["path"]),e["sha256"]) for c in report["checks"] for e in c["evidence"]}
+        bound = {self.key(v["mechanism"]):v for v in report.get("mechanism_reviews", [])}
+        need(len(bound) == len(report.get("mechanism_reviews",[])) == len(step.get("mechanism_reviews",[])), "Missing source-first mechanism review report")
+        try:
+            protected={self.key(v["path"]):v["sha256"] for v in self.plan["scope"]["protected_inputs"]}
+            for contract in step.get("mechanism_reviews", []):
+                row=bound.get(self.key(contract["mechanism"]),{})
+                need(row.get("review") and (self.key(row["review"]),digest(self.path(row["review"]))) in proofs, "Mechanism review must be hash-bound in evidence")
+                validate_mechanism_review(self.path(contract["mechanism"]),self.path(row["review"]),reviewer)
+                mechanism=load_json(self.path(contract["mechanism"]))
+                need(mechanism["figure_id"] == contract["figure_id"], "Source mechanism targets another Plan figure")
+                for source in mechanism["sources"]:
+                    path=checked_ref(source,self.path(contract["mechanism"]).parent)
+                    need(protected.get(str(path)) == source["sha256"], "Mechanism source is not a protected original evidence file")
+            for contract in step.get("blueprint_contracts", []):
+                b,_=validate_blueprint(self.path(contract["blueprint"]))
+                need(b["figure_id"] == contract["figure_id"], "Art blueprint targets another Plan figure")
+                checked_ref(b["mechanism"], self.path(contract["blueprint"]).parent,self.path(contract["mechanism"]))
+        except (ValueError,OSError,KeyError,TypeError) as error:
+            raise GateError(f"Source-first planning contract failed: {error}") from error
+
     def scene_output_coverage(self, step):
-        if self.plan.get("figure_review_contract_version") != 1 or self.mode() == "workflow_maintenance":
+        if self.plan.get("figure_review_contract_version") not in {1,2} or self.mode() == "workflow_maintenance":
             return
         own = {self.key(row[key]) for row in step.get("figure_reviews", [])
                for key in ("scene", "baseline_scene") if row.get(key)}
@@ -400,6 +466,7 @@ class Gate:
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
         from harness.review_contracts import validate_bundle
+        from harness.mechanism_contracts import ART_CHECKS, SCIENCE_CHECKS, validate_scene_contract
 
         rows = report.get("figure_reviews", [])
         need(isinstance(rows, list) and len(rows) == len(contracts), "Missing structured per-figure reviews")
@@ -410,14 +477,20 @@ class Gate:
             need(self.key(row.get("figure", "")) == self.key(contract["figure"]), "Figure review PNG mismatch")
             evidence = {(self.key(e["path"]), e["sha256"]) for c in report["checks"] for e in c["evidence"]}
             proof_fields = []
-            if "connector_semantics" in required:
+            if "connector_semantics" in required or set(required) & SCIENCE_CHECKS:
                 proof_fields.append("semantic_review")
-            if set(required) & {"visual_inventory", "beautification_comparison", "icon_enrichment"}:
+            if set(required) & ({"visual_inventory", "beautification_comparison", "icon_enrichment"} | ART_CHECKS):
                 proof_fields.append("visual_review")
             for field in proof_fields:
                 need(row.get(field) and (self.key(row[field]), digest(self.path(row[field]))) in evidence,
                      f"Structured {field} must be hash-bound in check evidence")
             try:
+                if self.plan.get("figure_review_contract_version") == 2:
+                    scene,_,mechanism=validate_scene_contract(self.path(contract["scene"]),final=True)
+                    need(mechanism["figure_id"] == contract["figure_id"], "Final scene targets another Plan figure")
+                    for key in ("mechanism","blueprint"):
+                        checked = scene["scientific_contract"][key]
+                        need((self.path(contract["scene"]).parent / checked["path"]).resolve() == self.path(contract[key]).resolve(), "Final scene substituted its approved source planning contract")
                 if row.get("visual_review"):
                     visual_path = self.path(row["visual_review"])
                     visual = load_json(visual_path)
@@ -707,11 +780,16 @@ class Gate:
                  and len(final_receipt.relative_to(root).parts) > 1, "Release receipt belongs in qa_and_advisory")
             official.add(final_receipt)
         patched = {path for path in official if path.relative_to(root).parts[0] == "patched_paper"}
-        if self.plan.get("figure_review_contract_version") == 1:
+        if self.plan.get("figure_review_contract_version") in {1,2}:
             approved = {suffix: set() for suffix in (".json", ".png", ".pdf", ".svg", ".pptx")}
+            planning = {"mechanism":set(), "blueprint":set()}
             for s in self.steps.values():
                 if s.get("status") != "passed":
                     continue
+                for row in s.get("mechanism_reviews",[]):
+                    planning["mechanism"].add(digest(self.path(row["mechanism"])))
+                for row in s.get("blueprint_contracts",[]):
+                    planning["blueprint"].add(digest(self.path(row["blueprint"])))
                 declared = {self.key(v) for v in s.get("outputs", [])}
                 for row in s.get("figure_reviews", []):
                     approved[".json"].add(digest(self.path(row["scene"])))
@@ -727,6 +805,19 @@ class Gate:
                 if partition == "editable_sources" and suffix == ".json":
                     data = load_json(path)
                     scientific |= isinstance(data, dict) and "canvas_pt" in data and ("objects" in data or "groups" in data)
+                    if self.plan.get("figure_review_contract_version") == 2 and isinstance(data,dict):
+                        if "nodes" in data and "dependencies" in data:
+                            need(digest(path) in planning["mechanism"], f"Formal mechanism is not a copy of an approved source graph: {path}")
+                        if "node_bindings" in data and "dependency_bindings" in data:
+                            need(digest(path) in planning["blueprint"], f"Formal blueprint is not a copy of an approved art blueprint: {path}")
+                        if scientific:
+                            root_module=Path(__file__).resolve().parents[2]
+                            if str(root_module) not in sys.path: sys.path.insert(0,str(root_module))
+                            from harness.mechanism_contracts import validate_scene_contract
+                            try:
+                                validate_scene_contract(path,final=True)
+                            except (ValueError,OSError,KeyError,TypeError) as error:
+                                raise GateError(f"Formal scene source references are invalid: {error}") from error
                 if scientific:
                     need(digest(path) in approved[suffix], f"Formal figure/editable source is not a copy of an approved figure: {path}")
         need(all(path.suffix.lower() == ".pdf" for path in patched), "patched_paper may contain only audited PDF files")

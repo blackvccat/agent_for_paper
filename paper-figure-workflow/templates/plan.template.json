@@ -17,6 +17,10 @@
       {
         "path": "../input/original.pdf",
         "sha256": "<source SHA-256>"
+      },
+      {
+        "path": "../scratch/figure-1/evidence/original.pdf",
+        "sha256": "<source SHA-256; byte-identical evidence copy prepared during narrow preflight>"
       }
     ],
     "allowed_write_paths": [
@@ -82,7 +86,9 @@
       "fact_map": "../scratch/figure-1/facts.json",
       "safe_margin_pt": 8,
       "min_text_pt": 8,
-      "min_math_pt": 6
+      "min_math_pt": 6,
+      "mechanism": "../scratch/figure-1/mechanism.json",
+      "blueprint": "../scratch/figure-1/blueprint.json"
     }
   ],
   "tools": {
@@ -116,7 +122,7 @@
       ]
     },
     {
-      "id": "blueprint",
+      "id": "mechanism",
       "owner": "science-author",
       "status": "planned",
       "depends_on": [
@@ -124,16 +130,47 @@
       ],
       "outputs": [
         "../scratch/figure-1/facts.json",
+        "../scratch/figure-1/mechanism.json"
+      ],
+      "required_checks": [
+        "source_reconstruction",
+        "mechanism_completeness",
+        "dependency_coverage"
+      ],
+      "required_reviewers": [
+        "science-mechanism-reviewer"
+      ],
+      "mechanism_reviews": [
+        {
+          "figure_id": "Figure 1",
+          "mechanism": "../scratch/figure-1/mechanism.json"
+        }
+      ]
+    },
+    {
+      "id": "blueprint",
+      "owner": "design-author",
+      "status": "planned",
+      "depends_on": [
+        "mechanism"
+      ],
+      "outputs": [
         "../scratch/figure-1/blueprint.json"
       ],
       "required_checks": [
-        "bidirectional_facts",
-        "fidelity_boundaries",
-        "caption_alignment",
-        "blueprint_self_check"
+        "semantic_layout",
+        "art_direction",
+        "visual_slot_reservation"
       ],
       "required_reviewers": [
-        "science-reviewer"
+        "design-reviewer"
+      ],
+      "blueprint_contracts": [
+        {
+          "figure_id": "Figure 1",
+          "mechanism": "../scratch/figure-1/mechanism.json",
+          "blueprint": "../scratch/figure-1/blueprint.json"
+        }
       ]
     },
     {
@@ -167,7 +204,11 @@
         "icon_enrichment",
         "connector_semantics",
         "visual_inventory",
-        "beautification_comparison"
+        "beautification_comparison",
+        "mechanism_completeness",
+        "dependency_coverage",
+        "art_direction",
+        "visual_slot_fulfillment"
       ],
       "required_reviewers": [
         "science-blind-reader",
@@ -177,14 +218,18 @@
         "science-blind-reader": [
           "blind_read",
           "caption_alignment",
-          "connector_semantics"
+          "connector_semantics",
+          "mechanism_completeness",
+          "dependency_coverage"
         ],
         "visual-geometry-reviewer": [
           "pdf_geometry",
           "cross_figure_style",
           "icon_enrichment",
           "visual_inventory",
-          "beautification_comparison"
+          "beautification_comparison",
+          "art_direction",
+          "visual_slot_fulfillment"
         ]
       },
       "figure_reviews": [
@@ -193,7 +238,9 @@
           "figure": "../scratch/figure-1/figure.png",
           "figure_id": "Figure 1",
           "baseline_scene": "../scratch/figure-1/baseline.scene.json",
-          "before_figure": "../scratch/figure-1/before.png"
+          "before_figure": "../scratch/figure-1/before.png",
+          "mechanism": "../scratch/figure-1/mechanism.json",
+          "blueprint": "../scratch/figure-1/blueprint.json"
         }
       ]
     },
@@ -215,7 +262,12 @@
         "../deliverables/qa_and_advisory/svg_validation.json",
         "../deliverables/qa_and_advisory/semantic_review.json",
         "../deliverables/qa_and_advisory/visual_review.json",
-        "../deliverables/qa_and_advisory/before_after.png"
+        "../deliverables/qa_and_advisory/before_after.png",
+        "../deliverables/editable_sources/mechanism.json",
+        "../deliverables/editable_sources/blueprint.json",
+        "../deliverables/editable_sources/evidence/original.pdf",
+        "../deliverables/qa_and_advisory/mechanism_review.json",
+        "../deliverables/qa_and_advisory/source_inventory.json"
       ],
       "required_checks": [
         "active_figure_hashes",
@@ -258,5 +310,5 @@
       ]
     }
   ],
-  "figure_review_contract_version": 1
+  "figure_review_contract_version": 2
 }

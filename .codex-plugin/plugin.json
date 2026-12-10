@@ -1,6 +1,6 @@
 {
   "name": "paper-figure-in-place-patcher",
-  "version": "3.3.0-harness",
+  "version": "3.4.0-harness",
   "description": "Inspect and reconstruct manuscript figure slots with vector scene rendering, editable PPTX and independent PDF preservation evidence.",
   "skills": "./",
   "keywords": ["scientific-figures", "svg", "pdf", "editable-pptx", "offline"],

@@ -38,5 +38,48 @@
   "comparisons": [],
   "panel_assessments": [],
   "limited_change_justification": "",
-  "inspected": []
+  "inspected": [],
+  "blueprint": {
+    "path": "blueprint.json",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "art_assessments": [
+    {
+      "id": "hierarchy",
+      "observation": "",
+      "evidence": "",
+      "acceptable": false
+    },
+    {
+      "id": "mechanism_visuals",
+      "observation": "",
+      "evidence": "",
+      "acceptable": false
+    },
+    {
+      "id": "composition",
+      "observation": "",
+      "evidence": "",
+      "acceptable": false
+    },
+    {
+      "id": "icon_integration",
+      "observation": "",
+      "evidence": "",
+      "acceptable": false
+    },
+    {
+      "id": "print_readability",
+      "observation": "",
+      "evidence": "",
+      "acceptable": false
+    }
+  ],
+  "visual_treatment_review": [
+    {
+      "id": "REPLACE_WITH_EACH_MECHANISM_NODE_ID",
+      "observation": "",
+      "adequate": false
+    }
+  ]
 }

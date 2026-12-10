@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "basis": "source_before_author_graph",
+  "reviewer": "science-mechanism-reviewer",
+  "sources": [
+    {
+      "path": "../figure-1/evidence/original.pdf",
+      "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+    }
+  ],
+  "scope_observation": "REPLACE: independently read source scope before author graph access",
+  "obligations": [
+    {
+      "id": "input-obligation",
+      "kind": "node",
+      "description": "REPLACE: independently expected entity or operation",
+      "source_locator": "REPLACE with raw source locator"
+    },
+    {
+      "id": "dependency-obligation",
+      "kind": "dependency",
+      "description": "REPLACE: independently expected prerequisite relationship",
+      "source_locator": "REPLACE with raw source locator"
+    },
+    {
+      "id": "path-obligation",
+      "kind": "path",
+      "description": "REPLACE: complete contribution path expected from source",
+      "source_locator": "REPLACE with raw source locator"
+    }
+  ]
+}

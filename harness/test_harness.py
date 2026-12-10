@@ -637,7 +637,7 @@ class HarnessTests(unittest.TestCase):
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.3.0-harness")
+        self.assertEqual(report["module_version"], "3.4.0-harness")
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])
         self.assertNotEqual(report["backends"]["chrome-html"]["status"], "installed_but_unusable")

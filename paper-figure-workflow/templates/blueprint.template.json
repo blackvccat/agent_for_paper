@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "figure_id": "Figure 1",
+  "mechanism": {
+    "path": "mechanism.json",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "node_bindings": [
+    {
+      "id": "observations",
+      "scene_ids": [
+        "tensor",
+        "data-icon"
+      ]
+    },
+    {
+      "id": "encoding",
+      "scene_ids": [
+        "encoder",
+        "vector-relations"
+      ]
+    },
+    {
+      "id": "evaluation",
+      "scene_ids": [
+        "trend"
+      ]
+    }
+  ],
+  "dependency_bindings": [
+    {
+      "id": "encode-input",
+      "representation": "connector",
+      "connector_ids": [
+        "map"
+      ],
+      "reason": "REPLACE: actual evidence-supported input transformation"
+    },
+    {
+      "id": "evaluate-output",
+      "representation": "connector",
+      "connector_ids": [
+        "compare"
+      ],
+      "reason": "REPLACE: actual representation to objective dependency"
+    }
+  ],
+  "art_direction": {
+    "visual_thesis": "REPLACE: one readable visual story about the actual contribution",
+    "focus_contribution_ids": [
+      "core-method"
+    ],
+    "reading_order": [
+      "observations",
+      "encoding",
+      "evaluation"
+    ],
+    "layout_rationale": "REPLACE: why this topology follows the scientific dependency graph",
+    "hierarchy": "REPLACE: macro view, contribution focal point and micro detail hierarchy",
+    "negative_space": "REPLACE: allocate room for mechanism details and artwork before fitting labels",
+    "style_id": "shared-publication-flat-v2",
+    "palette_reason": "REPLACE: semantic color coding and print contrast",
+    "visual_treatments": [
+      {
+        "id": "observations",
+        "mode": "asset_slot",
+        "slot_ids": [
+          "data-icon"
+        ],
+        "reason": "REPLACE: visual identity of this input entity"
+      },
+      {
+        "id": "encoding",
+        "mode": "native_schematic",
+        "reason": "REPLACE: structure or operation expressed as an editable schematic"
+      },
+      {
+        "id": "evaluation",
+        "mode": "native_schematic",
+        "reason": "REPLACE: exact quantitative/mathematical operation with provenance"
+      }
+    ],
+    "asset_slots": [
+      {
+        "id": "data-icon",
+        "parent": "input",
+        "bbox_pt": [
+          45,
+          217,
+          74,
+          248
+        ],
+        "min_size_pt": [
+          24,
+          24
+        ],
+        "semantic_subject": "REPLACE with actual source-backed entity",
+        "purpose": "REPLACE: how the glyph advances the reading of this mechanism",
+        "mechanism_node_ids": [
+          "observations"
+        ],
+        "style_id": "shared-publication-flat-v2"
+      }
+    ]
+  }
+}

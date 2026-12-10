@@ -981,6 +981,9 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False):
     if backend not in BACKENDS:
         raise ValueError(f"Unknown canvas backend: {backend!r}")
     source = Path(scene_path).resolve(strict=True)
+    if json.loads(source.read_text(encoding="utf-8")).get("scientific_contract", {}).get("version") == 2:
+        from .mechanism_contracts import validate_scene_contract
+        validate_scene_contract(source)
     destination = Path(out_dir).resolve()
     scene = Scene(json.loads(source.read_text(encoding="utf-8")), source.parent)
     svg = scene.xml()

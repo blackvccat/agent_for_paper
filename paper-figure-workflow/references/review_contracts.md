@@ -1,6 +1,50 @@
-# 箭头语义与全面美化验收契约（v1）
+# 机制完整性、逐箭头语义与艺术设计验收契约（v2）
 
 用于 Step 2、3.5、4。门禁验证覆盖和证据身份；独立审阅人判断看图是否真能理解、前后是否真有收益。几何 PASS 不等于语义或美学 PASS。
+
+## 原文先行的机制契约与先后门禁
+
+每图有三个独立步骤，不能合并成一个先画后审的步骤：
+
+1. `mechanism_reviews: [{figure_id, mechanism}]`，输出无坐标 `mechanism.json`。required checks 至少包含 `source_reconstruction / mechanism_completeness / dependency_coverage`，有独立原文审阅人。
+2. `blueprint_contracts: [{figure_id, mechanism, blueprint}]`，依赖上一步通过。required checks 至少包含 `semantic_layout / art_direction / visual_slot_reservation`，有独立设计审阅人。
+3. `figure_reviews: [{figure_id, mechanism, blueprint, scene, figure, baseline_scene, before_figure}]`，依赖蓝图通过。科学角色增加 `mechanism_completeness / dependency_coverage`，视觉角色增加 `art_direction / visual_slot_fulfillment`。
+
+Plan 模板已经包含这些步骤和审阅角色。`begin` 校验依赖步骤的当前证据及会签；伪造一个不依赖机制步骤的蓝图会在 `check-plan` 失败。
+
+机制文件包含：原始 `sources` 路径/哈希；带原文位置及事实陈述的 `source_anchors`；`nodes`（含 kind、critical 与来源）；`dependencies`（真实起终点、action、signal、phase、critical 与来源）；按论文贡献组织的 `contributions` 和顺序完整的 `required_paths`。所有关键节点与依赖必须位于贡献路径中，阶段不可混用。`unresolved_questions` 非空不得进入布局。该文件禁止 bbox、canvas、font_size 等布局键。定量图也须记录来源、处理与绘图范围依赖，按实际证据确定复杂度，不照搬神经网络结构。
+
+机制作者和独立审阅人各自保存 `source_inventory`，其中 `basis=source_before_author_graph`，绑定原始资料；每个 `obligations` 项有 id、kind=node/dependency/path、description、source_locator。独立人先保存自己的清单，之后才获作者机制文件；不能复制作者节点清单冒充独立查漏。
+
+`mechanism_review` 绑定机制与本人原文清单。`source_coverage` 必须覆盖清单每项并映射 node_ids/dependency_ids/path_ids；一条依赖不能只映射到一个名字就算完成。必要机制不得用 out_of_scope 排除；真正不属于本图范围的内容写 exclusion_reason 和 changes_figure_claim=false，独立审阅须核对其真实性。`missing_logic / unsupported_logic / unresolved_questions` 均为空才可 pass。源码清单的穷尽性与排除理由的科学有效性由审阅人判断，工具不具备自动读懂论文的能力。
+
+作者 self-check 与独立报告补充：
+
+```json
+{"mechanism_reviews": [{"mechanism": "../scratch/figure-1/mechanism.json", "review": "../scratch/reviews/mechanism-ROLE.json"}]}
+```
+
+review 文件自身须出现在 checks.evidence 路径/哈希中，身份与签收角色一致，原始 sources 必须是 Plan 的受保护证据。可运行 `check-mechanism --mechanism M.json --review R.json --reviewer ROLE` 单独验收。
+
+## 布局前的视觉规划与最终依赖落实
+
+蓝图 `schema_version=2` 绑定机制哈希。`node_bindings` 完整映射所有科学节点至计划 scene IDs；`dependency_bindings` 完整映射所有科学依赖，id 与机制依赖一致：
+- representation=connector：connector_ids 按顺序形成从科学源节点到真实目标节点的有向路径，不能用只有名字的孤立公式代替连通关系。默认按 forward 遍历；双头箭头的反向依赖使用等长 `connector_directions: ["reverse"]`（多段可逐段 forward/reverse），要求原 connector 有 bidirectional=true 及 reverse_action。两个方向都必须分别有原文依赖绑定，不能偷增一个无科学来源的反向关系，也不必画两条贴脸单向线。
+- representation=internal_operation：必须指定真实可见 container_id 与可见 text/math label_ids；源、目标和操作标签都在该计算容器内，由图面表达运算关系。独立审阅须确认公式/操作能读出该依赖，不能仅靠元数据 reason 补全。
+
+蓝图的 art_direction 包含 visual_thesis、全部 focus_contribution_ids、reading_order、layout_rationale、hierarchy、negative_space、style_id、palette_reason。visual_treatments 对每个科学节点决定 asset_slot / native_schematic / text 并写具体理由。核心贡献的路径不可全部是文字框；需要原生示意时使用张量、算子、结构、机理图、数学或数据表达，避免全图同质卡片。
+
+asset_slots 在精绘前预留 id、parent、bbox_pt、min_size_pt、semantic_subject、purpose、mechanism_node_ids、style_id。slot 的 bbox 必须满足先前选择的可读尺寸，图面 asset_slot.semantic_subject 与蓝图一致。原生骨架可暂用 icon/box 占位；最终会签时所有保留的生图槽必须落实为 image 并通过原有生成溯源与 ≥300 DPI 检查。改父模块、改变槽位或缩小素材须修改蓝图并失效下游，不能挤占科学文字或删依赖。若内置生图能力不可用，先保留工具失败证据，再把蓝图对应视觉选择改为有信息意义的原生示意并 amend/重会签，不能让未实现占位图进入最终交付。
+
+scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）：
+
+```json
+{"scientific_contract": {"version": 2, "mechanism": {"path":"mechanism.json","sha256":"ACTUAL"}, "blueprint": {"path":"blueprint.json","sha256":"ACTUAL"}}}
+```
+
+`render-scene` 对已声明的 v2 契约先核对机制、蓝图和实际依赖落实；`check-figure-review` 及 Plan 的 finish/review/release 均重新核查最终版本。最终科学报告还须绑定 mechanism、本人的 source_inventory 和 source_coverage；mechanism_coverage、dependency_coverage、path_readback 分别覆盖每个节点、依赖及完整贡献路径，逐项写 visual_evidence、source_verification、complete=true。与作者清单对得上仍不免除从原文独立发现漏项。
+
+最终视觉报告绑定 blueprint，增加 art_assessments，逐项审 composition、hierarchy、mechanism_visuals、icon_integration、print_readability，写 observation、evidence、acceptable；visual_treatment_review 覆盖每个机制，独立判断 adequate。几何零违规、颜色统一、一张漂亮图标都不能代替整图层级和机制表达的艺术判断。
 
 ## 逐箭头语义
 
@@ -39,7 +83,7 @@
 
 ## 门禁接线与版本
 
-新 Plan 设置 `figure_review_contract_version: 1`；canvas step 声明 `figure_reviews: [{figure_id, scene, figure, baseline_scene, before_figure}]`，scene 与最终 PNG 必须也是该 step 输出。每个未阻塞图号须有唯一契约，所有科学 scene 输出都须受审或逐字节复制自已审 scene。正式 figures 与 editable_sources 中的最终图/编辑源哈希须来自已签收版本，不能在交付步骤混入另一张图。required_checks 包含 connector_semantics、visual_inventory、beautification_comparison、icon_enrichment，角色分工见 plan.template.json。
+新 Plan 设置 `figure_review_contract_version: 2`，按本文开头三阶段接线；scene 与最终 PNG 必须也是该 step 输出。每个未阻塞图号须有唯一契约，所有科学 scene 输出都须受审或逐字节复制自已审 scene。正式 figures 与 editable_sources 中的最终图/编辑源哈希须来自已签收版本，不能在交付步骤混入另一张图。保留原有 connector_semantics、visual_inventory、beautification_comparison、icon_enrichment，并增加机制完整性与整图艺术检查，角色分工见 plan.template.json。
 
 该 step 的作者 self-check 及独立签收报告都补充顶层字段：
 
@@ -60,4 +104,4 @@
 
 `python3 harness/cli.py check-figure-review --scene SCENE --figure FINAL.png --reviewer ROLE --semantic-review SEMANTIC.json --visual-review VISUAL.json`
 
-finish、review 和 release 会重新校验当前证据。修改最终 scene、PNG、基线、对照或生成素材后必须重出报告与会签。旧计划可继续读取；继续编辑旧任务时需 amend、刷新规则哈希并启用新版契约。历史成稿不会被此次维护改写。
+finish、review 和 release 会重新校验当前证据。机制、蓝图和最终 scene 必须对应 Plan 同一 figure_id；正式机制/蓝图必须逐字节复制自已审版本，正式 scene 还要按交付目录中的实际位置重验科学引用，不能只检 scratch 而放过交付副本。修改机制或蓝图须 amend 并失效全部受影响下游；修改最终 scene、PNG、基线、对照或生成素材后必须重出报告与会签。v1 读取能力只用于历史/兼容场景；当前工作流的新建或继续编辑任务必须 amend、刷新规则哈希并启用 v2，不能降级绕过缺失逻辑门禁。历史论文和成稿不由维护过程自动改写。

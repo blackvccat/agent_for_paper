@@ -288,6 +288,9 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
 
 
 def validate_bundle(scene, figure, reviewer, checks, semantic_review=None, visual_review=None):
+    from .mechanism_contracts import (ART_CHECKS, SCIENCE_CHECKS, validate_art_review,
+                                      validate_final_completeness)
+    checks = set(checks)
     results = {}
     if "connector_semantics" in checks:
         need(semantic_review is not None, "Missing per-arrow semantic review")
@@ -295,4 +298,17 @@ def validate_bundle(scene, figure, reviewer, checks, semantic_review=None, visua
     if set(checks) & (CHECKS - {"connector_semantics"}):
         need(visual_review is not None, "Missing comprehensive visual review and before/after comparison")
         results["beautification"] = validate_visual_review(scene, figure, visual_review, reviewer)
+    if read(scene).get("scientific_contract", {}).get("version") == 2:
+        if "connector_semantics" in checks:
+            checks.update(SCIENCE_CHECKS)
+        if set(checks) & (CHECKS - {"connector_semantics"}):
+            checks.update(ART_CHECKS)
+    if checks & SCIENCE_CHECKS:
+        need(semantic_review is not None, "Missing source-first completeness review")
+        _review(semantic_review, scene, figure, reviewer)
+        results["source_completeness"] = validate_final_completeness(scene, semantic_review, reviewer)
+    if checks & ART_CHECKS:
+        need(visual_review is not None, "Missing whole-figure art review")
+        _review(visual_review, scene, figure, reviewer)
+        results["art_direction"] = validate_art_review(scene, visual_review)
     return {"status": "pass", "checks": results}

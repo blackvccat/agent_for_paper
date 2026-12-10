@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.3.0-harness",
+  "version": "3.4.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -26,7 +26,9 @@
       "self-test",
       "plan-beautification",
       "compare-beautification",
-      "check-figure-review"
+      "check-figure-review",
+      "check-mechanism",
+      "check-blueprint"
     ],
     "exit_codes": {
       "0": "command completed or required checks passed",
@@ -65,7 +67,9 @@
     "independent six-property preservation evidence with 144 and 300 DPI outside-ROI comparisons",
     "protected plan contracts, revision and failure history, independent multi-reviewer release",
     "Per-arrow semantic endpoints/actions/signals/phases with independent complete blind-read coverage; labelled and justified container proxies",
-    "Complete visual-element inventory, unified built-in image generation/editing provenance and same-scale before/after whole-figure and per-change benefit review"
+    "Complete visual-element inventory, unified built-in image generation/editing provenance and same-scale before/after whole-figure and per-change benefit review",
+    "Source-first mechanism reconstruction and independent omission discovery before layout; full contribution-path/dependency realization gates",
+    "Pre-layout art direction, per-mechanism visual treatments and physical semantic artwork reservations; independent whole-figure artistic assessment"
   ],
   "input_contract": {
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
@@ -90,7 +94,9 @@
       ],
       "coordinates": "Visible-page upper-left origin and points"
     },
-    "figure_review_contract_version": 1
+    "figure_review_contract_version": 2,
+    "mechanism": "Coordinate-free source-derived nodes, dependencies, contribution paths and independent source inventory",
+    "blueprint": "Mechanism realization plus pre-layout art direction and semantic artwork reservations"
   },
   "output_contract": {
     "deliverable_partitions": [
@@ -126,7 +132,9 @@
     "figure_review": [
       "semantic_review.json",
       "visual_review.json (complete inventory, generations, panel and per-change comparisons)",
-      "before_after.png"
+      "before_after.png",
+      "mechanism.json, independent source_inventory and mechanism_review.json",
+      "blueprint.json with scientific realization and reserved artwork; final completeness/path and whole-figure art reports"
     ]
   },
   "hard_blockers": [
@@ -149,6 +157,10 @@
     {
       "id": "unresolved_review_or_audit_failure",
       "action": "Keep the candidate out of formal delivery"
+    },
+    {
+      "id": "incomplete_mechanism_or_unresolved_dependency",
+      "action": "Hold the affected figure before layout; rebuild source obligations and complete contribution paths, then independently re-review."
     }
   ],
   "boundaries": {
@@ -162,7 +174,7 @@
     "science": "Agent roles validate evidence, stylistics and blind-read the figures; numerical data must come from supplied traceable sources.",
     "survey": "Automatic discovery is caption- and layout-based. Raster-only, nonmatching labels and ambiguous or occupied slots require agent verification.",
     "overlay": "PDF page operators are pure vector (including PDF Type-2 axial shading gradients) with optional embedded raster decorations explicitly declared in the scene.",
-    "gate": "Plan receipts, hashes, arrow/visual coverage and evidence contracts are deterministic; independent humans/agents judge semantic clarity and aesthetic benefit.",
+    "gate": "Source-first stage order, original-evidence identities, figure IDs, mechanism/dependency/path realization, reserved artwork, review coverage and released-copy hashes are deterministic; independent reviewers judge source completeness, semantic clarity and whole-figure artistic quality.",
     "network": "Local offline operation; no external original-paper retrieval from this module.",
     "dependencies": "Headless Python toolchain with zero desktop PowerPoint or LibreOffice dependency."
   }

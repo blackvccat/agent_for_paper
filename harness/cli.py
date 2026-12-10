@@ -67,6 +67,14 @@ def _parser():
     review.add_argument("--semantic-review", type=Path)
     review.add_argument("--visual-review", type=Path)
 
+    mechanism = commands.add_parser("check-mechanism", help="Check coordinate-free source reconstruction and independent omission review")
+    mechanism.add_argument("--mechanism", required=True, type=Path)
+    mechanism.add_argument("--review", type=Path)
+    mechanism.add_argument("--reviewer")
+    blueprint = commands.add_parser("check-blueprint", help="Check mechanism realization, art direction and reserved semantic artwork")
+    blueprint.add_argument("--blueprint", required=True, type=Path)
+    blueprint.add_argument("--scene", type=Path)
+
     prep = commands.add_parser("prepare-asset", help="Remove white background, trim, and DPI-verify a local icon asset")
     prep.add_argument("--input", required=True, type=Path)
     prep.add_argument("--output", required=True, type=Path)
@@ -100,6 +108,25 @@ def _parser():
 
 
 def _run(args):
+    if args.command == "check-mechanism":
+        from harness.mechanism_contracts import validate_mechanism, validate_mechanism_review
+        if args.review:
+            if not args.reviewer:
+                raise ValueError("Independent mechanism review needs --reviewer")
+            return validate_mechanism_review(args.mechanism, args.review, args.reviewer)
+        m = validate_mechanism(args.mechanism)
+        return {"status":"pass", "nodes":len(m["nodes"]), "dependencies":len(m["dependencies"]),
+                "claim_boundary":"Source graph structure and identities only; independent source-first omission review still required."}
+    if args.command == "check-blueprint":
+        from harness.mechanism_contracts import validate_blueprint, validate_scene_contract
+        b,m = validate_blueprint(args.blueprint)
+        if args.scene:
+            from harness.review_contracts import checked_ref, read
+            spec = read(args.scene)
+            checked_ref(spec.get("scientific_contract", {}).get("blueprint"), args.scene.parent, args.blueprint)
+            validate_scene_contract(args.scene)
+        return {"status":"pass", "dependencies":len(m["dependencies"]),
+                "reserved_assets":len(b["art_direction"]["asset_slots"])}
     if args.command == "doctor":
         from harness.doctor import doctor
 
@@ -201,6 +228,7 @@ def main(argv=None):
             ROOT / "paper-figure-workflow/scripts/test_workflow_guard.py",
             ROOT / "harness/test_harness.py",
             ROOT / "harness/test_review_contracts.py",
+            ROOT / "harness/test_mechanism_contracts.py",
         )
         results = [subprocess.run([sys.executable, str(script)], cwd=ROOT).returncode for script in scripts]
         return 2 if any(results) else 0

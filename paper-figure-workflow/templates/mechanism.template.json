@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "status": "ready",
+  "figure_id": "Figure 1",
+  "purpose": "REPLACE: the scientific question this figure must answer",
+  "scope_boundary": "REPLACE: complete figure-relevant method; document justified exclusions",
+  "sources": [
+    {
+      "path": "evidence/original.pdf",
+      "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+    }
+  ],
+  "source_anchors": [
+    {
+      "id": "method",
+      "source_index": 0,
+      "locator": "REPLACE: section/equation/algorithm",
+      "statement": "REPLACE: source-derived mechanism claim"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "observations",
+      "kind": "data",
+      "label": "Input observations",
+      "description": "REPLACE with source-derived role and inputs/outputs",
+      "critical": true,
+      "source_anchors": [
+        "method"
+      ]
+    },
+    {
+      "id": "encoding",
+      "kind": "operation",
+      "label": "Representation transformation",
+      "description": "REPLACE with source-derived role and inputs/outputs",
+      "critical": true,
+      "source_anchors": [
+        "method"
+      ]
+    },
+    {
+      "id": "evaluation",
+      "kind": "objective",
+      "label": "Objective computation",
+      "description": "REPLACE with source-derived role and inputs/outputs",
+      "critical": true,
+      "source_anchors": [
+        "method"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "encode-input",
+      "source": "observations",
+      "target": "encoding",
+      "action": "REPLACE with actual operation",
+      "signal": "REPLACE with actual transferred quantity",
+      "phase": "training",
+      "critical": true,
+      "source_anchors": [
+        "method"
+      ]
+    },
+    {
+      "id": "evaluate-output",
+      "source": "encoding",
+      "target": "evaluation",
+      "action": "REPLACE with actual operation",
+      "signal": "REPLACE with actual transferred quantity",
+      "phase": "training",
+      "critical": true,
+      "source_anchors": [
+        "method"
+      ]
+    }
+  ],
+  "contributions": [
+    {
+      "id": "core-method",
+      "statement": "REPLACE: what the proposed mechanism contributes",
+      "source_anchors": [
+        "method"
+      ],
+      "required_path_ids": [
+        "end-to-end"
+      ]
+    }
+  ],
+  "required_paths": [
+    {
+      "id": "end-to-end",
+      "contribution_id": "core-method",
+      "phase": "training",
+      "node_ids": [
+        "observations",
+        "encoding",
+        "evaluation"
+      ],
+      "dependency_ids": [
+        "encode-input",
+        "evaluate-output"
+      ],
+      "reason": "REPLACE: why this full dependency chain is necessary"
+    }
+  ],
+  "unresolved_questions": []
+}

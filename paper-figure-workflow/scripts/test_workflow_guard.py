@@ -138,6 +138,108 @@ class GateTests(unittest.TestCase):
         change(value)
         guard.save_json(path, value)
 
+    def v2_plan(self):
+        self.plan.pop("bootstrap", None)
+        self.plan["scope"]["mode"] = "standalone_figures"
+        self.plan["figures"] = [{"id":"Figure 1"}]
+        self.plan["figure_review_contract_version"] = 2
+        mechanism=str(self.outdir/'mechanism.json'); blueprint=str(self.outdir/'blueprint.json')
+        scene=str(self.outdir/'scene.json'); figure=str(self.outdir/'figure.png')
+        self.plan["steps"] = [
+            {"id":"mechanism","owner":"scientist","status":"planned","depends_on":[],"outputs":[mechanism],
+             "required_checks":["source_reconstruction","mechanism_completeness","dependency_coverage"],"required_reviewers":["source-reader"],
+             "mechanism_reviews":[{"figure_id":"Figure 1","mechanism":mechanism}]},
+            {"id":"blueprint","owner":"designer","status":"planned","depends_on":["mechanism"],"outputs":[blueprint],
+             "required_checks":["semantic_layout","art_direction","visual_slot_reservation"],"required_reviewers":["design-reader"],
+             "blueprint_contracts":[{"figure_id":"Figure 1","mechanism":mechanism,"blueprint":blueprint}]},
+            {"id":"canvas","owner":"artist","status":"planned","depends_on":["blueprint"],"outputs":[scene,figure],
+             "required_checks":["connector_semantics","visual_inventory","beautification_comparison","icon_enrichment","mechanism_completeness","dependency_coverage","art_direction","visual_slot_fulfillment"],
+             "required_reviewers":["final-reader"],"figure_reviews":[{"figure_id":"Figure 1","mechanism":mechanism,"blueprint":blueprint,"scene":scene,"figure":figure}]}]
+        self.save()
+
+    def test_v2_plan_requires_source_before_layout_before_canvas(self):
+        self.v2_plan();self.gate().validate()
+        with self.assertRaisesRegex(guard.GateError,"Dependency not passed"):
+            self.gate().begin("blueprint","designer",[],[])
+
+    def test_v2_layout_cannot_bypass_independent_mechanism_stage(self):
+        self.v2_plan();self.step("blueprint")["depends_on"]=[];self.save()
+        with self.assertRaisesRegex(guard.GateError,"before layout"):
+            self.gate().validate()
+
+    def test_v2_source_review_and_blueprint_are_bound_before_canvas_begin(self):
+        root=Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path: sys.path.insert(0,str(root))
+        from harness.test_mechanism_contracts import fixture,save
+        from harness.review_contracts import reference
+        self.v2_plan();m,b,scene,review,_,_=fixture(self.outdir)
+        self.plan['scope']['protected_inputs'].append(reference(self.outdir/'source.txt'));self.save()
+        g=self.gate();g.begin('mechanism','scientist',[],[])
+        def mechanism_report(role,name):
+            inv=json.loads((self.outdir/'inventory.json').read_text());inv['reviewer']=role
+            invpath=self.outdir/(role+'-inventory.json');save(invpath,inv)
+            mr=dict(review,reviewer=role,source_inventory=reference(invpath));mrpath=self.outdir/(role+'-mechanism-review.json');save(mrpath,mr)
+            reportpath=self.report(role,name,sid='mechanism');r=guard.load_json(reportpath)
+            r['mechanism_reviews']=[{'mechanism':str(self.outdir/'mechanism.json'),'review':str(mrpath)}]
+            for check in r['checks']:check['evidence'].append(dict(reference(mrpath),summary='Source-first obligation and full dependency-path review'))
+            guard.save_json(reportpath,r);return reportpath
+        author=mechanism_report('scientist','source-self.json');g.finish('mechanism','scientist',author)
+        reader=mechanism_report('source-reader','source-reader.json');g.review('mechanism','source-reader',reader)
+        g.begin('blueprint','designer',[],[])
+        author=self.report('designer','design-self.json',sid='blueprint');g.finish('blueprint','designer',author)
+        reader=self.report('design-reader','design-reader.json',sid='blueprint');g.review('blueprint','design-reader',reader)
+        g.begin('canvas','artist',[],[])
+        self.assertEqual(guard.load_json(self.plan_path)['steps'][-1]['status'],'in_progress')
+
+    def test_v2_canvas_cannot_skip_art_blueprint(self):
+        self.v2_plan();self.step("canvas")["depends_on"]=["mechanism"];self.save()
+        with self.assertRaisesRegex(guard.GateError,"blueprint must precede canvas"):
+            self.gate().validate()
+
+    def test_v2_mechanism_cannot_be_assigned_to_another_figure(self):
+        root=Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path: sys.path.insert(0,str(root))
+        from harness.test_mechanism_contracts import fixture
+        from harness.review_contracts import reference
+        self.v2_plan();fixture(self.outdir)
+        for step in self.plan['steps']:
+            for field in ('mechanism_reviews','blueprint_contracts','figure_reviews'):
+                for row in step.get(field,[]):row['figure_id']='Figure 99'
+        self.plan['figures']=[{'id':'Figure 99'}];self.save();g=self.gate();g.validate()
+        proof=self.outdir/'mechanism-review.json'
+        report={'mechanism_reviews':[{'mechanism':str(self.outdir/'mechanism.json'),'review':str(proof)}],
+                'checks':[{'evidence':[dict(reference(proof),summary='Independent source-first review')]}]}
+        with self.assertRaisesRegex(guard.GateError,'targets another Plan figure'):
+            g.planning_reports(g.steps['mechanism'],report,'reader')
+
+    def test_v2_release_checks_formal_planning_copies_and_local_scene_refs(self):
+        import shutil
+        root=Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path: sys.path.insert(0,str(root))
+        from harness.test_mechanism_contracts import fixture,save
+        from harness.review_contracts import reference
+        self.v2_plan();m,b,scene,*_=fixture(self.outdir)
+        (self.outdir/'figure.png').write_bytes(b'Isolated identity-only preview fixture')
+        b['mechanism']['path']='mechanism.json';save(self.outdir/'blueprint.json',b)
+        scene['scientific_contract'].update(mechanism=dict(reference(self.outdir/'mechanism.json'),path='mechanism.json'),
+                                            blueprint=dict(reference(self.outdir/'blueprint.json'),path='blueprint.json'))
+        save(self.outdir/'scene.json',scene)
+        formal=self.outdir/'deliverables'/'editable_sources';formal.mkdir(parents=True)
+        for n in ('scene.json','mechanism.json','blueprint.json'):shutil.copyfile(self.outdir/n,formal/n)
+        self.plan['scope']['deliverables_root']=str(formal.parent)
+        for step in self.plan['steps']:step['status']='passed'
+        self.save();g=self.gate()
+        def checked():return [{'artifact_hashes':{str(x.resolve()):guard.digest(x) for x in formal.iterdir()}}]
+        self.assertIsNotNone(g.deliverables(checked(),self.release_file))
+        changed=dict(m,purpose='Unreviewed changed source graph');save(formal/'mechanism.json',changed)
+        with self.assertRaisesRegex(guard.GateError,'Formal (mechanism|scene)'):
+            g.deliverables(checked(),self.release_file)
+
+    def test_v2_missing_logic_and_art_checks_cannot_be_omitted(self):
+        self.v2_plan();self.step("canvas")["required_checks"].remove("mechanism_completeness");self.save()
+        with self.assertRaisesRegex(guard.GateError,"lacks source completeness"):
+            self.gate().validate()
+
     def test_happy_path_actual_receipts_and_release(self):
         self.reviewed()
         result = self.gate().release("release", "coordinator", str(self.release_file))

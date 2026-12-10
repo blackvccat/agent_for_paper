@@ -1,0 +1,230 @@
+"""Source-derived positive and omission/adversarial fixtures, entirely temporary."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
+from harness.review_contracts import reference, validate_bundle
+from harness.mechanism_contracts import (validate_mechanism, validate_mechanism_review,
+    validate_blueprint, validate_scene_contract, validate_final_completeness, validate_art_review)
+
+
+def save(p,v): Path(p).write_text(json.dumps(v,indent=2),encoding="utf-8")
+
+
+def fixture(base):
+    """Synthetic training method includes a non-forward prerequisite and a feedback loop."""
+    base=Path(base)
+    (base/'source.txt').write_text('Historical records X enter a shared encoder. Predictions and daily whole-group cutoff k determine ranking loss. Loss enters a gradient-balancing update that changes shared parameters. Labels are training-only.',encoding='utf-8')
+    names=[('records','data'),('model','operation'),('cutoff','condition'),('loss','objective'),('update','operation')]
+    edges=[('encode','records','model'),('predict','model','loss'),('select-k','cutoff','loss'),('differentiate','loss','update'),('feedback','update','model')]
+    m={'schema_version':1,'status':'ready','figure_id':'Figure 1','purpose':'Explain ranking and shared training updates','scope_boundary':'Entire synthetic method paragraph; no excluded method logic',
+       'sources':[reference(base/'source.txt')],'source_anchors':[{'id':'paragraph','source_index':0,'locator':'Synthetic paragraph 1','statement':'Ranking depends on predictions and whole-group k; the loss drives shared updates.'}],
+       'nodes':[{'id':i,'kind':kind,'label':i,'description':'Source-defined '+i,'critical':True,'source_anchors':['paragraph']} for i,kind in names],
+       'dependencies':[{'id':i,'source':s,'target':t,'action':i,'signal':'Source-defined quantity for '+i,'phase':'training','critical':True,'source_anchors':['paragraph']} for i,s,t in edges],
+       'contributions':[{'id':'ranking-training','statement':'Daily cutoff and training update work together','source_anchors':['paragraph'],'required_path_ids':['train-loop','daily-k']}],
+       'required_paths':[{'id':'train-loop','contribution_id':'ranking-training','phase':'training','node_ids':['records','model','loss','update','model'],'dependency_ids':['encode','predict','differentiate','feedback'],'reason':'Full forward and update chain'},
+                         {'id':'daily-k','contribution_id':'ranking-training','phase':'training','node_ids':['cutoff','loss'],'dependency_ids':['select-k'],'reason':'Cutoff must actually enter ranking loss'}], 'unresolved_questions':[]}
+    save(base/'mechanism.json',m)
+    inv={'schema_version':1,'basis':'source_before_author_graph','reviewer':'reader','sources':m['sources'],'scope_observation':'Read the full raw paragraph independently before the author graph.',
+         'obligations':[{'id':'daily-cutoff','kind':'dependency','description':'Whole-group cutoff controls ranking loss','source_locator':'Raw paragraph sentence 2'},
+                        {'id':'training-chain','kind':'path','description':'The loss drives a shared update','source_locator':'Raw paragraph sentences 1–3'}]}
+    save(base/'inventory.json',inv)
+    review={'schema_version':1,'status':'pass','reviewer':'reader','mechanism':reference(base/'mechanism.json'),'source_inventory':reference(base/'inventory.json'),
+            'source_coverage':[{'id':'daily-cutoff','disposition':'covered','node_ids':['cutoff','loss'],'dependency_ids':['select-k'],'path_ids':['daily-k'],'observation':'Required cutoff-to-loss dependency is present'},
+                               {'id':'training-chain','disposition':'covered','node_ids':['model','loss','update'],'dependency_ids':['differentiate','feedback'],'path_ids':['train-loop'],'observation':'The entire update path is source-supported'}],
+            'missing_logic':[],'unsupported_logic':[],'unresolved_questions':[]}
+    save(base/'mechanism-review.json',review)
+    b={'schema_version':2,'figure_id':'Figure 1','mechanism':reference(base/'mechanism.json'),'node_bindings':[{'id':i,'scene_ids':[i]} for i,_ in names],
+       'dependency_bindings':[{'id':i,'representation':'connector','connector_ids':[i],'reason':'Explicit source-defined '+i+' relation'} for i,_,_ in edges],
+       'art_direction':{'visual_thesis':'Cutoff selection is a prerequisite, with a separate shared-parameter training loop','focus_contribution_ids':['ranking-training'],'reading_order':['records','model','cutoff','loss','update'],
+                        'layout_rationale':'Connect the side prerequisite to the objective and return the update to the model','hierarchy':'Overview plus focused daily-cutoff operation','negative_space':'Reserved input art is allocated before labels','style_id':'flat-v2','palette_reason':'Blue data, teal control and update',
+                        'visual_treatments':[{'id':i,'mode':'asset_slot' if i=='records' else 'native_schematic','reason':'Represent the scientific '+i+' entity or operation',**({'slot_ids':['records']} if i=='records' else {})} for i,_ in names],
+                        'asset_slots':[{'id':'records','parent':'input','bbox_pt':[10,10,34,34],'min_size_pt':[24,24],'semantic_subject':'Historical record sheets with neutral time series','purpose':'Identify temporal observations rather than generic storage','mechanism_node_ids':['records'],'style_id':'flat-v2'}]}}
+    save(base/'blueprint.json',b)
+    scene={'canvas_pt':[250,160],'scientific_contract':{'version':2,'mechanism':reference(base/'mechanism.json'),'blueprint':reference(base/'blueprint.json')},
+           'groups':[{'id':'input','bbox':[5,5,40,40]},{'id':'ranking','bbox':[70,40,180,120]}],
+           'objects':[{'id':'records','type':'image','parent':'input','bbox':[10,10,34,34],'path':'records.png','asset_slot':{'semantic_subject':b['art_direction']['asset_slots'][0]['semantic_subject']}},
+                      {'id':'model','type':'encoder_block','bbox':[50,10,80,40]}, {'id':'cutoff','type':'math','text':'k','parent':'ranking','bbox':[80,50,100,65]},
+                      {'id':'loss','type':'math','text':'L(k,p)','parent':'ranking','bbox':[120,50,170,65]}, {'id':'update','type':'operator','bbox':[190,50,210,70]}],
+           'connectors':[{'id':i,'from':{'id':s,'port':'right'},'to':{'id':t,'port':'left'},'semantics':{'source_object':s,'target_object':t,'action':i,'signal':'Scientific '+i,'phase':'training','source_locator':'Synthetic paragraph'}} for i,s,t in edges]}
+    save(base/'scene.json',scene)
+    final={**review,'final_scene':reference(base/'scene.json')}
+    for field,items in [('mechanism_coverage',m['nodes']),('dependency_coverage',m['dependencies']),('path_readback',m['required_paths'])]:
+        final[field]=[{'id':v['id'],'visual_evidence':'Actual visible '+v['id'],'source_verification':'Matches raw source paragraph and independent inventory','complete':True} for v in items]
+    save(base/'semantic.json',final)
+    art={'blueprint':reference(base/'blueprint.json'),'art_assessments':[{'id':i,'observation':'Distinct visible structure supports '+i,'evidence':'Observed full print view and detail region','acceptable':True} for i in ['hierarchy','mechanism_visuals','composition','icon_integration','print_readability']],
+         'visual_treatment_review':[{'id':i,'observation':'Planned expression matches actual scientific role','adequate':True} for i,_ in names]}
+    save(base/'art.json',art)
+    return m,b,scene,review,final,art
+
+
+class MechanismTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(prefix='mechanism-contract-');self.addCleanup(self.tmp.cleanup)
+        self.base=Path(self.tmp.name);self.m,self.b,self.scene,self.review,self.final,self.art=fixture(self.base)
+
+    def refresh(self):
+        save(self.base/'mechanism.json',self.m)
+        self.b['mechanism']=reference(self.base/'mechanism.json');save(self.base/'blueprint.json',self.b)
+        self.scene['scientific_contract'].update(mechanism=reference(self.base/'mechanism.json'),blueprint=reference(self.base/'blueprint.json'));save(self.base/'scene.json',self.scene)
+        self.review['mechanism']=reference(self.base/'mechanism.json');save(self.base/'mechanism-review.json',self.review)
+        self.final['mechanism']=reference(self.base/'mechanism.json');save(self.base/'semantic.json',self.final)
+        self.art['blueprint']=reference(self.base/'blueprint.json');save(self.base/'art.json',self.art)
+
+    def test_full_source_to_art_contract_passes(self):
+        validate_mechanism_review(self.base/'mechanism.json',self.base/'mechanism-review.json','reader')
+        validate_final_completeness(self.base/'scene.json',self.base/'semantic.json','reader')
+        validate_art_review(self.base/'scene.json',self.base/'art.json')
+
+    def test_old_arrow_checks_on_v2_cannot_bypass_completeness(self):
+        from harness.test_review_contracts import png
+        png(self.base/'figure.png')
+        self.final.update(final_scene=reference(self.base/'scene.json'),final_figure=reference(self.base/'figure.png'),
+                          blind_read_summary='Source records, prediction, cutoff-conditioned objective, update and feedback are visible.',arrows=[])
+        for c in self.scene['connectors']:
+            sem=c['semantics'];self.final['arrows'].append({'id':c['id'],'read_source':sem['source_object'],'read_target':sem['target_object'],
+                'read_action':sem['action'],'read_signal':sem['signal'],'phase':'training','visual_evidence':'Visible named relation in synthetic fixture',
+                'source_verification':'Independent paragraph comparison','unambiguous':True,'matches_source':True})
+        save(self.base/'semantic.json',self.final)
+        result=validate_bundle(self.base/'scene.json',self.base/'figure.png','reader',{'connector_semantics'},self.base/'semantic.json')
+        self.assertEqual(result['checks']['source_completeness']['dependencies'],5)
+        self.final.pop('dependency_coverage');save(self.base/'semantic.json',self.final)
+        with self.assertRaisesRegex(ValueError,'Missing dependency_coverage'):
+            validate_bundle(self.base/'scene.json',self.base/'figure.png','reader',{'connector_semantics'},self.base/'semantic.json')
+
+    def test_coordinates_cannot_enter_source_reconstruction(self):
+        self.m['nodes'][0]['bbox']=[1,1,2,2];self.refresh()
+        with self.assertRaisesRegex(ValueError,'precede coordinates'):validate_mechanism(self.base/'mechanism.json')
+
+    def test_disconnected_or_reversed_critical_path_rejected(self):
+        self.m['required_paths'][1]['node_ids'].reverse();self.refresh()
+        with self.assertRaisesRegex(ValueError,'Disconnected or reversed'):validate_mechanism(self.base/'mechanism.json')
+
+    def test_critical_logic_cannot_be_left_off_contribution_paths(self):
+        self.m['nodes'].append({'id':'new-critical','kind':'condition','label':'threshold','description':'A necessary source condition','critical':True,'source_anchors':['paragraph']});self.refresh()
+        with self.assertRaisesRegex(ValueError,'Critical mechanism node'):validate_mechanism(self.base/'mechanism.json')
+
+    def test_unresolved_evidence_stops_layout(self):
+        self.m['unresolved_questions']=['Cannot determine which prediction supplies ranking scores'];self.refresh()
+        with self.assertRaisesRegex(ValueError,'Unresolved scientific'):validate_blueprint(self.base/'blueprint.json')
+
+    def test_source_tampering_rejected(self):
+        (self.base/'source.txt').write_text('Changed source')
+        with self.assertRaisesRegex(ValueError,'Stale or empty'):validate_mechanism(self.base/'mechanism.json')
+
+    def test_author_derived_inventory_not_independent_coverage(self):
+        p=self.base/'inventory.json';inv=json.loads(p.read_text());inv['basis']='author_graph';save(p,inv)
+        self.review['source_inventory']=reference(p);self.refresh()
+        with self.assertRaisesRegex(ValueError,'before the author'):validate_mechanism_review(self.base/'mechanism.json',self.base/'mechanism-review.json','reader')
+
+    def test_source_discovered_missing_logic_rejected_even_if_author_graph_consistent(self):
+        inv=json.loads((self.base/'inventory.json').read_text());inv['obligations'].append({'id':'omitted-label-construction','kind':'dependency','description':'Raw-source label construction also required','source_locator':'Source sentence 4'});save(self.base/'inventory.json',inv)
+        self.review['source_inventory']=reference(self.base/'inventory.json');self.refresh()
+        with self.assertRaisesRegex(ValueError,'independently discovered'):validate_mechanism_review(self.base/'mechanism.json',self.base/'mechanism-review.json','reader')
+
+    def test_dependency_cannot_pass_as_a_word_mention(self):
+        self.review['source_coverage'][0]['dependency_ids']=[];self.refresh()
+        with self.assertRaisesRegex(ValueError,'only mentioned'):validate_mechanism_review(self.base/'mechanism.json',self.base/'mechanism-review.json','reader')
+
+    def test_essential_obligation_cannot_be_excluded(self):
+        self.review['source_coverage'][0].update(disposition='out_of_scope',exclusion_reason='To fit the figure',changes_figure_claim=True);self.refresh()
+        with self.assertRaisesRegex(ValueError,'Cannot exclude'):validate_mechanism_review(self.base/'mechanism.json',self.base/'mechanism-review.json','reader')
+
+    def test_missing_cutoff_loss_dependency_binding_rejected(self):
+        self.b['dependency_bindings']=[v for v in self.b['dependency_bindings'] if v['id']!='select-k'];self.refresh()
+        with self.assertRaisesRegex(ValueError,'omits a source mechanism or dependency'):validate_blueprint(self.base/'blueprint.json')
+
+    def test_all_existing_arrows_correct_but_critical_arrow_absent_rejected(self):
+        self.scene['connectors']=[v for v in self.scene['connectors'] if v['id']!='select-k'];self.refresh()
+        with self.assertRaisesRegex(ValueError,'realized connectors'):validate_scene_contract(self.base/'scene.json')
+
+    def test_mapping_k_to_an_unrelated_existing_arrow_rejected(self):
+        next(v for v in self.b['dependency_bindings'] if v['id']=='select-k')['connector_ids']=['encode'];self.refresh()
+        with self.assertRaisesRegex(ValueError,'disconnected dependency'):validate_scene_contract(self.base/'scene.json')
+
+    def test_detached_note_cannot_claim_internal_dependency(self):
+        self.b['dependency_bindings'][2].update(representation='internal_operation',container_id='ranking',label_ids=['relation'])
+        self.scene['objects'].append({'id':'relation','type':'text','text':'uses k','bbox':[210,120,240,140]});self.refresh()
+        with self.assertRaisesRegex(ValueError,'Detached notes'):validate_scene_contract(self.base/'scene.json')
+
+    def test_visible_formula_inside_actual_operation_is_supported(self):
+        self.b['dependency_bindings'][2].update(representation='internal_operation',container_id='ranking',label_ids=['loss'])
+        self.scene['connectors']=[v for v in self.scene['connectors'] if v['id']!='select-k'];self.refresh()
+        validate_scene_contract(self.base/'scene.json')
+
+    def test_invisible_internal_computation_container_rejected(self):
+        self.b['dependency_bindings'][2].update(representation='internal_operation',container_id='ranking',label_ids=['loss'])
+        next(v for v in self.scene['groups'] if v['id']=='ranking').update(fill='none',stroke='none');self.refresh()
+        with self.assertRaisesRegex(ValueError,'invisible anchor'):validate_scene_contract(self.base/'scene.json')
+
+    def test_extra_scientific_arrow_needs_source_dependency(self):
+        extra=copy.deepcopy(self.scene['connectors'][0]);extra['id']='unsupported-extra';self.scene['connectors'].append(extra);self.refresh()
+        with self.assertRaisesRegex(ValueError,'no source-derived'):validate_scene_contract(self.base/'scene.json')
+
+    def test_bidirectional_arrow_cannot_introduce_an_unsupported_reverse_relation(self):
+        self.scene['connectors'][0].update(bidirectional=True)
+        self.scene['connectors'][0]['semantics']['reverse_action']='request more records';self.refresh()
+        with self.assertRaisesRegex(ValueError,'direction has no source-derived'):validate_scene_contract(self.base/'scene.json')
+
+    def test_bidirectional_arrow_can_realize_both_source_dependencies(self):
+        self.scene['connectors'][0].update(bidirectional=True)
+        self.scene['connectors'][0]['semantics']['reverse_action']='request more records'
+        self.m['dependencies'].append({'id':'request-records','source':'model','target':'records','action':'request more records','signal':'batch request','phase':'training','critical':True,'source_anchors':['paragraph']})
+        self.m['required_paths'].append({'id':'reverse-request','contribution_id':'ranking-training','phase':'training','node_ids':['model','records'],'dependency_ids':['request-records'],'reason':'A separate source-defined reverse direction'})
+        self.m['contributions'][0]['required_path_ids'].append('reverse-request')
+        self.b['dependency_bindings'].append({'id':'request-records','representation':'connector','connector_ids':['encode'],'connector_directions':['reverse'],'reason':'Native single-line bidirectional scientific exchange'})
+        self.refresh();validate_scene_contract(self.base/'scene.json')
+
+    def test_full_path_review_not_just_arrow_review_required(self):
+        self.final['path_readback'].pop();self.refresh()
+        with self.assertRaisesRegex(ValueError,'source-derived path_readback'):validate_final_completeness(self.base/'scene.json',self.base/'semantic.json','reader')
+
+    def test_reviewer_cannot_pass_missing_logic(self):
+        self.final['missing_logic']=['A necessary source dependency is absent'];self.refresh()
+        with self.assertRaisesRegex(ValueError,'Unresolved missing_logic'):validate_final_completeness(self.base/'scene.json',self.base/'semantic.json','reader')
+
+    def test_all_text_core_contribution_is_not_art_direction(self):
+        for v in self.b['art_direction']['visual_treatments']:v.update(mode='text')
+        self.b['art_direction']['asset_slots']=[];self.refresh()
+        with self.assertRaisesRegex(ValueError,'text-only'):validate_blueprint(self.base/'blueprint.json')
+
+    def test_declaring_a_plain_box_to_be_a_schematic_is_rejected(self):
+        next(v for v in self.scene['objects'] if v['id']=='model')['type']='box';self.refresh()
+        with self.assertRaisesRegex(ValueError,'plain text box'):validate_scene_contract(self.base/'scene.json')
+
+    def test_visual_treatments_must_cover_all_mechanisms(self):
+        self.b['art_direction']['visual_treatments'].pop();self.refresh()
+        with self.assertRaisesRegex(ValueError,'consider all mechanisms'):validate_blueprint(self.base/'blueprint.json')
+
+    def test_postage_stamp_reservation_rejected(self):
+        self.b['art_direction']['asset_slots'][0]['bbox_pt']=[10,10,18,18];self.refresh()
+        with self.assertRaisesRegex(ValueError,'squeezed'):validate_blueprint(self.base/'blueprint.json')
+
+    def test_unrealized_or_moved_reserved_art_rejected(self):
+        self.scene['objects'][0]['bbox']=[12,12,30,30];self.refresh()
+        with self.assertRaisesRegex(ValueError,'moved, shrank'):validate_scene_contract(self.base/'scene.json',final=True)
+
+    def test_placeholder_allowed_for_skeleton_but_not_final(self):
+        self.scene['objects'][0]['type']='icon';self.refresh();validate_scene_contract(self.base/'scene.json')
+        with self.assertRaisesRegex(ValueError,'still a placeholder'):validate_scene_contract(self.base/'scene.json',final=True)
+
+    def test_one_icon_does_not_waive_whole_figure_art_review(self):
+        self.art['art_assessments']=[self.art['art_assessments'][3]];self.refresh()
+        with self.assertRaisesRegex(ValueError,'whole figure'):validate_art_review(self.base/'scene.json',self.base/'art.json')
+
+    def test_cli_accepts_complete_graph_and_rejects_omitted_dependency(self):
+        cli=[sys.executable,str(ROOT/'harness/cli.py')]
+        good=subprocess.run(cli+['check-mechanism','--mechanism',str(self.base/'mechanism.json'),'--review',str(self.base/'mechanism-review.json'),'--reviewer','reader'],capture_output=True,text=True)
+        self.assertEqual(good.returncode,0,good.stdout+good.stderr)
+        self.scene['connectors'].pop(2);self.refresh()
+        bad=subprocess.run(cli+['check-blueprint','--blueprint',str(self.base/'blueprint.json'),'--scene',str(self.base/'scene.json')],capture_output=True,text=True)
+        self.assertEqual(bad.returncode,2,bad.stdout+bad.stderr)
+
+
+if __name__=='__main__': unittest.main(verbosity=2)

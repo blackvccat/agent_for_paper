@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "status": "pending",
+  "reviewer": "science-mechanism-reviewer",
+  "mechanism": {
+    "path": "mechanism.json",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "source_inventory": {
+    "path": "source-inventory-ROLE.json",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "source_coverage": [
+    {
+      "id": "input-obligation",
+      "disposition": "covered",
+      "node_ids": [
+        "observations"
+      ],
+      "dependency_ids": [
+        "encode-input"
+      ],
+      "path_ids": [
+        "end-to-end"
+      ],
+      "observation": "REPLACE: independently compare source obligation with mechanism or visible final figure"
+    },
+    {
+      "id": "dependency-obligation",
+      "disposition": "covered",
+      "node_ids": [
+        "observations"
+      ],
+      "dependency_ids": [
+        "encode-input"
+      ],
+      "path_ids": [
+        "end-to-end"
+      ],
+      "observation": "REPLACE: independently compare source obligation with mechanism or visible final figure"
+    },
+    {
+      "id": "path-obligation",
+      "disposition": "covered",
+      "node_ids": [
+        "observations"
+      ],
+      "dependency_ids": [
+        "encode-input"
+      ],
+      "path_ids": [
+        "end-to-end"
+      ],
+      "observation": "REPLACE: independently compare source obligation with mechanism or visible final figure"
+    }
+  ],
+  "missing_logic": [],
+  "unsupported_logic": [],
+  "unresolved_questions": []
+}
