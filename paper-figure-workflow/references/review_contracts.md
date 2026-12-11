@@ -6,9 +6,9 @@
 
 每图有三个独立步骤，不能合并成一个先画后审的步骤：
 
-1. `mechanism_reviews: [{figure_id, mechanism}]`，输出无坐标 `mechanism.json`。required checks 至少包含 `source_reconstruction / mechanism_completeness / dependency_coverage`，有独立原文审阅人。
-2. `blueprint_contracts: [{figure_id, mechanism, blueprint}]`，依赖上一步通过。required checks 至少包含 `semantic_layout / art_direction / visual_slot_reservation`，有独立设计审阅人。
-3. `figure_reviews: [{figure_id, mechanism, blueprint, scene, figure, baseline_scene, before_figure}]`，依赖蓝图通过。科学角色增加 `mechanism_completeness / dependency_coverage`，视觉角色增加 `art_direction / visual_slot_fulfillment`。
+1. `mechanism_reviews: [{figure_id, mechanism}]`，输出无坐标图级 `mechanism.json`（架构图建议 8–15 个核心节点、≤16 条跨模块边，保持图级抽象）。required checks 至少包含 `source_reconstruction / mechanism_completeness / dependency_coverage`，必须由独立原文审阅人签收（可与作者同步并行启动，先读原文保存 10–15 条核心义务清单）。
+2. `blueprint_contracts: [{figure_id, mechanism, blueprint}]`，依赖上一步通过。required checks 至少包含 `semantic_layout / art_direction / visual_slot_reservation`；`workflow_profile: "fast"` 下允许 `deterministic_gate: true`（由 `check-blueprint` 确定性门禁通过，最终艺术质量在 Step 4 由独立视觉审阅人对着实测渲染图签收），`strict` 模式保留独立设计审阅人。
+3. `figure_reviews: [{figure_id, mechanism, blueprint, scene, figure, baseline_scene, before_figure}]`，依赖蓝图通过。科学角色增加 `mechanism_completeness / dependency_coverage`，视觉角色增加 `art_direction / visual_slot_fulfillment`，两路独立审阅强制并行执行；必须有至少两位非作者，科学检查与视觉检查分别由不同审阅人完整覆盖。
 
 Plan 模板已经包含这些步骤和审阅角色。`begin` 校验依赖步骤的当前证据及会签；伪造一个不依赖机制步骤的蓝图会在 `check-plan` 失败。
 
@@ -34,7 +34,7 @@ review 文件自身须出现在 checks.evidence 路径/哈希中，身份与签�
 
 蓝图的 art_direction 包含 visual_thesis、全部 focus_contribution_ids、reading_order、layout_rationale、hierarchy、negative_space、style_id、palette_reason。visual_treatments 对每个科学节点决定 asset_slot / native_schematic / text 并写具体理由。核心贡献的路径不可全部是文字框；需要原生示意时使用张量、算子、结构、机理图、数学或数据表达，避免全图同质卡片。
 
-asset_slots 在精绘前预留 id、parent、bbox_pt、min_size_pt、semantic_subject、purpose、mechanism_node_ids、style_id。slot 的 bbox 必须满足先前选择的可读尺寸，图面 asset_slot.semantic_subject 与蓝图一致。原生骨架可暂用 icon/box 占位；最终会签时所有保留的生图槽必须落实为 image 并通过原有生成溯源与 ≥300 DPI 检查。改父模块、改变槽位或缩小素材须修改蓝图并失效下游，不能挤占科学文字或删依赖。若内置生图能力不可用，先保留工具失败证据，再把蓝图对应视觉选择改为有信息意义的原生示意并 amend/重会签，不能让未实现占位图进入最终交付。
+asset_slots 在精绘前预留 id、parent、min_size_pt、semantic_subject、purpose、mechanism_node_ids、style_id（可附参考 `bbox_pt`；若需死锁像素坐标可显式设 `lock_bbox: true`）。图面实际 bbox 必须属于同一 `parent`、满足 `≥ min_size_pt`，且 `asset_slot.semantic_subject` 与蓝图一致；允许在 Step 3 精绘微调中于同一父容器内平移或适度放大，无需因微调坐标而返工蓝图。原生骨架可暂用 icon/box 占位；最终会签时所有保留的生图槽必须落实为 image 并通过原有生成溯源与 ≥300 DPI 检查。改父模块或缩小到低于 `min_size_pt` 须修改蓝图并失效下游，不能挤占科学文字或删依赖。若内置生图能力不可用，先保留工具失败证据，再把蓝图对应视觉选择改为有信息意义的原生示意并 amend/重会签，不能让未实现占位图进入最终交付。
 
 scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）：
 
@@ -55,6 +55,14 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 使用 `semantic_review.template.json`。作者自检和 science-blind-reader 分别生成自己的报告，绑定 `final_scene`、`final_figure`；每个引用均为 `{path, sha256}`，内部相对路径相对于报告本身。
 
 独立审阅先仅看图填写 `blind_read_summary`，逐箭头记录 `id`、`read_source`、`read_target`、`read_action`、`read_signal`、`phase`、`visual_evidence`，双向补 `read_reverse_action`；随后对照原文填写 `source_verification`、`matches_source`。端点、动作或阶段含糊使 `unambiguous=false`，不得签 pass。审阅记录应先保存图面读取内容再读契约，不能先抄元数据再声称盲读。
+
+新增或修订连线时另保存逐线人工接触/归属表：每个 connector 的可见起端、终端、信号读取、交叉判读、与框边分离情况、局部证据和是否可接受。报告必须覆盖全部连接，机器测得零间隙不替代人工观察。外接矩形锚点合法但实际轮廓悬空、仅有同色多条线而无法分辨信号、或扩大 bbox 隐藏缺陷，均不得签收。几何工具生成的全端点巡检图与最终 PNG 同版绑定；旧的六格 micro_crops 继续检查密集局部，不能替代全端点证据。
+
+新 scene/template 使用 `connector_review_contract: 1`；所有 v2 科学成图均强制执行此专项，删除该字段不能豁免。对应视觉报告的 `connector_inspection_manifest` 是 `{path,sha256}`，引用当前 `geometry_audit.json`；工具核对其中 `scene_sha256`、`artifact_sha256["figure.png"]`、全部 `endpoint_contacts` 的 connector/from/to 覆盖和结果。`micro_crops.png` 在原有密集局部外追加全部端点250%网格，每端 `crop_index` 可定位。`connector_readback` 每条含 `id`、`source_contact`（写出 from 对象 ID）、`target_contact`（写出 to 对象 ID）、`signal_ownership`、`crossing_readback`、`frame_separation`、`acceptable`、`local_png:{path,sha256}`；局部图须与当前 manifest 的 micro 图绑定。五项文字须为具体观察，不能只写 PASS。该门禁验证覆盖和证据身份，不证明实际看图或审美判断正确。
+
+完整作者 bundle 仍可直接使用 `check-figure-review`。独立单角色预检须提供 `--plan PLAN --step STEP --role ROLE`，由 Plan 限定检查范围；`--checks` 只能在对应角色允许的范围内选择。最后仍由 `workflow_guard review` 按同一 Plan 重新核查，禁止把另一角色的报告冒充自己的报告。
+
+执行时只重建发生变化的证据。可复用的原文与素材须保持历史身份、完整路径与哈希；不得重新命名 reviewer、改写先读顺序或复制历史 PASS 作为本轮独立结论。哈希及 ID 枚举可由脚本填充，人工观察与通过判断必须由当前审阅人独立完成。
 
 ## 完整美化盘点与统一生图
 
@@ -105,3 +113,5 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 `python3 harness/cli.py check-figure-review --scene SCENE --figure FINAL.png --reviewer ROLE --semantic-review SEMANTIC.json --visual-review VISUAL.json`
 
 finish、review 和 release 会重新校验当前证据。机制、蓝图和最终 scene 必须对应 Plan 同一 figure_id；正式机制/蓝图必须逐字节复制自已审版本，正式 scene 还要按交付目录中的实际位置重验科学引用，不能只检 scratch 而放过交付副本。修改机制或蓝图须 amend 并失效全部受影响下游；修改最终 scene、PNG、基线、对照或生成素材后必须重出报告与会签。v1 读取能力只用于历史/兼容场景；当前工作流的新建或继续编辑任务必须 amend、刷新规则哈希并启用 v2，不能降级绕过缺失逻辑门禁。历史论文和成稿不由维护过程自动改写。
+
+最终 `publication_flat` 科学图的 Stage 外包络、反向回退 ≤12 pt、每线穿叉 ≤4 为硬上限；scene 只能设置更严阈值，不能关闭或放宽。打包必须重验当前规则、已签 canvas 及其依赖的真实回执/产物后才写入交付目录；多图 QA 分开保存，不能互相覆盖。

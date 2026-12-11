@@ -99,6 +99,248 @@ class ReviewContractsTests(unittest.TestCase):
             report["final_scene"] = reference(self.base / "scene.json")
             save(self.base / name, report)
 
+    def test_cli_scoped_checks_respect_plan_role_and_bound_artifacts(self):
+        from harness.cli import _parser, _run
+        science, visual = "science-blind-reader", "visual-geometry-reviewer"
+        self.semantic["reviewer"] = science
+        self.visual["reviewer"] = visual
+        save(self.base / "semantic.json",self.semantic)
+        save(self.base / "visual.json",self.visual)
+        save(self.base / "plan.json",{"steps":[{"id":"canvas","owner":"author",
+            "required_reviewers":[science,visual],"reviewer_checks":{
+                science:["blind_read","connector_semantics"],
+                visual:["pdf_geometry","visual_inventory","beautification_comparison","icon_enrichment"]},
+            "figure_reviews":[{"scene":"scene.json","figure":"figure.png"}]}]})
+        common = ["check-figure-review","--scene",str(self.base / "scene.json"),"--figure",str(self.base / "figure.png")]
+        scoped = ["--plan",str(self.base / "plan.json"),"--step","canvas"]
+        def run(extra):
+            return _run(_parser().parse_args(common+extra))
+        result = run(scoped+["--reviewer",science,"--role",science,"--semantic-review",str(self.base / "semantic.json")])
+        self.assertEqual(result["status"],"pass")
+        self.assertEqual(result["scope"]["contract_checks"],["connector_semantics"])
+        self.assertEqual(result["scope"]["manual_checks_not_validated_by_cli"],["blind_read"])
+        self.assertEqual(run(scoped+["--reviewer",visual,"--role",visual,"--visual-review",str(self.base / "visual.json")])["status"],"pass")
+        self.assertEqual(run(scoped+["--reviewer",science,"--checks","connector_semantics","--semantic-review",str(self.base / "semantic.json")])["status"],"pass")
+        for args,pattern in (
+            (["--reviewer",science,"--checks","connector_semantics"],"requires --plan"),
+            (scoped+["--reviewer",science,"--role",visual],"impersonation"),
+            (scoped+["--reviewer",science,"--role",science,"--checks","visual_inventory"],"assigned contract scope"),
+            (scoped+["--reviewer","author","--role","author"],"impersonation")):
+            with self.subTest(args=args),self.assertRaisesRegex(ValueError,pattern):
+                run(args)
+        # The default still checks both contracts and requires both reports.
+        with self.assertRaisesRegex(ValueError,"Missing comprehensive visual review"):
+            run(["--reviewer",science,"--semantic-review",str(self.base / "semantic.json")])
+        plan = read(self.base / "plan.json")
+        plan["steps"][0]["figure_reviews"][0]["figure"] = "before.png"
+        save(self.base / "plan.json",plan)
+        with self.assertRaisesRegex(ValueError,"bound figure_reviews"):
+            run(scoped+["--reviewer",science,"--role",science])
+
+    def test_connector_physical_readback_complete_current_and_specific(self):
+        self.scene["connector_review_contract"] = 1
+        self.scene_changed()
+        png(self.base / "micro_crops.png",(110,130,140),200,100)
+        manifest = {"status":"pass","scene_sha256":reference(self.base / "scene.json")["sha256"],
+            "artifact_sha256":{"figure.png":reference(self.base / "figure.png")["sha256"],
+                               "micro_crops.png":reference(self.base / "micro_crops.png")["sha256"]},
+            "connector_metrics":{"endpoint_contacts":[
+                {"connector_id":"encode","endpoint":"from","object_id":"records","status":"pass","crop_index":1},
+                {"connector_id":"encode","endpoint":"to","object_id":"model","status":"pass","crop_index":2}]}}
+        save(self.base / "geometry_audit.json",manifest)
+        self.visual["connector_inspection_manifest"] = reference(self.base / "geometry_audit.json")
+        self.visual["connector_readback"] = [{"id":"encode","acceptable":True,
+            "source_contact":"records right outline touches the shaft at crop 1.",
+            "target_contact":"model left outline meets the arrow tip at crop 2.",
+            "signal_ownership":"Feature flow belongs to this rightward solid connector.",
+            "crossing_readback":"There is no intervening crossing in the two local crops.",
+            "frame_separation":"The shaft clears both containing panel borders.",
+            "local_png":reference(self.base / "micro_crops.png")}]
+        save(self.base / "visual.json",self.visual)
+        self.assertEqual(self.validate()["status"],"pass")
+        complete = copy.deepcopy(self.visual)
+        for mutate,pattern in (
+            (lambda r:r.update(connector_readback=[]),"omits or duplicates"),
+            (lambda r:r["connector_readback"][0].update(crossing_readback="pass"),"specific physical"),
+            (lambda r:r["connector_readback"][0].update(source_contact="Everything is correctly attached and clear."),"actual endpoint"),
+            (lambda r:r["connector_readback"][0].update(acceptable=False),"unresolved connector"),
+            (lambda r:r["connector_readback"][0].update(local_png=reference(self.base / "before.png")),"current endpoint")):
+            report = copy.deepcopy(complete)
+            mutate(report)
+            save(self.base / "visual.json",report)
+            with self.subTest(pattern=pattern),self.assertRaisesRegex(ValueError,pattern):
+                self.validate()
+        save(self.base / "visual.json",complete)
+        for mutation,pattern in (
+            (lambda m:m.update(scene_sha256="stale"),"Stale"),
+            (lambda m:m["connector_metrics"]["endpoint_contacts"].pop(),"omits, duplicates")):
+            bad = copy.deepcopy(manifest)
+            mutation(bad)
+            save(self.base / "geometry_audit.json",bad)
+            complete["connector_inspection_manifest"] = reference(self.base / "geometry_audit.json")
+            save(self.base / "visual.json",complete)
+            with self.subTest(pattern=pattern),self.assertRaisesRegex(ValueError,pattern):
+                self.validate()
+
+    def test_v2_readback_cannot_be_disabled_and_requires_full_render_evidence(self):
+        self.scene["scientific_contract"] = {"version":2}
+        for flag in (None,0,False):
+            if flag is None:
+                self.scene.pop("connector_review_contract",None)
+            else:
+                self.scene["connector_review_contract"] = flag
+            self.scene_changed()
+            with self.subTest(flag=flag),self.assertRaisesRegex(ValueError,"Missing artifact reference"):
+                validate_visual_review(self.base / "scene.json",self.base / "figure.png",self.base / "visual.json","author")
+        self.scene.pop("connector_review_contract",None)
+        self.scene_changed()
+        png(self.base / "micro_crops.png",(100,130,150))
+        png(self.base / "debug_overlay.png",(100,130,150))
+        (self.base / "figure.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        import fitz
+        with fitz.open() as doc:
+            doc.new_page(width=120,height=60)
+            doc.save(self.base / "figure.pdf")
+        save(self.base / "svg_validation.json",{"status":"pass"})
+        manifest = {"schema_version":2,"status":"pass","fast_mode":False,"dpi":300,"violations":[],
+            "scene_sha256":reference(self.base / "scene.json")["sha256"],
+            "artifact_sha256":{name:reference(self.base / name)["sha256"] for name in
+                               ("figure.png","figure.pdf","figure.svg","micro_crops.png","debug_overlay.png","svg_validation.json")},
+            "connector_metrics":{"rendered_signal_styles":{"encode":{"status":"pass"}},"endpoint_contacts":[
+                {"connector_id":"encode","endpoint":"from","object_id":"records","status":"pass","crop_index":1},
+                {"connector_id":"encode","endpoint":"to","object_id":"model","status":"pass","crop_index":2}]}}
+        self.visual["connector_readback"] = [{"id":"encode","acceptable":True,
+            "source_contact":"records outline visibly meets the source shaft.",
+            "target_contact":"model outline visibly meets the target arrow.",
+            "signal_ownership":"The rightward line uniquely carries the encoded feature signal.",
+            "crossing_readback":"No junction is implied at the clear gap between the panels.",
+            "frame_separation":"The shaft remains distinct from the surrounding panel outlines.",
+            "local_png":reference(self.base / "micro_crops.png")}]
+        def validate(current):
+            save(self.base / "geometry_audit.json",current)
+            self.visual["connector_inspection_manifest"] = reference(self.base / "geometry_audit.json")
+            save(self.base / "visual.json",self.visual)
+            return validate_visual_review(self.base / "scene.json",self.base / "figure.png",self.base / "visual.json","author")
+        self.assertEqual(validate(manifest)["status"],"pass")
+        for mutate in (lambda m:m.update(fast_mode=True),lambda m:m["artifact_sha256"].pop("debug_overlay.png"),
+                       lambda m:m["connector_metrics"]["rendered_signal_styles"].clear()):
+            bad=copy.deepcopy(manifest);mutate(bad)
+            with self.assertRaises(ValueError):
+                validate(bad)
+        self.visual["connector_readback"] = []
+        with self.assertRaisesRegex(ValueError,"readback omits"):
+            validate(manifest)
+        with self.assertRaisesRegex(ValueError,"readback omits"):
+            validate_bundle(self.base / "scene.json",self.base / "figure.png","author",{"art_direction"},
+                            visual_review=self.base / "visual.json")
+
+    def test_review_scaffolds_leave_observations_pending_and_cover_v2_connectors(self):
+        from harness.workflow_helpers import init_review_scaffold
+        self.scene["scientific_contract"]={"version":2}
+        self.scene_changed()
+        plan={"task_id":"pending-fixture","steps":[{"id":"canvas","owner":"author","outputs":[],
+            "required_checks":["visual_inventory"],"figure_reviews":[{"scene":"scene.json","figure":"figure.png",
+            "baseline_scene":"baseline.json","before_figure":"before.png"}]}]}
+        save(self.base / "plan.json",plan)
+        for kind in ("self-check","review","semantic","visual"):
+            path=self.base / ("scaffold-"+kind+".json")
+            init_review_scaffold(self.base / "plan.json","canvas","reviewer",path,kind=kind)
+            report=read(path)
+            self.assertEqual(report["status"],"pending")
+            if kind=="semantic":
+                self.assertTrue(all(r["phase"]=="" and not r["unambiguous"] for r in report["arrows"]))
+            if kind=="visual":
+                self.assertEqual(report["inspected"],[])
+                self.assertTrue(all(r["result"]=="pending" for r in report["comparisons"]))
+                self.assertEqual({r["id"] for r in report["connector_readback"]},{"encode"})
+                self.assertTrue(all(not r["acceptable"] for r in report["connector_readback"]))
+                self.assertEqual(report["style_contract"]["linework"],"")
+
+    def retained_fixture(self):
+        # Preserve the original report and scene identities, then make the
+        # current revision's baseline contain those exact generated image slots.
+        save(self.base / "source.scene.json",self.scene)
+        save(self.base / "source.baseline.json",read(self.base / "baseline.json"))
+        historical = copy.deepcopy(self.visual)
+        historical["final_scene"] = reference(self.base / "source.scene.json")
+        historical["baseline_scene"] = reference(self.base / "source.baseline.json")
+        save(self.base / "source.visual.json",historical)
+        save(self.base / "baseline.json",self.scene)
+        self.visual["baseline_scene"] = reference(self.base / "baseline.json")
+        for row in self.visual["inventory"]:
+            row["action"] = "retain"
+        self.visual["generations"] = []
+        self.visual["retained_generations"] = [{"id":key,"source_review":reference(self.base / "source.visual.json")}
+                                                for key in ("records","model")]
+        self.visual["comparisons"] = [r for r in self.visual["comparisons"] if r["id"]=="overview"]
+        save(self.base / "visual.json",self.visual)
+
+    def test_unchanged_generated_assets_reuse_original_provenance(self):
+        self.retained_fixture()
+        before = (self.base / "source.visual.json").read_bytes()
+        result = self.validate()["checks"]["beautification"]
+        self.assertEqual(result["generated_assets"],0)
+        self.assertEqual(result["retained_assets"],2)
+        self.assertEqual((self.base / "source.visual.json").read_bytes(),before)
+        self.visual["retained_generations"].pop()
+        save(self.base / "visual.json",self.visual)
+        with self.assertRaisesRegex(ValueError,"Every unchanged image"):
+            self.validate()
+
+    def test_retained_generation_rejects_changed_asset_slot_and_source_proof(self):
+        for attack in ("asset","slot","semantic_slot","source_hash","source_generation","source_preparation"):
+            with self.subTest(attack=attack):
+                # Rebuild isolated fixtures so each attack has an independent
+                # accepted historical generation and unchanged current baseline.
+                self.scene,self.semantic,self.visual = fixture(self.base)
+                self.retained_fixture()
+                if attack == "asset":
+                    png(self.base / "replacement.png",(160,80,60),200,200)
+                    self.scene["objects"][0]["path"] = "replacement.png"
+                elif attack == "slot":
+                    self.scene["objects"][0]["bbox"][2] += 1
+                elif attack == "semantic_slot":
+                    self.scene["objects"][0]["asset_slot"] = {"semantic_subject":"A changed meaning"}
+                elif attack == "source_hash":
+                    with (self.base / "source.visual.json").open("a") as handle:
+                        handle.write(" ")
+                elif attack == "source_generation":
+                    source = read(self.base / "source.visual.json")
+                    source["generations"][0]["provider"] = "unverified_provider"
+                    save(self.base / "source.visual.json",source)
+                elif attack == "source_preparation":
+                    proof = read(self.base / "records.prep.json")
+                    proof["effective_dpi"] = 299
+                    save(self.base / "records.prep.json",proof)
+                    source = read(self.base / "source.visual.json")
+                    source["generations"][0]["preparation_report"] = reference(self.base / "records.prep.json")
+                    save(self.base / "source.visual.json",source)
+                if attack in {"asset","slot","semantic_slot"}:
+                    save(self.base / "baseline.json",self.scene)
+                    self.visual["baseline_scene"] = reference(self.base / "baseline.json")
+                    self.scene_changed()
+                if attack in {"source_generation","source_preparation"}:
+                    for row in self.visual["retained_generations"]:
+                        row["source_review"] = reference(self.base / "source.visual.json")
+                save(self.base / "visual.json",self.visual)
+                with self.assertRaises(ValueError):
+                    self.validate()
+
+    def test_new_or_redrawn_image_cannot_borrow_retained_generation(self):
+        for action in ("add","redraw"):
+            with self.subTest(action=action):
+                self.scene,self.semantic,self.visual = fixture(self.base)
+                self.retained_fixture()
+                if action == "add":
+                    baseline = read(self.base / "baseline.json")
+                    baseline["objects"] = [obj for obj in baseline["objects"] if obj["id"] != "records"]
+                    save(self.base / "baseline.json",baseline)
+                    self.visual["baseline_scene"] = reference(self.base / "baseline.json")
+                next(row for row in self.visual["inventory"] if row["id"]=="records")["action"] = action
+                save(self.base / "visual.json",self.visual)
+                with self.assertRaisesRegex(ValueError,"new/redrawn images need new generation"):
+                    self.validate()
+
     def test_complete_review_passes(self):
         self.assertEqual(self.validate()["status"], "pass")
 
@@ -297,7 +539,7 @@ class ReviewContractsTests(unittest.TestCase):
              "scope": {"mode": "workflow_maintenance", "protected_inputs": [reference(self.base / "source.txt")],
                        "allowed_write_paths": [{"path": str(self.base), "kind": "directory"}]},
              "steps": [{"id": "canvas", "owner": "author", "status": "planned", "outputs": outputs,
-                        "required_checks": checks, "required_reviewers": ["peer"],
+                        "required_checks": checks, "required_reviewers": ["peer", "visual-peer"],
                         "figure_reviews": [{"scene": outputs[0], "figure": outputs[1]}]},
                        {"id": "release", "owner": "coordinator", "status": "planned", "depends_on": ["canvas"],
                         "outputs": [str(self.base / "release.json")], "required_checks": ["verified"]}]}
@@ -322,6 +564,14 @@ class ReviewContractsTests(unittest.TestCase):
         peer = self.base / "peer.json"
         save(peer, report("peer", self.base / "semantic-peer.json", self.base / "visual-peer.json"))
         g.review("canvas", "peer", peer)
+        self.assertEqual(g.steps["canvas"]["status"], "review_pending")
+        for name, original in (("semantic", self.semantic), ("visual", self.visual)):
+            r = copy.deepcopy(original)
+            r["reviewer"] = "visual-peer"
+            save(self.base / (name + "-visual-peer.json"), r)
+        visual_peer = self.base / "visual-peer-envelope.json"
+        save(visual_peer, report("visual-peer", self.base / "semantic-visual-peer.json", self.base / "visual-visual-peer.json"))
+        g.review("canvas", "visual-peer", visual_peer)
         g.release("release", "coordinator", self.base / "release.json")
         # A second unreviewed scientific scene cannot finish in a generic delivery step.
         from copy import deepcopy

@@ -81,5 +81,25 @@
       "observation": "",
       "adequate": false
     }
-  ]
+  ],
+  "connector_inspection_manifest": {
+    "path": "geometry_audit.json",
+    "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+  },
+  "connector_readback": [
+    {
+      "id": "REPLACE_WITH_EACH_CONNECTOR_ID",
+      "source_contact": "",
+      "target_contact": "",
+      "signal_ownership": "",
+      "crossing_readback": "",
+      "frame_separation": "",
+      "acceptable": false,
+      "local_png": {
+        "path": "micro_crops.png",
+        "sha256": "REPLACE_WITH_ACTUAL_SHA256"
+      }
+    }
+  ],
+  "retained_generations": []
 }

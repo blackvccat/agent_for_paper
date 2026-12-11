@@ -180,6 +180,8 @@ class Gate:
         need(isinstance(p.get("task_id"), str) and p["task_id"].strip(), "task_id required")
         need(p.get("plan_owner"), "plan_owner required")
         need(isinstance(p.get("scope"), dict) and self.mode() in MODES, "Unsupported scope mode")
+        profile = p.get("workflow_profile", "strict")
+        need(profile in {"strict", "fast"}, "Unsupported workflow_profile; expected strict or fast")
         need(len(self.steps) == len(p.get("steps", [])) and self.steps, "Step IDs must be unique and nonempty")
         need(p.get("authorization", {}).get("source"), "User authorization source required")
         flow = p.get("workflow", {})
@@ -213,10 +215,30 @@ class Gate:
             if required_reviewers:
                 covered = {c for agent in required_reviewers for c in review_checks.get(agent, self.required(s))}
                 need(set(self.required(s)) == covered, f"Required checks lack independent reviewer coverage: {sid}")
+            if s.get("deterministic_gate"):
+                need(s.get("deterministic_gate") is True, f"deterministic_gate must be boolean true: {sid}")
+                need(profile == "fast", f"deterministic_gate requires workflow_profile 'fast': {sid}")
+                need(not s.get("mechanism_reviews") and not s.get("figure_reviews")
+                     and sid not in {"mechanism", "canvas", "release"},
+                     f"Scientific mechanism and final figure reviews require independent reviewers: {sid}")
+                need(not required_reviewers, f"deterministic_gate step cannot also require independent reviewers: {sid}")
             if s.get("figure_reviews"):
                 required_new = {"connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"}
                 need(isinstance(s["figure_reviews"], list) and required_new <= set(self.required(s)),
                      f"Figure review contract lacks required checks: {sid}")
+                need(len(required_reviewers or []) >= 2,
+                     f"Final figure needs two independent science and visual reviewers: {sid}")
+                science_checks = {"connector_semantics"}
+                visual_checks = {"visual_inventory", "beautification_comparison", "icon_enrichment"}
+                if self.plan.get("figure_review_contract_version", 1) >= 2:
+                    science_checks |= {"mechanism_completeness", "dependency_coverage"}
+                    visual_checks |= {"art_direction", "visual_slot_fulfillment"}
+                    need((science_checks | visual_checks) <= set(self.required(s)),
+                         "Canvas lacks source completeness or whole-figure art checks")
+                assigned = {r: set(review_checks.get(r, self.required(s))) for r in required_reviewers}
+                need(any(a != b and science_checks <= assigned[a] and visual_checks <= assigned[b]
+                         for a in required_reviewers for b in required_reviewers),
+                     f"Final figure needs distinct science and visual check coverage: {sid}")
                 scenes = []
                 for row in s["figure_reviews"]:
                     need(isinstance(row, dict) and row.get("scene") and row.get("figure"), "Figure review needs scene and final PNG paths")
@@ -263,7 +285,8 @@ class Gate:
 
     def validate_planning_order(self, active):
         """A canvas cannot stand in for an independently approved source graph."""
-        def producers(field, artifact, checks):
+        fast_mode = self.plan.get("workflow_profile", "strict") == "fast"
+        def producers(field, artifact, checks, allow_deterministic=False):
             result = {}
             for sid, step in self.steps.items():
                 for row in step.get(field, []):
@@ -271,13 +294,14 @@ class Gate:
                          f"Missing/duplicate active figure in {field}")
                     need(row.get(artifact) and self.key(row[artifact]) in {self.key(v) for v in step.get("outputs", [])},
                          f"{artifact} must be a declared step output")
-                    need(set(checks) <= set(self.required(step)) and step.get("required_reviewers"),
+                    has_gate = bool(step.get("required_reviewers")) or (allow_deterministic and fast_mode and step.get("deterministic_gate") is True)
+                    need(set(checks) <= set(self.required(step)) and has_gate,
                          f"{field} needs independent required checks")
                     result[row["figure_id"]] = (sid, row)
             need(set(result) == active, f"Every figure needs source-first {field}")
             return result
         ms = producers("mechanism_reviews", "mechanism", {"source_reconstruction", "mechanism_completeness", "dependency_coverage"})
-        bs = producers("blueprint_contracts", "blueprint", {"semantic_layout", "art_direction", "visual_slot_reservation"})
+        bs = producers("blueprint_contracts", "blueprint", {"semantic_layout", "art_direction", "visual_slot_reservation"}, allow_deterministic=True)
         def ancestors(sid):
             found=set(); todo=list(self.steps[sid].get("depends_on", []))
             while todo:
@@ -328,6 +352,9 @@ class Gate:
         reserved = {"schema_version", "task_id", "plan_owner", "bootstrap", "workflow", "scope",
                     "authorization", "steps", "revision", "amendments"}
         details = {k: v for k, v in self.plan.items() if k not in reserved}
+        if step.get("id") in {"doctor", "survey"}:
+            # Preflight survey binds source/workflow/scope, not downstream measured figures added by amend.
+            details = {k: v for k, v in details.items() if k not in {"figures", "tools"}}
         if details:
             stable["plan_details"] = details
         return hashlib.sha256(json.dumps(stable, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -544,8 +571,9 @@ class Gate:
             need(self.key(value) in {self.key(v) for v in begin["deletes"]} and not self.path(value).exists() and not self.path(value).is_symlink(), "Planned deletion not preflighted/completed")
         artifacts = self.outputs(s)
         self.report(self_check, s, agent, False, artifacts)
-        s["finish"] = self.receipt(sid, "finish", {"agent": agent, "attempt": s.get("attempt", 1), "contract_sha256": self.contract(s), "artifact_hashes": artifacts, "self_check": {"path": self.key(self_check), "sha256": digest(self.path(self_check))}})
-        s["status"] = "review_pending"
+        extra = {"gate_mode": "deterministic_cli"} if s.get("deterministic_gate") else {}
+        s["finish"] = self.receipt(sid, "finish", {"agent": agent, "attempt": s.get("attempt", 1), "contract_sha256": self.contract(s), "artifact_hashes": artifacts, "self_check": {"path": self.key(self_check), "sha256": digest(self.path(self_check))}, **extra})
+        s["status"] = "passed" if s.get("deterministic_gate") else "review_pending"
         save_json(self.plan_path, self.plan)
         return s["finish"]
 
@@ -742,6 +770,9 @@ class Gate:
         need(artifacts == self.artifact_keys(f["artifact_hashes"]), f"Stale artifact hash: {s['id']}")
         self.check_receipt(f["self_check"])
         self.report(f["self_check"]["path"], s, s["owner"], False, artifacts)
+        if s.get("deterministic_gate"):
+            need(f.get("gate_mode") == "deterministic_cli", f"Missing deterministic CLI gate receipt: {s['id']}")
+            return {"step_id": s["id"], "artifact_hashes": artifacts, "gate_mode": "deterministic_cli", "self_check": f["self_check"]}
         required = s.get("required_reviewers")
         if required:
             reviews = s.get("reviews", {})
@@ -763,9 +794,13 @@ class Gate:
         official = set()
         if root.exists():
             for folder in root.iterdir():
+                if folder.name == ".DS_Store":
+                    continue
                 need(folder.name in DELIVERABLE_PARTITIONS and not folder.is_symlink() and folder.is_dir(),
                      f"Unexpected deliverable partition: {folder}")
                 for item in folder.rglob("*"):
+                    if item.name == ".DS_Store":
+                        continue
                     relative = item.relative_to(root)
                     excluded = {"scratch", "withdrawn"} & set(relative.parts)
                     need(not item.is_symlink() and not excluded and not item.name.endswith(("debug_overlay.png", "micro_crops.png")),

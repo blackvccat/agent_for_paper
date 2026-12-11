@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.4.0-harness",
+  "version": "3.5.1-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -28,7 +28,10 @@
       "compare-beautification",
       "check-figure-review",
       "check-mechanism",
-      "check-blueprint"
+      "check-blueprint",
+      "measure-text",
+      "init-review",
+      "package-deliverables"
     ],
     "exit_codes": {
       "0": "command completed or required checks passed",
@@ -69,7 +72,9 @@
     "Per-arrow semantic endpoints/actions/signals/phases with independent complete blind-read coverage; labelled and justified container proxies",
     "Complete visual-element inventory, unified built-in image generation/editing provenance and same-scale before/after whole-figure and per-change benefit review",
     "Source-first mechanism reconstruction and independent omission discovery before layout; full contribution-path/dependency realization gates",
-    "Pre-layout art direction, per-mechanism visual treatments and physical semantic artwork reservations; independent whole-figure artistic assessment"
+    "Pre-layout art direction, per-mechanism visual treatments and physical semantic artwork reservations; independent whole-figure artistic assessment",
+    "Rendered-contour connector anchoring, exported endpoint contact and dash-gap audits, all-endpoint 250% inspection, and hash-bound per-connector independent visual readback",
+    "v3.5.0 streamlined efficiency engine: fast 2-gate profile (deterministic CLI gates for survey/blueprint/packaging/preservation + mandatory independent mechanism & parallel final blind-read/visual reviews), amend-decoupled survey, non-brittle min_size_pt asset-slot reservations, MathText typography preflight (measure-text), --fast render tuning loop, hash-bound review scaffolding (init-review), and portable deliverable packager (package-deliverables)"
   ],
   "input_contract": {
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
@@ -122,7 +127,8 @@
       "micro_crops.png",
       "svg_validation.json",
       "geometry_audit.json",
-      "optional figure.pptx"
+      "optional figure.pptx",
+      "geometry_audit.endpoint_contacts and full endpoint grid in micro_crops.png"
     ],
     "preservation": [
       "preservation.json",

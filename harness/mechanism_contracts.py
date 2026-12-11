@@ -188,9 +188,11 @@ def validate_blueprint(path):
         strings(slot, ("parent", "semantic_subject", "purpose"), slot["id"])
         need(slot.get("style_id") == a["style_id"], "Reserved artwork has a different art direction")
         ids(slot.get("mechanism_node_ids"), ns, slot["id"] + " mechanism identity")
-        rect = bbox(slot.get("bbox_pt")); minimum = slot.get("min_size_pt")
+        minimum = slot.get("min_size_pt")
         need(isinstance(minimum,list) and len(minimum)==2 and all(type(v) in (int,float) and math.isfinite(v) and v>0 for v in minimum), "Slot needs planned readable print size")
-        need(rect[2]-rect[0] >= minimum[0] and rect[3]-rect[1] >= minimum[1], "Artwork space was squeezed below its planned print size")
+        if slot.get("bbox_pt") is not None:
+            rect = bbox(slot.get("bbox_pt"))
+            need(rect[2]-rect[0] >= minimum[0] and rect[3]-rect[1] >= minimum[1], "Artwork space was squeezed below its planned print size")
         need(any(treatments[n]["mode"] == "asset_slot" and slot["id"] in treatments[n]["slot_ids"] for n in slot["mechanism_node_ids"]), "Reserved slot is decorative, not assigned to a mechanism")
     for c in m["contributions"]:
         path_nodes = {n for p in m["required_paths"] if p["id"] in c["required_path_ids"] for n in p["node_ids"]}
@@ -210,6 +212,17 @@ def validate_scene_contract(scene_path, final=False):
     scene_path = Path(scene_path).resolve(strict=True); scene = read(scene_path)
     contract = scene.get("scientific_contract", {})
     need(contract.get("version") == 2, "Final figure needs the source-first v2 scientific contract")
+    need(scene.get("style_policy", "publication_flat" if "theme" in scene else "legacy") == "publication_flat",
+         "Scientific v2 scene requires publication_flat; legacy policy cannot downgrade final safeguards")
+    if scene.get("style_policy", "publication_flat" if "theme" in scene else "legacy") == "publication_flat":
+        need(scene.get("enforce_stage_envelope", True) is True,
+             "Scientific publication scene cannot disable the Stage envelope")
+        backtrack = scene.get("max_connector_backtrack_pt", 12.0)
+        crossings = scene.get("max_crossings_per_connector", 4)
+        need(type(backtrack) in {int, float} and math.isfinite(backtrack) and 0 <= backtrack <= 12,
+             "Scientific publication backtrack limit may only tighten the 12 pt maximum")
+        need(type(crossings) is int and 0 <= crossings <= 4,
+             "Scientific publication crossing limit may only tighten the maximum of 4")
     bp = checked_ref(contract.get("blueprint"), scene_path.parent); b,m = validate_blueprint(bp)
     mp = checked_ref(contract.get("mechanism"), scene_path.parent)
     need(mp == checked_ref(b["mechanism"], bp.parent), "Scene and blueprint use different mechanism graphs")
@@ -251,7 +264,12 @@ def validate_scene_contract(scene_path, final=False):
     for slot in b["art_direction"]["asset_slots"]:
         need(slot["id"] in objects, "Reserved semantic artwork was omitted")
         obj=objects[slot["id"]]
-        need(obj.get("parent") == slot["parent"] and obj.get("bbox") == slot["bbox_pt"], "Reserved artwork moved, shrank or changed parent without a blueprint revision")
+        actual = bbox(obj.get("bbox"))
+        minimum = slot["min_size_pt"]
+        size_ok = (actual[2] - actual[0] >= minimum[0] - 1e-6) and (actual[3] - actual[1] >= minimum[1] - 1e-6)
+        lock_ok = (not slot.get("lock_bbox")) or (slot.get("bbox_pt") is None) or (actual == slot["bbox_pt"])
+        need(obj.get("parent") == slot["parent"] and size_ok and lock_ok,
+             "Reserved artwork moved, shrank below min_size_pt, or changed parent without a blueprint revision")
         need(obj.get("asset_slot",{}).get("semantic_subject") == slot["semantic_subject"], "Artwork lost its reserved semantic purpose")
         need(obj.get("type") == "image" if final else obj.get("type") in {"image","icon","box"}, "Reserved generated artwork is still a placeholder")
         need(any(slot["id"] in nb[n] for n in slot["mechanism_node_ids"]), "Artwork is not bound to its actual scientific entity")

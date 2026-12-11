@@ -30,6 +30,7 @@ REQUIRED_INDEX = {
     "paper-figure-workflow/SKILL.md", "paper-figure-workflow/references/design_self_prompt.md",
     "paper-figure-workflow/templates/scene.template.json",
     "harness/cli.py", "harness/canvas_engine.py", "harness/canvas_geometry.py", "harness/rich_canvas.py",
+    "harness/workflow_helpers.py",
     "harness/themes.py", "harness/icons.py", "harness/svg_validator.py", "harness/pptx_exporter.py",
     "harness/text_manifest.py", "harness/render_backends.py", "harness/doctor.py",
 }

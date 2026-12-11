@@ -14,7 +14,8 @@ from xml.etree import ElementTree as XML
 
 import fitz
 
-from .canvas_geometry import EPS, Paint, audit, contains, debug_overlay, micro_crops_sheet
+from .canvas_geometry import (EPS, Paint, audit, boundary_at_port, contains, debug_overlay,
+                              measure, micro_crops_sheet)
 from .icons import ICONS
 from .rich_canvas import (RichDrawing, inject_pdf_dashes, inject_pdf_shading,
                           marked_dashes, marked_gradients, orthogonal_path, route_crossing)
@@ -104,6 +105,9 @@ class Scene(RichDrawing):
             "max_head_ratio": finite(spec.get("max_head_ratio", 0.35), "max_head_ratio"),
             "max_bidirectional_head_ratio": finite(spec.get("max_bidirectional_head_ratio", 0.48), "max_bidirectional_head_ratio"),
             "min_parallel_gap_pt": finite(spec.get("min_parallel_gap_pt", 6.0), "min_parallel_gap_pt"),
+            "enforce_stage_envelope": bool(spec.get("enforce_stage_envelope", True)),
+            "max_connector_backtrack_pt": finite(spec.get("max_connector_backtrack_pt", 12.0), "max_connector_backtrack_pt"),
+            "max_crossings_per_connector": int(spec.get("max_crossings_per_connector", 4)),
         }
         self.palette = {**self.style["palette"], **spec.get("palette", {})}
         self.gradients = {}
@@ -230,6 +234,12 @@ class Scene(RichDrawing):
             raise ValueError("Paint opacity must be in (0, 1]")
         if stroke != "none":
             positive(stroke_width, "stroke width")
+        if tag == "polygon" and "points" in attrs:
+            # MuPDF closes polygon fills but can omit the closing stroke. Make
+            # the final edge explicit so the visible contour survives export.
+            vertices = attrs["points"].split()
+            if vertices and vertices[-1] != vertices[0]:
+                attrs["points"] += " " + vertices[0]
         add(node, tag, fill=fill, stroke=stroke, stroke_width=stroke_width,
             stroke_linecap="round", stroke_linejoin="round", fill_opacity=opacity, **attrs)
         fill_operation = "fill-shade" if gradient else "fill-path"
@@ -688,10 +698,15 @@ class Scene(RichDrawing):
         offset = finite(endpoint.get("offset", 0), "anchor offset")
         port = endpoint["port"]
         if port in {"left", "right"} and abs(offset) <= (y1-y0)/2:
-            return ((x0 if port == "left" else x1, (y0+y1)/2+offset), (1 if port == "right" else -1, 0))
-        if port in {"top", "bottom"} and abs(offset) <= (x1-x0)/2:
-            return (((x0+x1)/2+offset, y0 if port == "top" else y1), (0, 1 if port == "bottom" else -1))
-        raise ValueError(f"Port or offset outside edge: {endpoint}")
+            location, normal = ((x0 if port == "left" else x1, (y0+y1)/2+offset), (1 if port == "right" else -1, 0))
+        elif port in {"top", "bottom"} and abs(offset) <= (x1-x0)/2:
+            location, normal = (((x0+x1)/2+offset, y0 if port == "top" else y1), (0, 1 if port == "bottom" else -1))
+        else:
+            raise ValueError(f"Port or offset outside edge: {endpoint}")
+        hit = boundary_at_port(self.endpoint_geometry.get(endpoint["id"], []), location, normal)
+        # Unsupported/non-vector endpoints retain their declared port and fail the
+        # final visible-boundary audit, rather than inventing a contour.
+        return (hit[0] if hit else location), normal
 
     def routing(self, spec, head_size):
         start, out = self.anchor(spec["from"])
@@ -804,6 +819,8 @@ class Scene(RichDrawing):
             "max_bends": source.get("max_bends"),
             "head_pt": float(head_size),
             "bidirectional": bidirectional,
+            "dashed": bool(source.get("dash_array") or source.get("dashed")),
+            "dash_array": source.get("dash_array", "3.0,2.0" if source.get("dashed") else None),
         }
         group = add(self.root, "g", id=id_, data_type="connector")
         color = source.get("color", "accent" if self.use_theme else "#2f776f")
@@ -848,6 +865,23 @@ class Scene(RichDrawing):
             self.children[obj["parent"]].append(obj)
         for obj in self.children[None]:
             self.drawable(self.root, obj)
+        # Measure the painted skeleton once before routing. This is the same
+        # vector compiler as the final export, so every primitive (including
+        # compound/sloped outlines) shares one contour-based port policy.
+        self.endpoint_geometry = {}
+        if self.connectors:
+            skeleton = XML.tostring(self.root, encoding="utf-8")
+            marked, markers = marked_gradients(skeleton, self.gradients) if self.gradients else (skeleton, {})
+            data = pdf_from_svg(marked)
+            if markers:
+                data = inject_pdf_shading(data, markers)
+            with fitz.open(stream=data, filetype="pdf") as document:
+                rows, _, errors = measure(document[0], self.paints)
+            if errors:
+                raise ValueError("Cannot measure endpoint skeleton: " + str(errors[:2]))
+            for row in rows:
+                if row.get("segments") and row["role"] in {"frame", "graphic", "asset"}:
+                    self.endpoint_geometry.setdefault(row["id"], []).append(row)
         for route in self.connectors:
             self.connector(route)
         return XML.tostring(self.root, encoding="utf-8", xml_declaration=True)
@@ -974,8 +1008,12 @@ def _flatten_rgba_images_for_pdf(svg_bytes, scene):
     return XML.tostring(root) if changed else svg_bytes
 
 
-def render_scene(scene_path, out_dir, backend="auto", export_pptx=False):
-    """Render a point-exact Scene and verify all exported formats."""
+def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=False):
+    """Render a point-exact Scene and verify all exported formats.
+
+    When fast=True, skips debug_overlay.png, micro_crops.png and PPTX compilation
+    for rapid layout tuning; final review renders must use fast=False.
+    """
     from .svg_validator import validate_svg_bytes
 
     if backend not in BACKENDS:
@@ -1039,21 +1077,25 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False):
         pdf.write_bytes(data)
         png = stage / "figure.png"
         png.write_bytes(preview)
-        debug_overlay(png, stage / "debug_overlay.png", report, scene.entries, scene.lanes, scene.routes)
-        micro_crops_sheet(png, stage / "micro_crops.png", report, scene.entries, scene.routes)
+        emitted = ["figure.svg", "figure.pdf", "figure.png", "svg_validation.json"]
+        if not fast:
+            debug_overlay(png, stage / "debug_overlay.png", report, scene.entries, scene.lanes, scene.routes)
+            micro_crops_sheet(png, stage / "micro_crops.png", report, scene.entries, scene.routes)
+            emitted.extend(["debug_overlay.png", "micro_crops.png"])
         report.update({"schema_version": 2, "requested_canvas_pt": scene.size, "dpi": 300,
                        "theme": scene.theme if scene.use_theme else None,
                        "backend": active, "requested_backend": backend, "fallback_reason": fallback,
+                       "fast_mode": bool(fast),
                        "vector_gradients": len(scene.gradients),
                        "pdf_sha256": sha256(pdf), "scene_sha256": sha256(source),
-                       "artifact_sha256": {name: sha256(stage / name) for name in OUTPUT_NAMES[:-1]}})
-        if pptx_path and report["status"] == "pass":
+                       "artifact_sha256": {name: sha256(stage / name) for name in emitted}})
+        if pptx_path and not fast and report["status"] == "pass":
             from .pptx_exporter import export_pptx as compile_pptx
 
             native = compile_pptx(stage / "figure.svg", pptx_path, allow_raster=raster_declared)
             report["pptx"] = native
         payload = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         (stage / "geometry_audit.json").write_text(payload, encoding="utf-8")
-        for name in OUTPUT_NAMES:
+        for name in (*emitted, "geometry_audit.json"):
             (stage / name).replace(destination / name)
     return json.loads(payload)

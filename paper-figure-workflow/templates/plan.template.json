@@ -2,6 +2,7 @@
   "schema_version": 1,
   "task_id": "<run-id>",
   "revision": 1,
+  "workflow_profile": "fast",
   "plan_owner": "coordinator",
   "authorization": {
     "source": "<user authorization location and exact scope>"
@@ -117,9 +118,7 @@
         "triage",
         "tools"
       ],
-      "required_reviewers": [
-        "survey-reviewer"
-      ]
+      "deterministic_gate": true
     },
     {
       "id": "mechanism",
@@ -162,9 +161,7 @@
         "art_direction",
         "visual_slot_reservation"
       ],
-      "required_reviewers": [
-        "design-reviewer"
-      ],
+      "deterministic_gate": true,
       "blueprint_contracts": [
         {
           "figure_id": "Figure 1",
@@ -273,9 +270,7 @@
         "active_figure_hashes",
         "approved_slot_and_scale"
       ],
-      "required_reviewers": [
-        "placement-reviewer"
-      ]
+      "deterministic_gate": true
     },
     {
       "id": "patch",
@@ -291,9 +286,7 @@
         "incremental_placement",
         "independent_preservation"
       ],
-      "required_reviewers": [
-        "preservation-auditor"
-      ]
+      "deterministic_gate": true
     },
     {
       "id": "release",

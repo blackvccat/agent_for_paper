@@ -150,6 +150,22 @@ def marked_dashes(svg_bytes):
     return (XML.tostring(root), markers) if markers else (svg_bytes, {})
 
 
+def open_degenerate_strokes(body):
+    """MuPDF emits two-point SVG polylines as zero-area closed rectangles.
+
+    Dashing that rectangle paints both directions and can fill every gap. Keep
+    each such stroke an open, single traversal before applying native dashes.
+    """
+    pattern = re.compile(rb"(?<!\S)(" + _NUMBER + rb")\s+(" + _NUMBER + rb")\s+(" +
+                         _NUMBER + rb")\s+(" + _NUMBER + rb")\s+re(?=$|[\s/])")
+    def replace(match):
+        x,y,w,h = map(float, match.groups())
+        if abs(w) > 1e-9 and abs(h) > 1e-9:
+            return match[0]
+        return (fmt(x) + " " + fmt(y) + " m " + fmt(x+w) + " " + fmt(y+h) + " l").encode()
+    return pattern.sub(replace, body)
+
+
 def inject_pdf_dashes(pdf_bytes, dash_markers):
     """Restore real stroke colors and inject native PDF dash operators `[a b] 0 d`."""
     if not dash_markers:
@@ -175,7 +191,7 @@ def inject_pdf_dashes(pdf_bytes, dash_markers):
             dash_arr = " ".join(fmt(v) for v in spec["dashes"]).encode()
             # Keep line-width/color graphics state intact for subsequent MuPDF SCN/S ops;
             # switch dash & butt-cap for this stroke only, then restore solid & round-cap.
-            body = contents[match.end():tail.end()]
+            body = open_degenerate_strokes(contents[match.end():tail.end()])
             rep = b" " + orig + b" RG 0 J [" + dash_arr + b"] 0 d" + body + b" [] 0 d 1 J "
             replacements.append((match.start(), tail.end(), rep))
         if seen != set(dash_markers):

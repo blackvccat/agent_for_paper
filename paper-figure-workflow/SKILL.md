@@ -2,13 +2,13 @@
 name: paper-figure-workflow
 description: Restore figures in place in a source-less academic PDF, or produce standalone publication-grade figures from supplied evidence. Uses the local paper-figure-in-place-patcher v3 harness for doctor diagnostics, caption and slot survey, high-aesthetic vector scene rendering (with optional headless Chrome and zero-PowerPoint native PPTX export), post-vector visual review and local semantic-slot icon beautification (Route B), static SVG validation, independent blind-read & stylistic review, incremental PDF placement, and six-point preservation checks.
 metadata:
-  version: "3.4.0-harness"
+  version: "3.5.1-harness"
   figure_review_contract_version: 2
 ---
 
-# 论文原位补图工作流（v3.4 Agent Harness 模块）
+# 论文原位补图工作流（v3.5 Agent Harness 高效模块）
 
-`module.json` 描述调用契约，`harness/cli.py` 执行全部本地确定性操作，本文件规定 Agent 的六阶段全自动闭环（中间无需人工介入，仅遇越界硬阻塞才暂停上报或记录阻塞）。业务规则、证据和原稿保护随目标任务的 `.workflow/plan.json` 保存。默认主链路完全离线，使用 Python 3.9+、PyMuPDF、Pillow、matplotlib（可选 `fontTools` + `python-pptx` 实现零 PowerPoint 原生 `.pptx` 导出）；门禁脚本仅用 Python 标准库。
+`module.json` 描述调用契约，`harness/cli.py` 执行全部本地确定性操作，本文件规定 Agent 的六阶段全自动闭环（中间无需人工介入，仅遇越界硬阻塞才暂停上报或记录阻塞）。v3.5 默认启用 **`workflow_profile: "fast"` 高效双关模式**（确定性步骤 `survey` / `blueprint` / `approved_figures` / `patch` 走 CLI 确定性门禁自动签收，`amend` 新增 `figures` 不失效已通过的 `survey`；科学防漏 `mechanism` 与终审双关并行 `canvas` 强制独立审阅；高合规归档可切 `"strict"`）。性能收益须以同输入、同检查要求的实际比较报告为准；没有真实模型计数时，不宣称 token 节省率或通用提速倍数。默认主链路完全离线，使用 Python 3.9+、PyMuPDF、Pillow、matplotlib（可选 `fontTools` + `python-pptx` 实现零 PowerPoint 原生 `.pptx` 导出）；门禁脚本仅用 Python 标准库。
 
 迁移时复制完整模块目录，从模块根目录调用 CLI。目标论文和实际运行记录保存在各自的任务目录。
 
@@ -26,6 +26,15 @@ metadata:
 复制 `templates/plan.template.json` 到目标项目的 `.workflow/plan.json`，将模板示例替换为当前任务的数据。相对路径均相对于 Plan 所在目录。登记源文件和规则的 SHA-256、目标图、坐标、工具、写入与删除范围、步骤、负责人、依赖、接受标准和审阅角色。若需先运行勘测工具，先保存窄授权的预检计划，勘测后用 `amend` 锁定实测坐标和各步骤范围。
 
 协调者委派时传递规则路径与哈希、Plan 路径与修订号、步骤 ID、角色、依赖、可读输入、精确可写集合、保护文件和验收证据。各步骤作者首先自检，再由独立审阅人观察物理尺寸成图与原始材料签收。
+
+### 执行成本与证据复用
+
+- 首轮建立简短 `run_state.json`：当前 Plan/规则/源文件哈希、步骤、产物路径、未解决问题与下一个动作。交接默认只传这份索引和本轮差异，禁止把整段对话、完整论文及全部历史报告重复灌入每个角色。
+- 原文、机制、素材和历史来源清单的字节未变时，保留原始身份与先读顺序，显式引用已验收证据；不得改 reviewer 冒充新独立阅读。修改规则或契约仍走 amend，并复验受影响门禁；证据复用不等于复用失效的会签。
+- 先做确定性拓扑/端点预检，再渲染。工作稿每轮只输出违规增量、改动区域和当前哈希；不反复转录全部节点、清单与审阅模板。采用脚本填充哈希、逐项 ID 和结构字段，由审阅人填写真实观察，不自动生成全 PASS。
+- 草稿优先在最终物理尺寸的低 DPI 预览检查。当前 `render-scene` 固定生成 300 DPI 证据；草稿阶段不加 `--export-pptx`，并将其 `figure.pdf` 用 `fitz.open(...)[0].get_pixmap(dpi=144)` 保存为独立 `draft-preview.png` 供快速视觉检查，减少传入模型的图像像素。不得声称 CLI 已支持低 DPI 模式，144 DPI 预览不能替代最终 300 DPI 成图。版式收敛后对冻结版本导出 PPTX、完整基线对照与最终报告；只有新的改动、失败或实际疑点才触发重跑。同一版正式科学/视觉审阅并行，状态变更由门禁串行化。
+- 独立审阅默认一次集中列出全部阻碍及位置，作者一轮集中修复。局部修订不重做未改变的原文重建或素材生成；最终完整路径、全端点、整图人工审阅及六项保留审计仍须覆盖当前版本。连续两轮同一缺陷未消除时回到布局或工具根因，禁止只改报告措辞。
+- 记录阶段耗时、渲染/导出/生图/审阅次数与证据复用情况。工具若无真实 token 计数，标明不可得；不得将文件体积、字数或调用次数冒充 token 节省比例。
 
 ## Step 1 · 环境体检、锁指纹、勘测和分诊
 
@@ -45,15 +54,11 @@ metadata:
 
 ## Step 2 · 先还原完整机制，再编排科学与艺术蓝图
 
-**2A · 无坐标机制还原与独立漏项审阅。** 完整阅读目标小节、首次引用、前后段落、公式、算法、实现说明和原图注。先以原文为起点形成 `source_inventory.json`、事实表和 `mechanism.json`，此时不选三列/双排等布局，不写坐标或图元。登记输入、预处理、监督目标、预测量、中间变换、损失、控制量、参数更新、最终输出及训练/推理边界；每项记录来源，尤其明确“谁依赖谁、传什么、用于哪一步”。按论文贡献登记完整的 `required_paths`，覆盖关键机制节点和依赖，不能用几个模块名称代替机制还原。
+**2A · 图级无坐标机制还原与并行独立漏项审阅。** 完整阅读目标小节、首次引用、前后段落、公式、算法、实现说明和原图注。**坚持图级抽象原则（Figure-Level Abstraction）**：面向顶会架构总览图优先采用 **8–15 个核心机制节点、≤16 条跨模块连线**；这些是布局目标，不是删减科学义务的配额。同一逻辑模块内的连贯子公式（如动量公式与五类形态、CE+ApproxNDCG 组合、窗口 $\Delta\mathcal{L}\to V_n$、$\beta_n\to$EMA）可合并为复合节点或模块内可见运算，但关键依赖和贡献路径须完整可读。先以原文为起点形成 `source_inventory.json`、事实表和 `mechanism.json`（不写坐标或图元），按论文贡献登记完整 `required_paths`。
 
-使用 [机制模板](templates/mechanism.template.json) 与 [独立原文清单模板](templates/source_inventory.template.json)。独立 `science-mechanism-reviewer` **先只读原文，保存自己的完整性清单，再读作者机制图**，检查遗漏、无依据补充、目标泄漏与不确定证据，填写 [机制审阅模板](templates/mechanism_review.template.json)。原文不足以确定的中间变换须标明缺口，不能为画图猜一个转换。执行 `check-mechanism --mechanism M.json [--review R.json --reviewer ROLE]`；机制步骤必须通过独立会签，才可 `begin` 蓝图步骤。科学证据未解决时阻塞受影响图，不进入布局。
+**并行提速**：`survey` 完成后，**立即并行启动**作者编写 `mechanism.json` 与独立 `science-mechanism-reviewer` **先只读原文保存 10–15 条核心义务清单**（`source_inventory.json`），待作者提交后再对照核查漏项、无依据补充与目标泄漏，填写 [机制审阅模板](templates/mechanism_review.template.json)。原文不足以确定的中间变换须标明缺口。执行 `check-mechanism --mechanism M.json [--review R.json --reviewer ROLE]`；机制步骤必须通过独立会签，才可 `begin` 蓝图步骤。科学证据未解决时阻塞受影响图，不进入布局。
 
-**2B · 机制驱动布局与艺术设计。** 用 [蓝图模板](templates/blueprint.template.json) 把每个机制节点映射到计划图元，把每条依赖映射到具体连接或同一计算模块内可见的运算/公式。每条关键贡献路径必须在主图或连通的放大子图中可追踪；禁止把决定损失、门控或更新的变量放成孤立知识框。监督量须与对应目标计算建立关系，优化反馈须明确实际参数范围。先证明机制覆盖完整，再安排坐标和端口；不能为了少折线、字号或对齐删掉必要的中间运算。
-
-蓝图同时记录 `art_direction`：阅读顺序、贡献焦点、视觉层级、布局理由、留白与配色目的。逐机制选择**语义图标、原生机理示意、数据图、数学表达或简洁文字模块**，避免整张图退化成同质白框加长句。适合具象表达的输入实体、模态、转换过程等，在精绘前预留 `asset_slots`：真实 `parent`、物理 bbox、最低可读尺寸、语义用途、机制 ID 和统一画风；不能排满后再塞一个小图标。没有必要的装饰不用凑数，但所有候选必须逐项决定，核心贡献不能全部用文字框代替。
-
-执行 `check-blueprint --blueprint B.json [--scene SCENE.json]`。蓝图由独立设计审阅人签收后再进入画布；成图通过 `scientific_contract.version: 2` 绑定已审机制与蓝图的路径和哈希。字段与门禁详见 [审阅契约](references/review_contracts.md)。
+**2B · 机制驱动布局与艺术设计（放宽像素死锁）。** 用 [蓝图模板](templates/blueprint.template.json) 把每个机制节点映射到计划图元，把每条依赖映射到具体连接或同一计算模块内可见的运算/公式。蓝图同时记录 `art_direction` 与 `asset_slots`（锁定 `parent`、`min_size_pt`、`semantic_subject`、`mechanism_node_ids`、`style_id`；`bbox_pt` 为规划参考，Step 3 允许在同一 `parent` 内平移或微调，只要保持实际尺寸 `≥ min_size_pt` 即可，无需因微调坐标而返工 `amend` 蓝图）。执行 `check-blueprint --blueprint B.json [--scene SCENE.json]`；在 `workflow_profile: "fast"` 下由 `check-blueprint` 确定性门禁通过后直接进入画布（由 Step 4 独立视觉审阅在成图上整体验收艺术方向），`strict` 模式保留独立 `design-reviewer` 会签。成图通过 `scientific_contract.version: 2` 绑定已审机制与蓝图的路径和哈希。字段与门禁详见 [审阅契约](references/review_contracts.md)。
 
 **逐箭头语义契约**：蓝图与最终 scene 的每条 connector 都必须明确“起点对象 → 动作/传递内容 → 终点对象”、训练/推理阶段和原文位置。记录到 connector 的 `semantics`；双向箭头逐方向说明。优先连接实际运算、数据或参数模块。连接容器边界时，必须记录它代表的具体对象、容器代理理由，并在成图上就近标明关系。不得为了减少折点把 Update θ → Shared backbone θ 改画成两个无名大框之间的反馈。字段与验收报告见 [语义与美化验收契约](references/review_contracts.md)。
 
@@ -73,13 +78,21 @@ metadata:
   - 圆角严格受控：**分组框 `≤ 2.5 pt`（Nature/IEEE 用 `0–1.5 pt`），功能卡片 `≤ 3.0 pt`（推荐 `1.5–2.5 pt`）**，杜绝 6–10 pt 气泡/App 卡片大圆角；
   - **严禁隐形假锚点框与悬空伪总线**：禁止 `fill="none" + stroke="none"` 空 `box` 充当连线端点，禁止用无标签、上下出头的 `divider` 拼装多路总线；多路汇合/广播须使用 `operator` 算子微节点或带边框标题的实体共享池。
 - **逻辑链路极简规则（少折线、禁微台阶、禁牙签线与贴脸双线）**：
-  - **语义优先，先齐版、再连线**：几何限制不能成为更换真实端点或省略关系含义的理由；如发生冲突，重排布局。相邻主阶段前向流默认 **0 折点纯直线**；分支/局部反馈优先 **≤ 1 折（干净 L 型）**，跨区闭环最多 **≤ 2 折**；超过 2 折时必须重排拓扑（如将全局输入转为顶/底通栏总线），禁止硬绕 3 折以上包边线；
+  - **真实轮廓端点**：端口必须落在最终可见图形轮廓，而非图元外接矩形；编码器斜面、圆形算子、带内缩留白的原语均须按实际轮廓求交。几何报告须逐端列出渲染后的接触距离与判定，巡检图须覆盖每条线的两端，不能仅挑最短的六条。文字端点或容器代理须有显式依据，不允许用扩大 bbox 或不可见描边伪装接触。
+  - **信号归属**：不同信号在密集走廊中须通过就近活文字或与实际线型/颜色一致的图例可辨；明确区分预测、监督标签、损失、训练/验证历史和参数更新。逐线人工检查交叉是否被误读为汇合、标签是否属于唯一线路、反馈是否与框边融合。正常交叉可以保留，不能靠更换科学端点避开拥挤。
+  - **语义优先，线网决定框位（严禁绕出 Stage 边界与 U 形大折返）**：几何限制不能成为更换真实端点或省略关系含义的理由；**必须在定框坐标前先用线网拓扑反推框的纵横排布**——例如多目标反馈枢纽（如优化器/控制器）应置于与其目标模块正对的同一水平/垂直带（如居中对齐骨干与任务头），而不是放在底边再把反馈线绕出 Stage 外边界或切穿无关模块。
+  - **Stage 外包络硬红线**：存在 ≥ 2 个同级 Stage 分组框时，所有内部模块间的连线必须严格留在 Stage 面板外包络内（禁止绕出 Stage 上下/外侧边框到空白边距，`connector_outside_stage_envelope`）；
+  - **零折优先与禁 U 形绕行**：相邻主阶段前向流默认 **0 折点纯直线**（整图力争 `≥ 75%` 0 折直线）；分支/局部反馈优先 **≤ 1 折（干净 L 型）**，跨区闭环最多 **≤ 2 折**；禁止单线 U 形反向绕行回退 `> 12 pt`（`connector_u_turn_detour`）或单线穿叉 `> 4` 条其他连线（`connector_excessive_crossings`）；最终科学 scene 不得通过样式参数关闭或放宽这些硬上限；触发时必须重排框位而非硬绕；
   - **严禁微台阶、牙签短线与平行贴脸线**：禁止 `< 8 pt` 折段与小错位 Z 折弯；禁止总长 `< 12 pt`、箭头 `< 2.5 pt` 或箭头占线长 `> 35%` 的牙签线；禁止独立平行连线间距 `< 6 pt`——双向交流一律使用原生 **`bidirectional: true`** 单线双头箭头；
   - **实线主干 + 细虚线辅助**：主数据流用实线（`1.0–1.25 pt`），辅助/反馈/旁路用细虚线（`dashed: true`, `0.75–0.9 pt`），箭头采用 Bang Wong 出版级实心小三角（禁用开口 V 形箭头）。
 - **通用学术机理原语与活文字**：优先使用 `operator`（`add`/`mul`/`concat`/`avg`/`split`/`gate` 汇合算子节点）、`panel_label`（多子图 `a, b, c` 或 `(a), (b)` 角标）、`tensor_stack`、`encoder_block`、`group_bars`、`dual_curve`、带平行四边形的 `vectors`、`mini_plot` 和合并后的单对象矢量 `math`；实验子图去多余网格线、采用 L 型半框轴与就近直标。
 
-运行 `python3 harness/cli.py render-scene --scene SCENE.json --out-dir SCRATCH [--backend auto|rich-svg-pymupdf|chrome-html] [--export-pptx]`：
-- 同步产出 1:1 `figure.pdf`、可编辑 `figure.svg`、300 DPI `figure.png`、`debug_overlay.png`、`micro_crops.png`（250% 自动高密度局部特写巡检图）、`svg_validation.json`、`geometry_audit.json`（含 `connector_metrics` 与全部 `publication_flat` 自动审计结果，以及可选原生可编辑 `figure.pptx`）。
+运行预检与渲染脚手架提速闭环：
+- 渲染前可先运行 `python3 harness/cli.py measure-text --scene SCENE.json` 毫秒级实测所有 `text`/`math` 宽高与最小字形字号（即时拦下嵌套下标 `< 6 pt` 与 `group_bars < 26 pt` 溢出）；
+- 微调循环使用 `python3 harness/cli.py render-scene --scene SCENE.json --out-dir SCRATCH --fast`（跳过叠图、特写与 PPTX 编译，快速收敛到 0 违规）；
+- 定稿与会签前执行完整 `python3 harness/cli.py render-scene --scene SCENE.json --out-dir SCRATCH [--backend auto|rich-svg-pymupdf|chrome-html] [--export-pptx]`，产出全部 1:1 `figure.pdf`、`figure.svg`、300 DPI `figure.png`、`debug_overlay.png`、`micro_crops.png`、`svg_validation.json`、`geometry_audit.json` 与可选 `figure.pptx`。
+- 审阅报告可用 `python3 harness/cli.py init-review --plan PLAN --step STEP --role ROLE --out OUT.json --kind self-check|review|semantic|visual` 自动生成带准确 SHA-256、相对路径与全量 ID 的 `pending` 骨架，作者与审阅人专注填写实质观察判断；Step 4 双关会签**强制并行派发** `science-blind-reader` 与 `visual-geometry-reviewer`。
+- 交付打包可运行 `python3 harness/cli.py package-deliverables --plan PLAN --out-placements SCRATCH/placements.json`，自动逐字节复制正式图、编辑源（含相对素材与机制/蓝图/原稿副本）和 QA 报告，生成绑定 SHA-256 的 `placements.json` 并验证交付目录可独立复现。
 - **必须亲自查看 `figure.png`、`debug_overlay.png` 和 `micro_crops.png`**，并核对 `svg_validation.json`（零未授权栅格、唯一稳定 ID、无 NaN）与 `geometry_audit.json`（0 越界/溢出/重叠/碰撞、字号达标，以及 **0 装饰渐变、0 透明阴影、0 超限圆角、0 隐形锚点、0 牙签短线、0 平行贴脸线、0 悬空伪总线、0 微台阶折弯、0 超限折线**）。按实测坐标局部微调，循环重出直至 0 违规且局部放大 250% 仍达顶刊印刷质感。
 - 若需单独导出原生可编辑 `.pptx`（零 PowerPoint 软件依赖，保留复合路径镂空、虚线数组与从后往前深度），运行 `python3 harness/cli.py export-pptx --svg FIGURE.svg --output FIGURE.pptx`（当图内含明确声明的透明局部贴图槽位时加 `--allow-raster`）。
 
@@ -102,7 +115,9 @@ metadata:
 
 作者对每项要求填实际证据，`finish` 后进入 `review_pending`。同一最终产物版本由两个角色会签：
 1. **科学盲读角色（`science-blind-reader`）**：先只看最终物理尺寸成图，保存主线及逐箭头盲读；随后**先独立读原文并保存应出现的机制与依赖清单，再查看作者机制与映射**。逐项核对原文→机制→图面，填写 `mechanism_coverage`、`dependency_coverage` 和 `path_readback`。主动寻找**未画出的**输入、目标、权重转换、条件、排序、损失依赖、参数反馈和输出；完整路径从起点读到终点，检查悬空变量、断开的核心机制和被泛化框掩盖的必要运算。只检查已有箭头不构成完整性审阅。遗漏或无法从图读出的关键依赖使 `mechanism_completeness / dependency_coverage` 失败，即使现有箭头全部正确也不能签收。再逐箭头核对起终点、动作、信号与阶段；含糊或靠口头解释补全同样失败。报告绑定同一最终 scene、PNG、机制与独立原文清单。
-2. **视觉美学与几何角色（`visual-geometry-reviewer`）**：必须对照 [design_self_prompt.md](references/design_self_prompt.md) 核验 `svg_validation.json`、`geometry_audit.json`（含 `connector_metrics` 与全部 `publication_flat` 审计）、`visual_review.json`、整图 `figure.png` 与 **250% 局部特写巡检图 `micro_crops.png`**（严禁只看全图忽略高密度局部或沿袭老区域的惯性漏洞），检查：① **逻辑链路克制度与零 hack**（主干 0 折直线、无微台阶/牙签线/贴脸双线/隐形锚点/悬空伪总线、实/虚线分层与标签归属清晰）；② **去 AI 味出版质感**（纯平哑光实色 0 渐变/0 透明阴影、克制微圆角/直角、60-30-10 低饱和配色与灰度安全、印刷字号达标、跨图风格统一）；③ **Step 3.5 全面盘点与前后收益（`visual_inventory`、`beautification_comparison`）**：核查全部元素均有决策、候选已解决、所有面板已评估，亲看基线/最终/同尺度对照及改动局部，逐项判断整体识别与出版质感有实际提升。只换一个小图标时独立判断充分性，不得仅沿用作者理由；④ **同源局部图标美化（`icon_enrichment`）**（图标线宽/倒角/哑光平涂与整图线框同源统一、无卡通/渐变/白边/接缝/幻觉文字、≥300 DPI，或核查显式豁免依据；若产出 `.pptx`，同步确认原生对象数、0 渐变降级与打开无错）。
+2. **视觉美学与几何角色（`visual-geometry-reviewer`）**：必须对照 [design_self_prompt.md](references/design_self_prompt.md) 核验 `svg_validation.json`、`geometry_audit.json`（含 `connector_metrics` 与全部 `publication_flat` 审计）、`visual_review.json`、整图 `figure.png` 与 **250% 局部特写巡检图 `micro_crops.png`**（严禁只看全图忽略高密度局部或沿袭老区域的惯性漏洞），检查：① **线网驱动布局与零 hack**（连线严格遵守 Stage 边界绝不绕出外边距、无 U 形大折返与过度穿叉、主干 0 折直线为主、无微台阶/牙签线/贴脸双线/隐形锚点/悬空伪总线、实/虚线分层与标签归属清晰）；② **去 AI 味出版质感**（纯平哑光实色 0 渐变/0 透明阴影、克制微圆角/直角、60-30-10 低饱和配色与灰度安全、印刷字号达标、跨图风格统一）；③ **Step 3.5 全面盘点与前后收益（`visual_inventory`、`beautification_comparison`）**：核查全部元素均有决策、候选已解决、所有面板已评估，亲看基线/最终/同尺度对照及改动局部，逐项判断整体识别与出版质感有实际提升。只换一个小图标时独立判断充分性，不得仅沿用作者理由；④ **同源局部图标美化（`icon_enrichment`）**（图标线宽/倒角/哑光平涂与整图线框同源统一、无卡通/渐变/白边/接缝/幻觉文字、≥300 DPI，或核查显式豁免依据；若产出 `.pptx`，同步确认原生对象数、0 渐变降级与打开无错）。
+
+**连线专项签收不可省略**：审阅人先只看图，逐条记录可见起终点、端点贴合、信号归属、交叉与框边分离的实际观察，再对照 scene 及机器结果；全部 connector ID 必须有结论和对应局部证据。机器 0 违规不得自动填为人工 PASS；任一悬空、错接或信号含糊即退回。旧版已发布而新发现漏检时，明确撤回旧验收，将旧产物与回执保存在 withdrawn，再对修订版重新独立会签；始终从原始论文重新增量回填。
 
 任一方发现不通过，用 `fail` 提交失败报告及证据，作者 `reopen` 回到 Step 3 局部精修，撤回旧稿移入 `withdrawn/`，新 `attempt` 重新会签。通过后将合格图、编辑源（及可选 `.pptx`）复制到正式分区，生成绑定原稿与图 SHA-256 的 `placements.json`。
 

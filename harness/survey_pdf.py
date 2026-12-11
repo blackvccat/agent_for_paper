@@ -142,15 +142,18 @@ def _layout(page_rect, local_prose, peer_prose):
     return {"full_width": (max(0, left_edge), min(width, right_edge))}
 
 
-def _occupied(page, lines):
+def _occupied(page, lines, ignore_white_redactions=False):
     obstacles = [line["bbox"] for line in lines]
+    page_area = page.rect.width * page.rect.height
     for drawing in page.get_drawings():
         rect = fitz.Rect(drawing["rect"]) * page.rotation_matrix
         fill = drawing.get("fill")
-        if (
-            drawing["type"] == "f" and fill and min(fill) >= 0.99
-            and rect.get_area() >= page.rect.get_area() * 0.97
-        ):
+        stroke = drawing.get("color")
+        white_fill = bool(fill and min(fill) >= 0.99)
+        white_or_no_stroke = stroke is None or (bool(stroke) and min(stroke) >= 0.99)
+        if drawing["type"] == "f" and white_fill and rect.width * rect.height >= page_area * 0.97:
+            continue
+        if ignore_white_redactions and drawing["type"] in {"f", "fs"} and white_fill and white_or_no_stroke:
             continue
         # Hairlines still occupy space.
         stroke_half = max(0.25, (drawing.get("width") or 0) / 2)
@@ -297,9 +300,15 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
             if not captions:
                 continue
             obstacles = _occupied(page, lines)
+            redaction_obstacles = None
             page_results = []
             for number, caption, bounds, _ in sorted(captions, key=lambda entry: _reading_key(layout, entry[2])):
                 column, rect, issue = _choose_roi(page, bounds, layout, obstacles, padding_pt)
+                candidate_col, candidate_rect = None, None
+                if rect is None:
+                    if redaction_obstacles is None:
+                        redaction_obstacles = _occupied(page, lines, ignore_white_redactions=True)
+                    candidate_col, candidate_rect, _ = _choose_roi(page, bounds, layout, redaction_obstacles, padding_pt)
                 refs = []
                 matcher = re.compile(r"\b(?:Figures?|Figs?\.)\s+" + str(number) + r"(?!\d|\.\d)", re.I)
                 caption_key = (page.number + 1, _reading_key(layout, bounds))
@@ -336,6 +345,14 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
                     }
                 else:
                     item["slot_issue"] = issue
+                    if candidate_rect is not None:
+                        cvals = _coords(candidate_rect)
+                        item["redaction_candidate_roi"] = {
+                            "column_type": candidate_col,
+                            "rect_pt": cvals, "x0": cvals[0], "y0": cvals[1], "x1": cvals[2], "y1": cvals[3],
+                            "width_pt": round(cvals[2] - cvals[0], 4), "height_pt": round(cvals[3] - cvals[1], 4),
+                            "note": "Visually pure-white (255) region covered by a white redaction rectangle; confirm visually before locking ROI.",
+                        }
                 page_results.append(item)
                 report["figures"].append(item)
             for i, first in enumerate(page_results):

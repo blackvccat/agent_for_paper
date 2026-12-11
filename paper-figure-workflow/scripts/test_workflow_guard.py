@@ -154,13 +154,36 @@ class GateTests(unittest.TestCase):
              "blueprint_contracts":[{"figure_id":"Figure 1","mechanism":mechanism,"blueprint":blueprint}]},
             {"id":"canvas","owner":"artist","status":"planned","depends_on":["blueprint"],"outputs":[scene,figure],
              "required_checks":["connector_semantics","visual_inventory","beautification_comparison","icon_enrichment","mechanism_completeness","dependency_coverage","art_direction","visual_slot_fulfillment"],
-             "required_reviewers":["final-reader"],"figure_reviews":[{"figure_id":"Figure 1","mechanism":mechanism,"blueprint":blueprint,"scene":scene,"figure":figure}]}]
+             "required_reviewers":["science-reader","visual-reader"],"figure_reviews":[{"figure_id":"Figure 1","mechanism":mechanism,"blueprint":blueprint,"scene":scene,"figure":figure}]}]
         self.save()
 
     def test_v2_plan_requires_source_before_layout_before_canvas(self):
         self.v2_plan();self.gate().validate()
         with self.assertRaisesRegex(guard.GateError,"Dependency not passed"):
             self.gate().begin("blueprint","designer",[],[])
+
+    def test_final_figure_cannot_drop_or_collapse_independent_reviewers(self):
+        for reviewers in (None, ["only-reader"]):
+            with self.subTest(reviewers=reviewers):
+                self.v2_plan()
+                if reviewers is None:
+                    self.step("canvas").pop("required_reviewers")
+                else:
+                    self.step("canvas")["required_reviewers"] = reviewers
+                self.save()
+                with self.assertRaisesRegex(guard.GateError, "two independent"):
+                    self.gate().validate()
+
+    def test_two_names_without_distinct_science_visual_coverage_rejected(self):
+        self.v2_plan()
+        checks = self.step("canvas")["required_checks"]
+        self.step("canvas")["reviewer_checks"] = {
+            "science-reader": checks,
+            "visual-reader": ["connector_semantics"],
+        }
+        self.save()
+        with self.assertRaisesRegex(guard.GateError, "distinct science and visual"):
+            self.gate().validate()
 
     def test_v2_layout_cannot_bypass_independent_mechanism_stage(self):
         self.v2_plan();self.step("blueprint")["depends_on"]=[];self.save()
@@ -238,6 +261,67 @@ class GateTests(unittest.TestCase):
     def test_v2_missing_logic_and_art_checks_cannot_be_omitted(self):
         self.v2_plan();self.step("canvas")["required_checks"].remove("mechanism_completeness");self.save()
         with self.assertRaisesRegex(guard.GateError,"lacks source completeness"):
+            self.gate().validate()
+
+    def test_v35_survey_amend_preserves_passed_survey_and_fast_gates(self):
+        self.figures_plan()
+        self.plan["workflow_profile"] = "fast"
+        self.plan["figure_review_contract_version"] = 2
+        self.plan["figures"] = []
+        survey_out = self.outdir / "survey.json"
+        self.plan["steps"] = [{
+            "id": "survey", "owner": "survey-author", "status": "planned",
+            "outputs": [str(survey_out)], "required_checks": ["measured"], "deterministic_gate": True
+        }]
+        self.save()
+        g = self.gate()
+        g.begin("survey", "survey-author", [], [])
+        survey_out.write_text('{"status":"pass"}', encoding="utf-8")
+        sc = self.report("survey-author", "survey-self.json", sid="survey")
+        g.finish("survey", "survey-author", sc)
+        self.reload()
+        self.assertEqual(self.step("survey")["status"], "passed")
+        # Amend adds figures + downstream steps; survey must remain passed without re-running.
+        mech = self.outdir / "mechanism.json"; bp = self.outdir / "blueprint.json"
+        scene = self.outdir / "scene.json"; fig = self.outdir / "figure.png"
+        changes = {
+            "figures": [{"id": "Figure 1"}],
+            "steps": {
+                "mechanism": {
+                    "owner": "science-author", "depends_on": ["survey"], "outputs": [str(mech)],
+                    "required_checks": ["source_reconstruction", "mechanism_completeness", "dependency_coverage"],
+                    "required_reviewers": ["science-mechanism-reviewer"],
+                    "mechanism_reviews": [{"figure_id": "Figure 1", "mechanism": str(mech)}],
+                },
+                "blueprint": {
+                    "owner": "design-author", "depends_on": ["mechanism"], "outputs": [str(bp)],
+                    "required_checks": ["semantic_layout", "art_direction", "visual_slot_reservation"],
+                    "deterministic_gate": True,
+                    "blueprint_contracts": [{"figure_id": "Figure 1", "mechanism": str(mech), "blueprint": str(bp)}],
+                },
+                "canvas": {
+                    "owner": "figure-author", "depends_on": ["blueprint"], "outputs": [str(scene), str(fig)],
+                    "required_checks": ["connector_semantics", "visual_inventory", "beautification_comparison",
+                                        "icon_enrichment", "mechanism_completeness", "dependency_coverage",
+                                        "art_direction", "visual_slot_fulfillment"],
+                    "required_reviewers": ["science-blind-reader", "visual-geometry-reviewer"],
+                    "reviewer_checks": {
+                        "science-blind-reader": ["connector_semantics", "mechanism_completeness", "dependency_coverage"],
+                        "visual-geometry-reviewer": ["visual_inventory", "beautification_comparison", "icon_enrichment", "art_direction", "visual_slot_fulfillment"],
+                    },
+                    "figure_reviews": [{"figure_id": "Figure 1", "scene": str(scene), "figure": str(fig), "mechanism": str(mech), "blueprint": str(bp)}],
+                },
+            },
+        }
+        res = self.gate().amend("coordinator", "Add measured figures", ["mechanism"], changes)
+        self.assertNotIn("survey", res["invalidated"])
+        self.reload()
+        self.assertEqual(self.step("survey")["status"], "passed")
+        # Independent scientific/canvas steps can never use deterministic_gate.
+        self.step("mechanism")["deterministic_gate"] = True
+        self.step("mechanism").pop("required_reviewers")
+        self.save()
+        with self.assertRaisesRegex(guard.GateError, "require independent reviewers"):
             self.gate().validate()
 
     def test_happy_path_actual_receipts_and_release(self):
@@ -348,6 +432,7 @@ class GateTests(unittest.TestCase):
         self.step()["outputs"] += [str(scene), str(preview)]
         self.step()["required_checks"] = ["connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"]
         self.step()["figure_reviews"] = [{"scene": str(scene), "figure": str(preview)}]
+        self.step()["required_reviewers"] = ["science", "visual"]
         self.save()
         self.started()
         scene.write_text('{"canvas_pt":[100,60],"objects":[],"connectors":[]}')
@@ -379,6 +464,7 @@ class GateTests(unittest.TestCase):
         self.step()["outputs"] += [str(scene), str(preview)]
         self.step()["required_checks"] = ["connector_semantics", "visual_inventory", "beautification_comparison", "icon_enrichment"]
         self.step()["figure_reviews"] = [{"figure_id": "Figure 1", "scene": str(scene), "figure": str(preview)}]
+        self.step()["required_reviewers"] = ["science", "visual"]
         self.save()
         with self.assertRaisesRegex(guard.GateError, "Every active figure"):
             self.gate().validate()

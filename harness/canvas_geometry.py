@@ -103,7 +103,47 @@ def linear_segments(drawing):
             quad = item[1]
             corners = [tuple(getattr(quad, k)) for k in ("ul", "ur", "lr", "ll")]
             result.extend(zip(corners, corners[1:] + corners[:1]))
+    # PDF fills implicitly close every subpath; get_drawings may omit its final edge.
+    if drawing.get("fill") is not None or drawing.get("closePath"):
+        closed = []
+        start = last = None
+        for a, b in result:
+            if last is not None and math.dist(a, last) > EPS:
+                if math.dist(last, start) > EPS:
+                    closed.append((last, start))
+                start = None
+            if start is None:
+                start = a
+            closed.append((a, b))
+            last = b
+        if last is not None and math.dist(last, start) > EPS:
+            closed.append((last, start))
+        return closed
     return result
+
+
+def boundary_at_port(rows, location, normal):
+    """Outermost intersection of the port's axis ray with exported vector contours.
+
+    AABB is deliberately absent: sloped faces, circles and rounded corners are
+    intersected at the requested transverse coordinate. Stroke centers are the
+    attachment locus; the audit also reports distance to the painted stroke.
+    """
+    axis = 0 if normal[0] else 1
+    cross = 1 - axis
+    hits = []
+    for row in rows:
+        for a, b in row.get("segments", []):
+            delta = b[cross] - a[cross]
+            if abs(delta) <= 1e-8:
+                if abs(a[cross] - location[cross]) <= EPS:
+                    hits.extend((tuple(p), row.get("stroke_pt", 0) / 2) for p in (a, b))
+                continue
+            t = (location[cross] - a[cross]) / delta
+            if -1e-7 <= t <= 1 + 1e-7:
+                hit = tuple(a[i] + t * (b[i] - a[i]) for i in (0, 1))
+                hits.append((hit, row.get("stroke_pt", 0) / 2))
+    return max(hits, key=lambda hit: hit[0][axis] * normal[axis]) if hits else None
 
 
 def _cubic_segments(points, depth=0):
@@ -290,12 +330,15 @@ def measure(page, paints):
                     row["bbox"] = path_bounds(drawing)
                     if operation == "stroke-path":
                         row["bbox"] = stroke_bounds(drawing, row["bbox"])
-                    if paint.role in {"route", "head"}:
-                        row["segments"] = linear_segments(drawing)
+                    if paint.role in {"route", "head", "frame", "graphic", "asset"}:
+                        row["segments"] = linear_segments({**drawing, "fill": None} if operation == "stroke-path" else drawing)
                         row["cubic"] = any(item[0] == "c" for item in drawing["items"])
-                        if not row["segments"]:
+                        if not row["segments"] and paint.role in {"route", "head"}:
                             errors.append((paint.owner, f"No connector segments for operation {index}"))
-                        row["stroke_pt"] = drawing["width"] or 0
+                        row["stroke_pt"] = (drawing["width"] or 0) if operation == "stroke-path" else 0
+                        row["dashes"] = drawing.get("dashes") if operation == "stroke-path" else None
+                        row["line_cap"] = drawing.get("lineCap")
+                        row["color"] = drawing.get("color")
                     if paint.role == "math":
                         reference = paint.reference_bbox
                         actual = row["bbox"]
@@ -341,6 +384,9 @@ def _evaluate_connectors(routes, style_rules):
     max_bidir_head_ratio = min(max_head_ratio, float(
         (style_rules or {}).get("max_bidirectional_head_ratio", max_head_ratio)))
     min_parallel_gap = float((style_rules or {}).get("min_parallel_gap_pt", 6.0))
+    max_backtrack_pt = float((style_rules or {}).get("max_connector_backtrack_pt", 12.0))
+    if (style_rules or {}).get("policy") == "publication_flat":
+        max_backtrack_pt = min(12.0, max_backtrack_pt)
     per_connector = {}
     straight_count = 0
     total_bends = 0
@@ -349,6 +395,7 @@ def _evaluate_connectors(routes, style_rules):
     staircase_ids = []
     excess_bend_ids = []
     too_short_ids = []
+    u_turn_detour_ids = []
     ortho_segments = []
 
     for cid, info in routes.items():
@@ -408,6 +455,9 @@ def _evaluate_connectors(routes, style_rules):
         lateral = abs(pts[-1][1] - pts[0][1]) if opposite_h else abs(pts[-1][0] - pts[0][0]) if opposite_v else None
         has_staircase = bends == 2 and lateral is not None and 0.01 < lateral + 1e-6 < min_stair
         exceeds_bends = bends > limit
+        manhattan = abs(pts[-1][0] - pts[0][0]) + abs(pts[-1][1] - pts[0][1]) if len(pts) >= 2 else 0.0
+        backtrack_pt = round(max(0.0, (total_len - manhattan) / 2.0), 3)
+        has_u_turn = bends >= 2 and backtrack_pt > max_backtrack_pt + 1e-6
         if has_micro_jog:
             micro_jog_ids.append(cid)
         if has_staircase:
@@ -416,6 +466,8 @@ def _evaluate_connectors(routes, style_rules):
             excess_bend_ids.append(cid)
         if too_short:
             too_short_ids.append(cid)
+        if has_u_turn:
+            u_turn_detour_ids.append(cid)
         for a, b in zip(pts, pts[1:]):
             if abs(a[1] - b[1]) < 1e-5 and abs(b[0] - a[0]) > 1e-5:
                 ortho_segments.append(("h", a[1], min(a[0], b[0]), max(a[0], b[0]), cid))
@@ -429,6 +481,8 @@ def _evaluate_connectors(routes, style_rules):
             "segment_lengths_pt": seg_lens,
             "total_length_pt": total_len,
             "min_segment_pt": min_seg_len,
+            "backtrack_pt": backtrack_pt,
+            "u_turn_detour": has_u_turn,
             "head_pt": head_pt,
             "bidirectional": bidirectional,
             "head_ratio": head_ratio,
@@ -479,9 +533,120 @@ def _evaluate_connectors(routes, style_rules):
         "connectors_with_unnecessary_staircase": staircase_ids,
         "connectors_exceeding_max_bends": excess_bend_ids,
         "connectors_too_short": too_short_ids,
+        "connectors_with_u_turn_detour": u_turn_detour_ids,
         "parallel_crowding": parallel_crowding,
         "per_connector": per_connector,
     }
+
+
+def _audit_rendered_connectors(page, measured, routes, issue):
+    """Read final PDF paths and pixels; source bboxes never certify contact/style."""
+    by_owner = defaultdict(list)
+    for row in measured:
+        by_owner[row["id"]].append(row)
+    contacts, styles, exported = [], {}, []
+    normals = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
+    pix = None
+    for cid, route in routes.items():
+        rows = by_owner[cid]
+        shafts = [r for r in rows if r["role"] == "route" and r.get("segments")]
+        heads = [r for r in rows if r["role"] == "head" and r.get("segments")]
+        for index, (owner, port) in enumerate(zip(route["endpoints"], route["ports"])):
+            actual = None
+            if shafts:
+                # get_drawings normalizes degenerate rectangle directions.
+                candidates = [shafts[0]["segments"][0][0], shafts[-1]["segments"][-1][1]]
+                actual = min(candidates, key=lambda p: math.dist(p, route["anchors"][index]))
+            if heads and (index == 1 or route.get("bidirectional")):
+                vertices = [p for r in heads for segment in r["segments"] for p in segment]
+                actual = min(vertices, key=lambda p: math.dist(p, route["anchors"][index]))
+            outlines = [r for r in by_owner[owner] if r.get("segments") and r["role"] in {"frame", "graphic", "asset"}]
+            hit = boundary_at_port(outlines, actual, normals[port]) if actual is not None else None
+            distance = math.dist(actual, hit[0]) if hit else None
+            visible_gap = max(0, distance - hit[1]) if hit else None
+            record = {"connector_id": cid, "endpoint": "from" if index == 0 else "to", "object_id": owner,
+                      "port": port, "actual_endpoint_pt": actual, "visible_boundary_pt": hit[0] if hit else None,
+                      "contour_distance_pt": round(distance, 4) if distance is not None else None,
+                      "visible_gap_pt": round(visible_gap, 4) if visible_gap is not None else None,
+                      "status": "pass" if distance is not None and distance <= .12 else "fail",
+                      "measurement": "final exported PDF vector contour and connector tip"}
+            contacts.append(record)
+            if record["status"] != "pass":
+                issue("connector_endpoint_detached", cid, bounds([r["bbox"] for r in outlines]),
+                      f"{record['endpoint']} endpoint at {actual} misses {owner}'s visible {port} contour by {distance} pt.",
+                      "Route to the actual visible contour; repair primitive ports or layout rather than exempting its bbox.",
+                      owner + ":" + record["endpoint"])
+        expected = route.get("dash_array")
+        expected = [float(v) for v in re.split(r"[,\s]+", str(expected).strip()) if v] if expected else []
+        style = {"expected_dashes_pt": expected, "exported_dashes": [], "rendered_segments": [], "status": "pass"}
+        for row in shafts:
+            dash = row.get("dashes") or "[] 0"
+            match = re.search(r"\[([^]]*)\]", dash)
+            actual_dash = [float(v) for v in match[1].split()] if match else []
+            style["exported_dashes"].append(dash)
+            if len(actual_dash) != len(expected) or any(abs(a-b) > .03 for a,b in zip(actual_dash,expected)):
+                style["status"] = "fail"
+                issue("connector_dash_mismatch", cid, row["bbox"],
+                      f"Exported PDF dash {actual_dash} differs from requested {expected}.",
+                      "Preserve dash state on every bridge subpath and export the actual requested signal style.")
+            for a,b in row["segments"]:
+                exported.append((cid, a, b))
+                length = math.dist(a,b)
+                # Three full cycles resolve a visible dash pattern; shorter legs
+                # remain covered by native state and the required visual crops.
+                if not expected or length < 3 * sum(expected) or (abs(a[0]-b[0]) > EPS and abs(a[1]-b[1]) > EPS):
+                    continue
+                if pix is None:
+                    pix = page.get_pixmap(matrix=fitz.Matrix(6,6), alpha=False)
+                color = tuple(round(255*c) for c in row["color"])
+                count = max(30, math.ceil(length*6))
+                ink = 0
+                for i in range(count):
+                    t = (i+.5)/count
+                    x,y = (int((a[k]+t*(b[k]-a[k]))*6) for k in (0,1))
+                    pixel = pix.pixel(max(0,min(x,pix.width-1)),max(0,min(y,pix.height-1)))
+                    ink += max(abs(pixel[k]-color[k]) for k in (0,1,2)) < 18
+                gap_fraction = 1 - ink/count
+                style["rendered_segments"].append({"from_pt": a, "to_pt": b,
+                                                    "visible_gap_fraction": round(gap_fraction,4)})
+                if gap_fraction < .12:
+                    style["status"] = "fail"
+                    issue("connector_rendered_dash_solid", cid, row["bbox"],
+                          f"Dashed route renders with only {gap_fraction:.1%} visible gaps on a {length:.1f} pt segment.",
+                          "Remove overlapping strokes or repair dash rendering; inspect the actual exported pixels.")
+        styles[cid] = style
+    # Independent coincident routes can fill each other's dash gaps or imply a
+    # shared bus. Detect them from exported segments, including bridge fragments.
+    for i,(cid,a,b) in enumerate(exported):
+        axis = 0 if abs(a[1]-b[1]) < EPS else 1 if abs(a[0]-b[0]) < EPS else None
+        if axis is None:
+            continue
+        for other,c,d in exported[i+1:]:
+            if cid == other or abs(c[1-axis]-d[1-axis]) > EPS or abs(a[1-axis]-c[1-axis]) > EPS:
+                continue
+            overlap = min(max(a[axis],b[axis]),max(c[axis],d[axis])) - max(min(a[axis],b[axis]),min(c[axis],d[axis]))
+            if overlap > 2:
+                issue("connector_collinear_overlap", cid, bounds([(p[0],p[1],p[0],p[1]) for p in (a,b,c,d)]),
+                      f"Exported routes {cid} and {other} coincide for {overlap:.2f} pt.",
+                      "Separate the routes or use an explicit labelled junction with one shared connector.", other)
+    crossings = []
+    route_ids = list(routes)
+    for i, cid in enumerate(route_ids):
+        for other in route_ids[i+1:]:
+            for a,b in zip(routes[cid]["points"], routes[cid]["points"][1:]):
+                for c,d in zip(routes[other]["points"], routes[other]["points"][1:]):
+                    if abs(a[1]-b[1]) < EPS and abs(c[0]-d[0]) < EPS:
+                        x,y = c[0],a[1]
+                        cross = min(a[0],b[0])+EPS < x < max(a[0],b[0])-EPS and min(c[1],d[1])+EPS < y < max(c[1],d[1])-EPS
+                    elif abs(a[0]-b[0]) < EPS and abs(c[1]-d[1]) < EPS:
+                        x,y = a[0],c[1]
+                        cross = min(c[0],d[0])+EPS < x < max(c[0],d[0])-EPS and min(a[1],b[1])+EPS < y < max(a[1],b[1])-EPS
+                    else:
+                        cross = False
+                    if cross:
+                        crossings.append({"connector_a": cid, "connector_b": other, "point_pt": [x,y],
+                                          "inspection": "Check bridge/gap and signal ownership in micro crops; crossing alone is not a failure."})
+    return contacts, styles, crossings
 
 
 def audit(page, paints, entries, safe, routes, minima, *, style_rules=None, frame_styles=None):
@@ -589,6 +754,10 @@ def audit(page, paints, entries, safe, routes, minima, *, style_rules=None, fram
                       f"Measured {item['size_pt']:.3f} pt; requires {limit:g} pt.",
                       "Increase font size or simplify the label/formula to create space.")
     connector_metrics = _evaluate_connectors(routes, style_rules)
+    contacts, signal_styles, crossings = _audit_rendered_connectors(page, measured, routes, issue)
+    connector_metrics["endpoint_contacts"] = contacts
+    connector_metrics["rendered_signal_styles"] = signal_styles
+    connector_metrics["crossings_for_visual_review"] = crossings
     policy = (style_rules or {}).get("policy", "legacy")
     if policy == "publication_flat":
         max_group_r = float(style_rules.get("max_group_radius_pt", 2.5))
@@ -596,7 +765,26 @@ def audit(page, paints, entries, safe, routes, minima, *, style_rules=None, fram
         min_seg = float(style_rules.get("min_bend_segment_pt", 8.0))
         min_stair = float(style_rules.get("min_staircase_offset_pt", 18.0))
         min_parallel_gap = float(style_rules.get("min_parallel_gap_pt", 6.0))
+        enforce_stage_env = True
+        max_backtrack_pt = min(12.0, float(style_rules.get("max_connector_backtrack_pt", 12.0)))
+        max_crossings_limit = min(4, int(style_rules.get("max_crossings_per_connector", 4)))
         connector_endpoints = {ep for info in routes.values() for ep in info.get("endpoints", [])}
+        top_groups = {eid: entry["bbox"] for eid, entry in entries.items()
+                      if entry.get("type") == "group_panel" and entry.get("parent") is None}
+        stage_env = None
+        if enforce_stage_env and len(top_groups) >= 2:
+            stage_env = (
+                min(b[0] for b in top_groups.values()),
+                min(b[1] for b in top_groups.values()),
+                max(b[2] for b in top_groups.values()),
+                max(b[3] for b in top_groups.values()),
+            )
+            connector_metrics["stage_envelope_pt"] = list(stage_env)
+        crossing_counts = defaultdict(int)
+        for cr in crossings:
+            crossing_counts[cr["connector_a"]] += 1
+            crossing_counts[cr["connector_b"]] += 1
+        connector_metrics["max_crossings_per_connector"] = max(crossing_counts.values(), default=0)
         for cid, metric in connector_metrics["per_connector"].items():
             pts = routes[cid].get("points", routes[cid]["anchors"])
             cbox = [min(p[0] for p in pts), min(p[1] for p in pts),
@@ -617,6 +805,31 @@ def audit(page, paints, entries, safe, routes, minima, *, style_rules=None, fram
                 issue("connector_too_short", cid, cbox,
                       f"Connector {cid} violates minimum legibility proportions ({'; '.join(metric['too_short_reasons'])}).",
                       "Widen the inter-module gutter (>= 12 pt), use head_pt >= 2.5 pt, or merge dual opposite links into a single bidirectional connector.")
+            if metric.get("u_turn_detour"):
+                issue("connector_u_turn_detour", cid, cbox,
+                      f"Connector {cid} backtracks {metric['backtrack_pt']:.1f} pt (> {max_backtrack_pt:g} pt) in a U-turn detour away from its target.",
+                      "Reposition boxes by wire topology (e.g., align feedback hubs on the same horizontal/vertical band as their targets) instead of wrapping wires around.")
+            if stage_env is not None:
+                eps = routes[cid].get("endpoints", [])
+                both_in_stages = len(eps) == 2 and all(
+                    ep in top_groups or any(ancestor(gid, ep) for gid in top_groups)
+                    for ep in eps
+                )
+                if both_in_stages:
+                    ex_left = max(0.0, stage_env[0] - cbox[0])
+                    ex_top = max(0.0, stage_env[1] - cbox[1])
+                    ex_right = max(0.0, cbox[2] - stage_env[2])
+                    ex_bottom = max(0.0, cbox[3] - stage_env[3])
+                    max_ex = max(ex_left, ex_top, ex_right, ex_bottom)
+                    if max_ex > 2.0 + EPS:
+                        side = "bottom" if ex_bottom == max_ex else "top" if ex_top == max_ex else "left" if ex_left == max_ex else "right"
+                        issue("connector_outside_stage_envelope", cid, cbox,
+                              f"Inter-stage connector {cid} detours {max_ex:.1f} pt outside the stage panel {side} boundary into outer margin.",
+                              "Keep all inter-stage connectors strictly inside the stage panel envelope by extending stage panels full-height and aligning feedback hubs with their target band.")
+            if crossing_counts.get(cid, 0) > max_crossings_limit:
+                issue("connector_excessive_crossings", cid, cbox,
+                      f"Connector {cid} crosses {crossing_counts[cid]} other connectors (max allowed {max_crossings_limit}).",
+                      "Re-order modules or move the feedback/supervision hub to eliminate spaghetti crossings.")
         for crowd in connector_metrics.get("parallel_crowding", []):
             issue("connector_parallel_crowding", crowd["connector_a"], crowd["bbox_pt"],
                   f"Parallel segments of {crowd['connector_a']} and {crowd['connector_b']} run only {crowd['gap_pt']:.2f} pt apart (< {min_parallel_gap:g} pt) over {crowd['overlap_pt']:.2f} pt.",
@@ -826,6 +1039,11 @@ def micro_crops_sheet(clean_png, destination, report, entries, routes, dpi=300, 
     sheet_w = pad + cols * (tile_w + pad)
     sheet_h = header_h + pad + rows * (tile_h + label_h + pad)
 
+    contacts = cm.get("endpoint_contacts", [])
+    endpoint_top = sheet_h
+    endpoint_cols, endpoint_h = 4, 240
+    if contacts:
+        sheet_h += 54 + math.ceil(len(contacts) / endpoint_cols) * endpoint_h
     sheet = Image.new("RGB", (sheet_w, sheet_h), (248, 250, 252))
     draw = ImageDraw.Draw(sheet)
     title_font = ImageFont.load_default(size=24)
@@ -873,4 +1091,27 @@ def micro_crops_sheet(clean_png, destination, report, entries, routes, dpi=300, 
         sheet.paste(zoomed, (ox, oy))
         draw.rectangle((ox - 1, oy - 1, ox + out_w, oy + out_h), outline=(215, 222, 230), width=1)
 
+    if contacts:
+        draw.rectangle((0, endpoint_top, sheet_w, endpoint_top+48), fill=(26,39,52))
+        draw.text((pad,endpoint_top+12), f"Every connector endpoint ({len(contacts)}): final PDF contour contact, {int(zoom*100)}%",
+                  font=tile_font, fill="white")
+        ew = sheet_w // endpoint_cols
+        endpoint_font = ImageFont.load_default(size=13)
+        for index, contact in enumerate(contacts):
+            contact["crop_index"] = index+1
+            actual = contact.get("actual_endpoint_pt")
+            if actual is None:
+                continue
+            x,y = actual
+            tx = (index % endpoint_cols)*ew
+            ty = endpoint_top+54+(index // endpoint_cols)*endpoint_h
+            draw.text((tx+8,ty+3), f"{index+1:02d} {contact['connector_id']} / {contact['endpoint']}",
+                      font=endpoint_font, fill=(24,39,54))
+            draw.text((tx+8,ty+21), f"{contact['object_id']} | {contact['status']} | gap {contact['visible_gap_pt']} pt",
+                      font=endpoint_font, fill=(24,39,54))
+            rect = (max(0,int((x-12)*scale)),max(0,int((y-8)*scale)),
+                    min(clean.width,int((x+12)*scale)),min(clean.height,int((y+8)*scale)))
+            crop = clean.crop(rect)
+            crop = crop.resize((round(crop.width*zoom),round(crop.height*zoom)),resampling)
+            sheet.paste(crop,(tx+(ew-crop.width)//2,ty+48))
     sheet.save(destination, dpi=(dpi, dpi))

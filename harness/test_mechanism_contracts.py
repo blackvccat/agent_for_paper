@@ -47,7 +47,7 @@ def fixture(base):
                         'visual_treatments':[{'id':i,'mode':'asset_slot' if i=='records' else 'native_schematic','reason':'Represent the scientific '+i+' entity or operation',**({'slot_ids':['records']} if i=='records' else {})} for i,_ in names],
                         'asset_slots':[{'id':'records','parent':'input','bbox_pt':[10,10,34,34],'min_size_pt':[24,24],'semantic_subject':'Historical record sheets with neutral time series','purpose':'Identify temporal observations rather than generic storage','mechanism_node_ids':['records'],'style_id':'flat-v2'}]}}
     save(base/'blueprint.json',b)
-    scene={'canvas_pt':[250,160],'scientific_contract':{'version':2,'mechanism':reference(base/'mechanism.json'),'blueprint':reference(base/'blueprint.json')},
+    scene={'canvas_pt':[250,160],'style_policy':'publication_flat','scientific_contract':{'version':2,'mechanism':reference(base/'mechanism.json'),'blueprint':reference(base/'blueprint.json')},
            'groups':[{'id':'input','bbox':[5,5,40,40]},{'id':'ranking','bbox':[70,40,180,120]}],
            'objects':[{'id':'records','type':'image','parent':'input','bbox':[10,10,34,34],'path':'records.png','asset_slot':{'semantic_subject':b['art_direction']['asset_slots'][0]['semantic_subject']}},
                       {'id':'model','type':'encoder_block','bbox':[50,10,80,40]}, {'id':'cutoff','type':'math','text':'k','parent':'ranking','bbox':[80,50,100,65]},
@@ -76,6 +76,17 @@ class MechanismTests(unittest.TestCase):
         self.review['mechanism']=reference(self.base/'mechanism.json');save(self.base/'mechanism-review.json',self.review)
         self.final['mechanism']=reference(self.base/'mechanism.json');save(self.base/'semantic.json',self.final)
         self.art['blueprint']=reference(self.base/'blueprint.json');save(self.base/'art.json',self.art)
+
+    def test_scientific_publication_limits_only_allow_stricter_overrides(self):
+        self.scene["style_policy"]="publication_flat"
+        for key,value in (("style_policy","legacy"),("enforce_stage_envelope",False),("max_connector_backtrack_pt",13),
+                          ("max_connector_backtrack_pt",float("nan")),("max_crossings_per_connector",5)):
+            candidate=copy.deepcopy(self.scene);candidate[key]=value;save(self.base/'scene.json',candidate)
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                validate_scene_contract(self.base/'scene.json',final=True)
+        self.scene.update(enforce_stage_envelope=True,max_connector_backtrack_pt=8,max_crossings_per_connector=2)
+        save(self.base/'scene.json',self.scene)
+        validate_scene_contract(self.base/'scene.json',final=True)
 
     def test_full_source_to_art_contract_passes(self):
         validate_mechanism_review(self.base/'mechanism.json',self.base/'mechanism-review.json','reader')
@@ -209,6 +220,21 @@ class MechanismTests(unittest.TestCase):
     def test_unrealized_or_moved_reserved_art_rejected(self):
         self.scene['objects'][0]['bbox']=[12,12,30,30];self.refresh()
         with self.assertRaisesRegex(ValueError,'moved, shrank'):validate_scene_contract(self.base/'scene.json',final=True)
+
+    def test_v35_reserved_art_allows_same_parent_nudge_above_min_size(self):
+        self.scene['objects'][0]['bbox']=[12,12,36,36];self.refresh()
+        validate_scene_contract(self.base/'scene.json',final=True)
+        self.scene['objects'][0]['parent']='ranking';self.refresh()
+        with self.assertRaisesRegex(ValueError,'changed parent'):validate_scene_contract(self.base/'scene.json',final=True)
+
+    def test_v35_measure_text_catches_nested_subscript_floor(self):
+        from harness.workflow_helpers import measure_scene_typography
+        self.scene['min_math_pt']=6.0
+        self.scene['objects'].append({'id':'bad_math','type':'math','latex':r'$\beta_n=\beta^{\sigma(V_n)}$','font_size':8.6,'bbox':[10,80,70,95]})
+        self.refresh()
+        res=measure_scene_typography(self.base/'scene.json')
+        self.assertEqual(res['status'],'fail')
+        self.assertTrue(any(i['code']=='math_glyph_below_minimum' and i['id']=='bad_math' for i in res['issues']))
 
     def test_placeholder_allowed_for_skeleton_but_not_final(self):
         self.scene['objects'][0]['type']='icon';self.refresh();validate_scene_contract(self.base/'scene.json')

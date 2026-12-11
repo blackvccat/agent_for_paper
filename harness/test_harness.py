@@ -127,6 +127,96 @@ class HarnessTests(unittest.TestCase):
         path = write_json(self.base / "legacy-scene.json", spec)
         return path, spec
 
+    def test_visible_contour_ports_reject_old_bbox_gaps_and_cover_both_ends(self):
+        from unittest.mock import patch
+        from harness.canvas_engine import Scene
+        scene = {"canvas_pt": [320,230], "theme": "acl_compact", "objects": [
+            {"id":"input", "type":"box", "bbox":[20,110,50,140]},
+            {"id":"encoder", "type":"encoder_block", "bbox":[90,100,160,150]},
+            {"id":"circle", "type":"operator", "bbox":[200,100,280,150], "op":"add"},
+            {"id":"upper", "type":"box", "bbox":[105,20,145,50]},
+            {"id":"lower", "type":"box", "bbox":[105,200,145,220]}], "connectors": [
+            {"id":"in", "from":{"id":"input","port":"right"}, "to":{"id":"encoder","port":"left"}},
+            {"id":"out", "from":{"id":"encoder","port":"right"}, "to":{"id":"circle","port":"left"}},
+            {"id":"up", "from":{"id":"encoder","port":"top"}, "to":{"id":"upper","port":"bottom"}},
+            {"id":"down", "from":{"id":"encoder","port":"bottom"}, "to":{"id":"lower","port":"top"}}]}
+        path = write_json(self.base / "contours.json", scene)
+        fixed = render_scene(path, self.base / "fixed-contours")
+        self.assertEqual(fixed["status"], "pass", fixed["violations"])
+        contacts = fixed["connector_metrics"]["endpoint_contacts"]
+        self.assertEqual(len(contacts), 8)
+        # A fill's implicit closing edge must never masquerade as a stroke.
+        encoder_strokes = [r for r in fixed["measured_objects"] if r["id"]=="encoder" and r.get("stroke_pt",0)>0]
+        self.assertTrue(any(abs(a[0]-93)<.01 and abs(b[0]-93)<.01
+                            for r in encoder_strokes for a,b in r["segments"]))
+        self.assertTrue(all(c["status"] == "pass" and c["contour_distance_pt"] < .12 for c in contacts))
+        self.assertEqual({c["crop_index"] for c in contacts}, set(range(1,9)))
+        self.assertGreater(next(c for c in contacts if c["object_id"]=="circle")["actual_endpoint_pt"][0], 200)
+        def old_anchor(renderer, endpoint):
+            x0,y0,x1,y1 = renderer.entries[endpoint["id"]]["bbox"]
+            offset = endpoint.get("offset",0)
+            return {"left":((x0,(y0+y1)/2+offset),(-1,0)),
+                    "right":((x1,(y0+y1)/2+offset),(1,0)),
+                    "top":(((x0+x1)/2+offset,y0),(0,-1)),
+                    "bottom":(((x0+x1)/2+offset,y1),(0,1))}[endpoint["port"]]
+        with patch.object(Scene, "anchor", old_anchor):
+            old = render_scene(path, self.base / "old-bbox-contours")
+        detached = [v for v in old["violations"] if v["code"]=="connector_endpoint_detached"]
+        self.assertGreaterEqual(len(detached), 5, detached)
+        self.assertTrue(any(c["visible_gap_pt"] and c["visible_gap_pt"] > 2 for c in old["connector_metrics"]["endpoint_contacts"]))
+        # An adversarial metadata-only anchor shifted off the visible target must
+        # also fail; no bbox exemption or primitive-ID allowlist can certify it.
+        current_anchor = Scene.anchor
+        def fake_anchor(renderer, endpoint):
+            point, normal = current_anchor(renderer, endpoint)
+            return (point[0]+10*normal[0],point[1]+10*normal[1]),normal
+        with patch.object(Scene, "anchor", fake_anchor):
+            bad = render_scene(path, self.base / "malicious-detached")
+        self.assertTrue(any(v["code"]=="connector_endpoint_detached" for v in bad["violations"]))
+
+    def test_native_dash_requires_real_pixel_gaps_and_open_straight_strokes(self):
+        from unittest.mock import patch
+        scene = {"canvas_pt":[250,130], "theme":"acl_compact", "objects":[
+            {"id":"a","type":"box","bbox":[15,45,45,85]},
+            {"id":"b","type":"box","bbox":[155,45,185,85]}], "connectors":[
+            {"id":"feedback","from":{"id":"a","port":"right"},"to":{"id":"b","port":"left"},
+             "dashed":True,"color":"#9E5A32","width_pt":.85,"head_pt":3.5}]}
+        path = write_json(self.base / "dashes.json",scene)
+        with patch("harness.rich_canvas.open_degenerate_strokes",lambda body:body):
+            broken = render_scene(path,self.base / "closed-dashed")
+        self.assertTrue(any(v["code"]=="connector_rendered_dash_solid" for v in broken["violations"]))
+        self.assertEqual(broken["connector_metrics"]["rendered_signal_styles"]["feedback"]["exported_dashes"],["[ 3 2 ] 0"])
+        fixed = render_scene(path,self.base / "open-dashed")
+        self.assertEqual(fixed["status"],"pass",fixed["violations"])
+        style = fixed["connector_metrics"]["rendered_signal_styles"]["feedback"]
+        self.assertGreater(style["rendered_segments"][0]["visible_gap_fraction"],.25)
+        with fitz.open(self.base / "open-dashed/figure.pdf") as pdf:
+            dashed = [d for d in pdf[0].get_drawings() if d.get("dashes")=="[ 3 2 ] 0"]
+            self.assertTrue(dashed)
+            self.assertFalse(any(i[0]=="re" for d in dashed for i in d["items"]))
+        # Two separately declared identical routes are a real ambiguity even
+        # when each carries legitimate native dash metadata.
+        scene["connectors"].append({**scene["connectors"][0],"id":"duplicate"})
+        collision = render_scene(write_json(path,scene),self.base / "overlap-dashed")
+        self.assertTrue(any(v["code"]=="connector_collinear_overlap" for v in collision["violations"]))
+
+    def test_survey_white_redaction_uses_supported_rect_area(self):
+        source = self.base / "white-redaction.pdf"
+        with fitz.open(self.source) as pdf:
+            pdf[0].add_redact_annot(fitz.Rect(35,70,355,210),fill=(1,1,1))
+            pdf[0].apply_redactions()
+            pdf.save(source)
+        before = sha(source)
+        report = survey_pdf(source,self.base / "redaction-survey",tools=self.tools)
+        self.assertEqual(report["figures"][0]["slot_status"],"requires_slot_review")
+        self.assertEqual(sha(source),before)
+        # A full-page opaque white paint is a background, not an obstacle.
+        background = self.base / "white-background.pdf"
+        with fitz.open(self.source) as pdf:
+            pdf[0].draw_rect(pdf[0].rect,color=None,fill=(1,1,1),overlay=False)
+            pdf.save(background)
+        self.assertEqual(survey_pdf(background,self.base / "background-survey",tools=self.tools)["figures"][0]["slot_status"],"verified_blank")
+
     def test_survey_detects_caption_closed_blank_and_reference_context(self):
         out = self.base / "survey"
         report = survey_pdf(self.source, out, tools=self.tools)
@@ -318,6 +408,27 @@ class HarnessTests(unittest.TestCase):
         self.assertGreater(grad_audit["vector_gradients"], 0)
         with fitz.open(self.base / "grad-out/figure.pdf") as doc:
             self.assertTrue(any(kind == "fill-shade" for kind, _ in doc[0].get_bboxlog()))
+
+    def test_math_preflight_measures_the_expression_actually_rendered(self):
+        from harness.workflow_helpers import measure_scene_typography
+        scene = {"canvas_pt": [200, 60], "objects": [{"id": "formula", "type": "math",
+                 "bbox": [10, 10, 35, 35], "font_size": 12,
+                 "text": "$a+b+c+d+e+f$", "latex": "$x$"}], "connectors": []}
+        source = write_json(self.base / "dual.json", scene)
+        preflight = measure_scene_typography(source)
+        self.assertTrue(any(v["id"] == "formula" and v["code"] == "math_overflow_predicted"
+                            for v in preflight["issues"]))
+        dual = render_scene(source, self.base / "dual", fast=True)
+        self.assertEqual(dual["status"], "fail")
+        scene["objects"][0].pop("latex")
+        long_only = write_json(self.base / "text-only.json", scene)
+        render_scene(long_only, self.base / "text-only", fast=True)
+        self.assertEqual(sha(self.base / "dual/figure.png"), sha(self.base / "text-only/figure.png"))
+        scene["objects"][0].pop("text")
+        scene["objects"][0]["latex"] = "$x$"
+        short_only = write_json(self.base / "latex-only.json", scene)
+        self.assertEqual(measure_scene_typography(short_only)["status"], "pass")
+        self.assertEqual(render_scene(short_only, self.base / "latex-only", fast=True)["status"], "pass")
 
     def test_geometry_flags_overflow_overlap_and_crossing(self):
         source, scene = self.legacy_scene()
@@ -637,7 +748,7 @@ class HarnessTests(unittest.TestCase):
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.4.0-harness")
+        self.assertEqual(report["module_version"], "3.5.1-harness")
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])
         self.assertNotEqual(report["backends"]["chrome-html"]["status"], "installed_but_unusable")
@@ -874,6 +985,238 @@ class HarnessTests(unittest.TestCase):
                               "connector_parallel_crowding", "dangling_bus_divider"):
             self.assertIn(required_code, codes, f"Missing firewall violation {required_code}; got {codes}")
         self.assertTrue((bad_out / "micro_crops.png").is_file())
+
+    def package_fixture(self, count=1, asset_path="records.png", unsigned_svg=False):
+        from harness.test_review_contracts import fixture, png, reference
+        from harness.workflow_helpers import _workflow_gate
+        base=self.base / "package-fixture";base.mkdir()
+        flow=base / "workflow.md";flow.write_text("Isolated packaging contract fixture")
+        protected=base / "source.txt";protected.write_text("Immutable isolated source")
+        ancestor=base / "ancestor.txt";ancestor.write_text("Reviewed ancestor artifact")
+        evidence=base / "observations.txt";evidence.write_text("Concrete synthetic fixture observations")
+        contracts=[];outputs=[]
+        for index in range(1,count+1):
+            work=base / ("work-"+str(index));work.mkdir()
+            scene,semantic,visual=fixture(work)
+            if asset_path != "records.png":
+                destination=(work / asset_path).resolve();destination.parent.mkdir(parents=True,exist_ok=True)
+                png(destination,(90,120,140),200,200)
+                scene["objects"][0]["path"]=asset_path
+                write_json(work / "scene.json",scene)
+                semantic["final_scene"]=reference(work / "scene.json")
+                visual["final_scene"]=reference(work / "scene.json")
+                visual["generations"][0]["asset"]=reference(destination)
+                write_json(work / "semantic.json",semantic);write_json(work / "visual.json",visual)
+            for report,name,reviewer in ((semantic,"semantic-reviewer.json","science-reader"),(visual,"visual-reviewer.json","visual-reader")):
+                independent=copy.deepcopy(report);independent["reviewer"]=reviewer
+                write_json(work / name,independent)
+            (work / "figure.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+            with fitz.open() as doc:
+                doc.new_page(width=120,height=60);doc.save(work / "figure.pdf")
+            write_json(work / "geometry_audit.json",{"status":"pass","figure_index":index})
+            png(work / "debug_overlay.png");png(work / "micro_crops.png")
+            contracts.append({"figure_id":"Figure "+str(index),"scene":str(work / "scene.json"),"figure":str(work / "figure.png")})
+            outputs.extend(str(path) for path in work.iterdir() if path.is_file() and not (unsigned_svg and path.suffix==".svg"))
+        plan={"schema_version":1,"task_id":"package-receipt-fixture","revision":1,"plan_owner":"coordinator",
+            "authorization":{"source":"Isolated positive and adversarial packaging tests"},
+            "workflow":{"path":str(flow),"sha256":sha(flow)},
+            "scope":{"mode":"workflow_maintenance","allowed_write_paths":[{"path":str(base),"kind":"directory"}],
+                     "allowed_delete_paths":[],"protected_inputs":[{"path":str(protected),"sha256":sha(protected)}],
+                     "deliverables_root":"deliverables"},
+            "steps":[{"id":"ancestor","owner":"ancestor-author","status":"planned","outputs":[str(ancestor)],
+                      "depends_on":[],"required_checks":["verified"],"required_reviewers":["ancestor-reader"]},
+                     {"id":"canvas","owner":"author","status":"planned","outputs":outputs,
+                      "depends_on":["ancestor"],"required_checks":["connector_semantics","visual_inventory","beautification_comparison","icon_enrichment"],
+                      "required_reviewers":["science-reader","visual-reader"],
+                      "reviewer_checks":{"science-reader":["connector_semantics"],"visual-reader":["visual_inventory","beautification_comparison","icon_enrichment"]},
+                      "figure_reviews":contracts}]}
+        package_outputs=[str(base / "placements.json")]
+        for index in range(1,count+1):
+            slug="figure-"+str(index)
+            package_outputs.extend(str(base / "deliverables/figures" / (slug+ext)) for ext in (".svg",".pdf",".png"))
+            source_tree=base / "deliverables/editable_sources" / slug if count>1 else base / "deliverables/editable_sources"
+            qa_tree=base / "deliverables/qa_and_advisory" / slug if count>1 else base / "deliverables/qa_and_advisory"
+            package_outputs.extend(str(source_tree / name) for name in (slug+".scene.json","records.png","model.png"))
+            package_outputs.append(str(qa_tree / "geometry_audit.json"))
+        plan["steps"].append({"id":"package","owner":"packager","status":"planned","depends_on":["canvas"],
+                              "outputs":package_outputs,"required_checks":["copied"],"required_reviewers":["package-reader"]})
+        path=write_json(base / "plan.json",plan)
+        def report(sid,role,name):
+            gate=_workflow_gate(path);step=gate.steps[sid]
+            proofs=[{"path":str(evidence),"sha256":sha(evidence),"summary":"Observed the exact isolated fixture artifacts."}]
+            rows=[]
+            if sid=="canvas":
+                for contract in contracts:
+                    work=Path(contract["scene"]).parent
+                    semantic=work / ("semantic.json" if role=="author" else "semantic-reviewer.json")
+                    visual=work / ("visual.json" if role=="author" else "visual-reviewer.json")
+                    proofs.extend({"path":str(p),"sha256":sha(p),"summary":"Current complete synthetic contract observations."} for p in (semantic,visual))
+                    rows.append({"scene":contract["scene"],"figure":contract["figure"],"semantic_review":str(semantic),"visual_review":str(visual)})
+            return write_json(base / name,{"task_id":plan["task_id"],"step_id":sid,"attempt":1,"reviewer":role,"status":"pass",
+                "artifact_hashes":gate.outputs(step),"checks":[{"id":key,"status":"pass","evidence":proofs} for key in step.get("reviewer_checks",{}).get(role,step["required_checks"])],
+                "figure_reviews":rows})
+        for sid,author,readers in (("ancestor","ancestor-author",["ancestor-reader"]),("canvas","author",["science-reader","visual-reader"])):
+            _workflow_gate(path).begin(sid,author,[],[])
+            _workflow_gate(path).finish(sid,author,report(sid,author,sid+"-self.json"))
+            for reader in readers:
+                _workflow_gate(path).review(sid,reader,report(sid,reader,sid+"-"+reader+"-review.json"))
+        return path,base
+
+    def test_packaging_verifies_receipts_and_ancestors_before_any_output(self):
+        from harness.workflow_helpers import package_deliverables
+        path,base=self.package_fixture()
+        result=package_deliverables(path,base / "placements.json")
+        self.assertEqual(result["status"],"pass")
+        self.assertEqual((base / "work-1/figure.pdf").read_bytes(),(base / "deliverables/figures/figure-1.pdf").read_bytes())
+        for attack in ("forged_status","stale_canvas","stale_ancestor","workflow"):
+            with self.subTest(attack=attack):
+                shutil.rmtree(base / "deliverables");(base / "placements.json").unlink()
+                plan=json.loads(path.read_text());saved=path.read_bytes()
+                target=None;original=None
+                if attack=="forged_status":
+                    plan["steps"][1].pop("finish");write_json(path,plan)
+                else:
+                    target={"stale_canvas":base / "work-1/figure.svg","stale_ancestor":base / "ancestor.txt","workflow":base / "workflow.md"}[attack]
+                    original=target.read_bytes();target.write_bytes(original+b"drift")
+                with self.assertRaises(ValueError):
+                    package_deliverables(path,base / "placements.json")
+                self.assertFalse((base / "deliverables").exists())
+                self.assertFalse((base / "placements.json").exists())
+                path.write_bytes(saved)
+                if target:
+                    target.write_bytes(original)
+                package_deliverables(path,base / "placements.json")
+
+    def test_packaging_namespaces_multiple_figures_and_rejects_escaping_assets(self):
+        from harness.workflow_helpers import package_deliverables
+        path,base=self.package_fixture(count=2)
+        package_deliverables(path,base / "placements.json")
+        for index in (1,2):
+            qa=base / ("deliverables/qa_and_advisory/figure-"+str(index)+"/geometry_audit.json")
+            self.assertEqual(json.loads(qa.read_text())["figure_index"],index)
+            self.assertTrue((base / ("deliverables/editable_sources/figure-"+str(index)+"/records.png")).is_file())
+        shutil.rmtree(base)
+        path,base=self.package_fixture(asset_path="../../escaped.png")
+        with self.assertRaisesRegex(ValueError,"escapes delivery partition"):
+            package_deliverables(path,base / "placements.json")
+        self.assertFalse((base / "deliverables").exists())
+
+    def test_package_outputs_match_guard_delivery_policy_and_exclude_unsigned_siblings(self):
+        from harness.workflow_helpers import _workflow_gate,package_deliverables
+        path,base=self.package_fixture()
+        work=base / "work-1"
+        (work / "figure.pptx").write_bytes(b"unsigned optional sibling created after canvas approval")
+        write_json(work / "visual_review.json",{"status":"pass","unsigned":True})
+        write_json(work / "svg_validation.json",{"status":"pass","unsigned":True})
+        _workflow_gate(path).begin("package","packager",[],[])
+        package_deliverables(path,base / "placements.json")
+        self.assertFalse((base / "deliverables/editable_sources/figure-1.pptx").exists())
+        self.assertFalse((base / "deliverables/qa_and_advisory/visual_review.json").exists())
+        self.assertFalse((base / "deliverables/qa_and_advisory/svg_validation.json").exists())
+        self.assertFalse(list((base / "deliverables").rglob("debug_overlay.png")))
+        self.assertFalse(list((base / "deliverables").rglob("micro_crops.png")))
+        def report(role,name):
+            gate=_workflow_gate(path);step=gate.steps["package"]
+            return write_json(base / name,{"task_id":gate.plan["task_id"],"step_id":"package","attempt":1,"status":"pass","reviewer":role,
+                "artifact_hashes":gate.outputs(step),"checks":[{"id":"copied","status":"pass","evidence":[
+                    {"path":str(base / "observations.txt"),"sha256":sha(base / "observations.txt"),
+                     "summary":"Copied approved bytes only; scratch inspection sheets and unsigned siblings are absent."}]}]})
+        _workflow_gate(path).finish("package","packager",report("packager","package-self.json"))
+        _workflow_gate(path).review("package","package-reader",report("package-reader","package-review.json"))
+        gate=_workflow_gate(path)
+        checked=[gate.verify_passed(step) for step in gate.steps.values()]
+        self.assertIsNotNone(gate.deliverables(checked,str(base / "release.json")))
+
+    def test_package_rejects_formal_sibling_without_signed_hash(self):
+        from harness.workflow_helpers import package_deliverables
+        path,base=self.package_fixture(unsigned_svg=True)
+        with self.assertRaisesRegex(ValueError,"lacks a current signed artifact hash"):
+            package_deliverables(path,base / "placements.json")
+        self.assertFalse((base / "deliverables").exists())
+        self.assertFalse((base / "placements.json").exists())
+
+    def test_publication_crossing_override_cannot_disable_hard_limit(self):
+        scene={"canvas_pt":[320,220],"theme":"acl_compact","style_policy":"publication_flat",
+               "max_crossings_per_connector":1000,"objects":[
+               {"id":"left","type":"box","bbox":[10,100,30,120]},
+               {"id":"right","type":"box","bbox":[290,100,310,120]}],
+               "connectors":[{"id":"main","from":{"id":"left","port":"right"},"to":{"id":"right","port":"left"}}]}
+        for index,x in enumerate((70,110,150,190,230)):
+            scene["objects"].extend([{"id":"top"+str(index),"type":"box","bbox":[x-10,20,x+10,40]},
+                                     {"id":"bottom"+str(index),"type":"box","bbox":[x-10,180,x+10,200]}])
+            scene["connectors"].append({"id":"vertical"+str(index),"from":{"id":"top"+str(index),"port":"bottom"},
+                                         "to":{"id":"bottom"+str(index),"port":"top"}})
+        path=write_json(self.base / "crossings.json",scene)
+        report=render_scene(path,self.base / "hard-crossings",fast=True)
+        self.assertTrue(any(v["code"]=="connector_excessive_crossings" for v in report["violations"]))
+        scene["style_policy"]="legacy"
+        self.assertEqual(render_scene(write_json(path,scene),self.base / "legacy-crossings",fast=True)["status"],"pass")
+
+    def test_v351_stage_envelope_and_u_turn_guardrails(self):
+        """v3.5.1 deterministically rejects inter-stage connectors that detour outside stage panels or U-turn backtrack."""
+        bad_scene = write_json(self.base / "v351-bad-routing.json", {
+            "schema_version": 2,
+            "canvas_pt": [300, 180],
+            "theme": "acl_compact",
+            "style_policy": "publication_flat",
+            "safe_margin_pt": 6,
+            "objects": [
+                {"id": "s1", "type": "group_panel", "bbox": [10, 12, 130, 140], "fill": "#F3F8F8", "stroke": "#1A6B6E", "radius": 2.0},
+                {"id": "a", "type": "box", "parent": "s1", "bbox": [24, 34, 114, 70], "fill": "#FFFFFF", "stroke": "#1A6B6E", "radius": 2.0},
+                {"id": "at", "type": "text", "parent": "a", "bbox": [26, 44, 112, 60], "text": "Encoder", "font_size": 8.5, "align": "center"},
+                {"id": "s2", "type": "group_panel", "bbox": [160, 12, 290, 140], "fill": "#FAF6F2", "stroke": "#9E5A32", "radius": 2.0},
+                {"id": "b", "type": "box", "parent": "s2", "bbox": [174, 96, 276, 130], "fill": "#FFFFFF", "stroke": "#9E5A32", "radius": 2.0},
+                {"id": "bt", "type": "text", "parent": "b", "bbox": [176, 105, 274, 121], "text": "Adam Update", "font_size": 8.5, "align": "center"},
+            ],
+            "connectors": [
+                {
+                    "id": "bad_wrap",
+                    "from": {"id": "b", "port": "bottom", "offset": 0},
+                    "to": {"id": "a", "port": "bottom", "offset": 0},
+                    "waypoints": [[225, 160], [69, 160]],
+                    "width_pt": 0.95,
+                    "head_pt": 3.8,
+                }
+            ],
+        })
+        bad_report = render_scene(bad_scene, self.base / "v351-bad-out", export_pptx=False, fast=True)
+        self.assertEqual(bad_report["status"], "fail")
+        codes = {v["code"] for v in bad_report["violations"]}
+        self.assertIn("connector_outside_stage_envelope", codes)
+        self.assertIn("connector_u_turn_detour", codes)
+        relaxed=json.loads(bad_scene.read_text())
+        relaxed.update(enforce_stage_envelope=False,max_connector_backtrack_pt=1000)
+        relaxed_report=render_scene(write_json(bad_scene,relaxed),self.base / "v351-relaxed-out",fast=True)
+        self.assertTrue({"connector_outside_stage_envelope","connector_u_turn_detour"} <= {v["code"] for v in relaxed_report["violations"]})
+
+        good_scene = write_json(self.base / "v351-good-routing.json", {
+            "schema_version": 2,
+            "canvas_pt": [300, 180],
+            "theme": "acl_compact",
+            "style_policy": "publication_flat",
+            "safe_margin_pt": 6,
+            "objects": [
+                {"id": "s1", "type": "group_panel", "bbox": [10, 12, 130, 168], "fill": "#F3F8F8", "stroke": "#1A6B6E", "radius": 2.0},
+                {"id": "a", "type": "box", "parent": "s1", "bbox": [24, 70, 114, 106], "fill": "#FFFFFF", "stroke": "#1A6B6E", "radius": 2.0},
+                {"id": "at", "type": "text", "parent": "a", "bbox": [26, 80, 112, 96], "text": "Encoder", "font_size": 8.5, "align": "center"},
+                {"id": "s2", "type": "group_panel", "bbox": [160, 12, 290, 168], "fill": "#FAF6F2", "stroke": "#9E5A32", "radius": 2.0},
+                {"id": "b", "type": "box", "parent": "s2", "bbox": [174, 70, 276, 106], "fill": "#FFFFFF", "stroke": "#9E5A32", "radius": 2.0},
+                {"id": "bt", "type": "text", "parent": "b", "bbox": [176, 80, 274, 96], "text": "Adam Update", "font_size": 8.5, "align": "center"},
+            ],
+            "connectors": [
+                {
+                    "id": "clean_direct",
+                    "from": {"id": "b", "port": "left", "offset": 0},
+                    "to": {"id": "a", "port": "right", "offset": 0},
+                    "width_pt": 0.95,
+                    "head_pt": 3.8,
+                }
+            ],
+        })
+        good_report = render_scene(good_scene, self.base / "v351-good-out", export_pptx=False, fast=True)
+        self.assertEqual(good_report["status"], "pass", good_report.get("violations"))
+        self.assertEqual(good_report["violations"], [])
+        self.assertEqual(good_report["connector_metrics"]["connectors_with_u_turn_detour"], [])
 
 
 if __name__ == "__main__":

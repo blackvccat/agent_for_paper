@@ -185,9 +185,111 @@ def validate_semantic_review(scene_path, figure_path, report_path, reviewer):
     return {"status": "pass", "arrows_reviewed": len(rows)}
 
 
+def requires_connector_readback(scene):
+    return scene.get("scientific_contract", {}).get("version") == 2 or scene.get("connector_review_contract") == 1
+
+
+def _connector_readback(scene, figure, report, base):
+    """Bind complete human contact/ownership observations to this exact render."""
+    final = read(scene)
+    if not requires_connector_readback(final):
+        return
+    expected = {c["id"]: c for c in final.get("connectors", [])}
+    manifest_path = checked_ref(report.get("connector_inspection_manifest"), base)
+    manifest = read(manifest_path)
+    need(manifest.get("status") == "pass" and manifest.get("scene_sha256") == sha(scene)
+         and manifest.get("artifact_sha256", {}).get("figure.png") == sha(figure),
+         "Stale or failing connector inspection manifest: current scene and figure required")
+    if final.get("scientific_contract", {}).get("version") == 2:
+        need(manifest.get("schema_version") == 2 and manifest.get("fast_mode") is False
+             and manifest.get("dpi", 0) >= 300 and manifest.get("violations") == [],
+             "Final scientific review requires complete non-fast geometry evidence")
+        for name in ("figure.pdf", "figure.svg", "figure.png", "debug_overlay.png", "micro_crops.png", "svg_validation.json"):
+            checked_ref({"path": name, "sha256": manifest.get("artifact_sha256", {}).get(name)}, manifest_path.parent)
+        need(read(manifest_path.parent / "svg_validation.json").get("status") == "pass",
+             "Final scientific review needs passing SVG validation")
+        styles = manifest.get("connector_metrics", {}).get("rendered_signal_styles", {})
+        need(set(styles) == set(expected) and all(v.get("status") == "pass" for v in styles.values()),
+             "Final scientific geometry omits or fails rendered signal-style evidence")
+    contacts = manifest.get("connector_metrics", {}).get("endpoint_contacts", [])
+    pairs = [(c.get("connector_id"),c.get("endpoint")) for c in contacts]
+    need(len(pairs) == len(set(pairs)) and set(pairs) == {(cid,end) for cid in expected for end in ("from","to")}
+         and all(c.get("status") == "pass" for c in contacts),
+         "Connector inspection manifest omits, duplicates or fails an endpoint")
+    indices = [c.get("crop_index") for c in contacts]
+    need(set(indices) == set(range(1,len(contacts)+1)), "Connector endpoint crop indices incomplete")
+    need(all(c.get("object_id") == expected[c["connector_id"]][c["endpoint"]]["id"] for c in contacts),
+         "Connector inspection manifest endpoint identities disagree with scene")
+    rows = report.get("connector_readback", [])
+    by_id = {r.get("id"):r for r in rows}
+    need(len(rows) == len(by_id) and set(by_id) == set(expected), "Connector readback omits or duplicates a connector")
+    inspected_pngs = set()
+    for cid, connector in expected.items():
+        row = by_id[cid]
+        need(row.get("acceptable") is True, f"{cid}: unresolved connector observation")
+        for field in ("source_contact","target_contact","signal_ownership","crossing_readback","frame_separation"):
+            value = row.get(field)
+            need(nonempty(value) and len(value.strip()) >= 12,
+                 f"{cid}: specific physical observation required for {field}")
+        need(connector["from"]["id"] in row["source_contact"] and connector["to"]["id"] in row["target_contact"],
+             f"{cid}: contact observations must name the actual endpoint objects")
+        png_path = checked_ref(row.get("local_png"),base)
+        if png_path not in inspected_pngs:
+            png_size(png_path)
+            inspected_pngs.add(png_path)
+        need(sha(png_path) == manifest.get("artifact_sha256",{}).get("micro_crops.png"),
+             f"{cid}: local PNG must be the current endpoint inspection sheet")
+
+
+def _retained_generations(report, base, old, new, items, scene_path):
+    """Reuse exact, unchanged image slots through their original generation proof."""
+    retained = set()
+    for row in report.get("retained_generations", []):
+        key = row.get("id")
+        need(key in old and key in new and key not in retained and old[key] == new[key]
+             and new[key].get("type") == "image" and items[key]["action"] == "retain",
+             "Retained generation must bind one unchanged image slot; new/redrawn images need new generation evidence")
+        retained.add(key)
+        source_path = checked_ref(row.get("source_review"), base)
+        source = read(source_path)
+        source_base = source_path.parent
+        need(source.get("status") == "pass" and nonempty(source.get("reviewer")), "Retained generation source review is not accepted")
+        source_scene = checked_ref(source.get("final_scene"), source_base)
+        checked_ref(source.get("final_figure"), source_base)
+        source_node = nodes(read(source_scene)).get(key, {})
+        need(source_node.get("type") == "image" and source_node.get("bbox") == new[key]["bbox"]
+             and source_node.get("asset_slot") == new[key].get("asset_slot")
+             and source_node.get("fit", "contain") == new[key].get("fit", "contain"),
+             "Retained generation source slot differs from the current slot")
+        matches = [g for g in source.get("generations", []) if g.get("id") == key]
+        need(len(matches) == 1, "Retained generation source lacks one original generation for this image")
+        generation = matches[0]
+        need(generation.get("provider") == "builtin_image_gen" and generation.get("operation") in {"generate", "edit"}
+             and nonempty(generation.get("prompt")) and generation.get("style_id") == source.get("style_contract", {}).get("id"),
+             "Retained generation requires original built-in provider, prompt and style identity")
+        original_asset = checked_ref(generation.get("asset"), source_base,
+                                     source_scene.parent / source_node.get("path", source_node.get("src", "")))
+        current_asset = (Path(scene_path).parent / new[key].get("path", new[key].get("src", ""))).resolve(strict=True)
+        need(current_asset.suffix.lower() == ".png" and sha(current_asset) == sha(original_asset),
+             "Retained generation asset bytes differ from the original proof")
+        if generation["operation"] == "edit":
+            checked_ref(generation.get("reference_image"), source_base)
+        proof = read(checked_ref(generation.get("preparation_report"), source_base))
+        need(proof.get("status") == "pass" and proof.get("sha256") == sha(current_asset)
+             and proof.get("effective_dpi", 0) >= 300 and proof.get("bbox_pt") == new[key]["bbox"],
+             "Retained generation preparation proof is stale, changed-slot or below 300 DPI")
+        pw,ph = png_size(current_asset)
+        x0,y0,x1,y1 = new[key]["bbox"]
+        need(x1 > x0 and y1 > y0 and new[key].get("fit", "contain") in {"contain", "stretch"}, "Invalid retained asset fit")
+        actual_dpi = (max if new[key].get("fit", "contain") == "contain" else min)(pw/(x1-x0),ph/(y1-y0))*72
+        need(actual_dpi >= 300, "Actual retained asset DPI is below 300")
+    return retained
+
+
 def validate_visual_review(scene_path, figure_path, report_path, reviewer):
     r, base = _review(report_path, scene_path, figure_path, reviewer)
     final = read(scene_path)
+    _connector_readback(scene_path, figure_path, r, base)
     baseline_path = checked_ref(r.get("baseline_scene"), base)
     before = checked_ref(r.get("before_figure"), base)
     comparison = checked_ref(r.get("comparison"), base)
@@ -255,8 +357,12 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
         need(sw > 0 and sh > 0 and new[key].get("fit", "contain") in {"contain", "stretch"}, "Invalid final asset fit")
         actual_dpi = (max if new[key].get("fit", "contain") == "contain" else min)(pw/sw, ph/sh)*72
         need(actual_dpi >= 300, "Actual final asset DPI is below 300")
+    retained = _retained_generations(r, base, old, new, items, scene_path)
     exemption = {}
-    if not generations:
+    if not generations and retained:
+        need({key for key in new if new[key].get("type") == "image"} <= retained,
+             "Every unchanged image needs retained generation proof when no new generation is performed")
+    if not generations and not retained:
         exemption = r.get("exemption", {})
         need(exemption.get("kind") in {"pure_quantitative_or_math", "imagegen_unavailable"} and nonempty(exemption.get("reason")),
              "Image generation cannot be silently skipped")
@@ -283,7 +389,7 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
     if len(changed) <= 1 and generations:
         need(nonempty(r.get("limited_change_justification")), "One small asset is insufficient without a full-inventory sufficiency justification")
     need({"before", "after", "comparison", "print_size"} <= set(r.get("inspected", [])), "Missing before/after and print-size visual inspection")
-    return {"status": "pass", "inventory_items": len(items), "changed_items": len(changed), "generated_assets": len(generations),
+    return {"status": "pass", "inventory_items": len(items), "changed_items": len(changed), "generated_assets": len(generations), "retained_assets": len(retained),
             "claim_boundary": "Coverage, identities and observations checked; independent reviewer judges visual improvement."}
 
 
@@ -309,6 +415,8 @@ def validate_bundle(scene, figure, reviewer, checks, semantic_review=None, visua
         results["source_completeness"] = validate_final_completeness(scene, semantic_review, reviewer)
     if checks & ART_CHECKS:
         need(visual_review is not None, "Missing whole-figure art review")
-        _review(visual_review, scene, figure, reviewer)
+        visual, base = _review(visual_review, scene, figure, reviewer)
+        if "beautification" not in results:
+            _connector_readback(scene, figure, visual, base)
         results["art_direction"] = validate_art_review(scene, visual_review)
     return {"status": "pass", "checks": results}
