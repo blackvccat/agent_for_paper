@@ -3,3 +3,16 @@ __pycache__/
 *.py[cod]
 /runs/
 /.workflow/
+/editorial/
+/.venv/
+/.pytest_cache/
+/.coverage
+/scratch/
+/deliverables/
+/withdrawn/
+# Manuscripts and local renders stay out of source distributions.
+*.pdf
+*.pptx
+*.png
+*.svg
+*.log

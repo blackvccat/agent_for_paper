@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.5.1-harness",
+  "version": "3.7.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -15,6 +15,8 @@
     "commands": [
       "doctor",
       "survey",
+      "match-style",
+      "match-color",
       "render-scene",
       "list-slots",
       "prepare-asset",
@@ -55,7 +57,8 @@
     "backends": {
       "primary": "rich-svg-pymupdf",
       "optional_render": "chrome-html",
-      "optional_editable_pptx": "pptx-ooxml"
+      "optional_editable_pptx": "pptx-ooxml",
+      "scientific_typesetting": "fontTools + TeX Live / LuaLaTeX, amsmath, unicode-math with project fonts"
     }
   },
   "capabilities": [
@@ -74,7 +77,9 @@
     "Source-first mechanism reconstruction and independent omission discovery before layout; full contribution-path/dependency realization gates",
     "Pre-layout art direction, per-mechanism visual treatments and physical semantic artwork reservations; independent whole-figure artistic assessment",
     "Rendered-contour connector anchoring, exported endpoint contact and dash-gap audits, all-endpoint 250% inspection, and hash-bound per-connector independent visual readback",
-    "v3.5.0 streamlined efficiency engine: fast 2-gate profile (deterministic CLI gates for survey/blueprint/packaging/preservation + mandatory independent mechanism & parallel final blind-read/visual reviews), amend-decoupled survey, non-brittle min_size_pt asset-slot reservations, MathText typography preflight (measure-text), --fast render tuning loop, hash-bound review scaffolding (init-review), and portable deliverable packager (package-deliverables)"
+    "v3.5.0 streamlined efficiency engine: fast 2-gate profile (deterministic CLI gates for survey/blueprint/packaging/preservation + mandatory independent mechanism & parallel final blind-read/visual reviews), amend-decoupled survey, non-brittle min_size_pt asset-slot reservations, MathText typography preflight (measure-text), --fast render tuning loop, hash-bound review scaffolding (init-review), and portable deliverable packager (package-deliverables)",
+    "v3.6 manuscript type matching, verified OpenType library, offline LuaLaTeX + unicode-math or explicit MathText draft, compact diagnostics",
+    "Manuscript-adaptive color roles, shared series identities, quantitative scales, grayscale and contrast diagnostics with frozen scene replay"
   ],
   "input_contract": {
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",

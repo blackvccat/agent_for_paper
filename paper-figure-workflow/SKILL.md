@@ -2,11 +2,11 @@
 name: paper-figure-workflow
 description: Restore figures in place in a source-less academic PDF, or produce standalone publication-grade figures from supplied evidence. Uses the local paper-figure-in-place-patcher v3 harness for doctor diagnostics, caption and slot survey, high-aesthetic vector scene rendering (with optional headless Chrome and zero-PowerPoint native PPTX export), post-vector visual review and local semantic-slot icon beautification (Route B), static SVG validation, independent blind-read & stylistic review, incremental PDF placement, and six-point preservation checks.
 metadata:
-  version: "3.5.1-harness"
+  version: "3.7.0-harness"
   figure_review_contract_version: 2
 ---
 
-# 论文原位补图工作流（v3.5 Agent Harness 高效模块）
+# 论文原位补图工作流（Agent Harness 高效模块）
 
 `module.json` 描述调用契约，`harness/cli.py` 执行全部本地确定性操作，本文件规定 Agent 的六阶段全自动闭环（中间无需人工介入，仅遇越界硬阻塞才暂停上报或记录阻塞）。v3.5 默认启用 **`workflow_profile: "fast"` 高效双关模式**（确定性步骤 `survey` / `blueprint` / `approved_figures` / `patch` 走 CLI 确定性门禁自动签收，`amend` 新增 `figures` 不失效已通过的 `survey`；科学防漏 `mechanism` 与终审双关并行 `canvas` 强制独立审阅；高合规归档可切 `"strict"`）。性能收益须以同输入、同检查要求的实际比较报告为准；没有真实模型计数时，不宣称 token 节省率或通用提速倍数。默认主链路完全离线，使用 Python 3.9+、PyMuPDF、Pillow、matplotlib（可选 `fontTools` + `python-pptx` 实现零 PowerPoint 原生 `.pptx` 导出）；门禁脚本仅用 Python 标准库。
 
@@ -37,6 +37,10 @@ metadata:
 - 记录阶段耗时、渲染/导出/生图/审阅次数与证据复用情况。工具若无真实 token 计数，标明不可得；不得将文件体积、字数或调用次数冒充 token 节省比例。
 
 ## Step 1 · 环境体检、锁指纹、勘测和分诊
+
+**自适应配色**。对新图用 `python3 harness/cli.py match-color --source ORIGINAL.pdf --out COLORS.json --summary` 统计原稿中的重复色相与来源。核对原页、图表类型和色彩所指，区分文献链接、定量图例、图像内容与版式。无可靠颜色证据时保守使用灰度，显式记录依据。原稿不可得的独立新图须记录人工色板及理由。已签发的旧场景原样复现。详见 [配色接口](references/color.md)。
+
+**v3.6 科研排版**。新建论文配图应在布局前运行 `python3 harness/cli.py match-style --source ORIGINAL.pdf --out STYLE.json`，记录正文、数学字族及字号分布与真实源指纹。人工核对原稿页、图注与字体可用性。扫描件或未知字族须记录回退和人工选择。复现已签发的无配置旧图时保留原引擎。详见 [排版工具接口](references/typography.md)。
 
 1. 运行 `python3 harness/cli.py doctor --json` 做非侵入式环境与模块完整性体检（默认被动探测浏览器，不触发沙箱弹窗；仅当显式需要使用 `chrome-html` 后端时再加 `--probe-chrome`）。
    为使新增机制/蓝图契约与编辑源可独立复现，在窄预检计划下准备逐字节相同的 `scratch/figure-1/evidence/original.pdf` 等必要原始证据副本，核对 SHA 后 `amend` 将原稿和副本同时锁为 protected inputs。模板中的该受保护路径须在启用完整计划前存在；不得在锁定后覆盖它。机制、蓝图、scene 及素材使用同一可移植文件树中的相对引用，会签前锁定，交付时逐字节复制并验证可重渲染。
@@ -70,6 +74,10 @@ metadata:
 **内部骨架、拓扑反模式与 Stylist 自审门禁（无需打扰用户）**：在动笔写坐标前，先对照 [全场景自检提示词手册](references/design_self_prompt.md)（维度 1–5）做前置拓扑与反模式评议，在锁定的 ROI 物理尺寸内建立骨架蓝图并内部核对：① 完整闭环主线可一眼追踪，**相邻主阶段按端口齐平以实现 0 折点直线连接**；② 多对多交互、汇合/算子与多子图组图直接规划一等原语（`bidirectional: true` 单线双头箭头、`operator` 算子微节点、实体共享池、`panel_label`），**从源头杜绝隐形锚点框、悬浮无名 `divider` 伪总线与 `< 6 pt` 贴脸牙签线**；③ 并行阶段顶端平齐、纵向紧凑、留白呼吸均衡；④ 按目标顶会/顶刊选定唯一出版母版（`nature_editorial` / `neurips_ml` / `acl_compact` / `ieee_systems`），60% 白/浅灰留白 + 30% 低饱和结构色（≤ 3 核心色相）+ 10% 单一强调色；⑤ 拓扑布局优先消灭 3 折以上绕边连线；⑥ 严格对齐原图注的编号与术语。修正蓝图后进入精绘。
 
 ## Step 3 · 顶会出版级声明式矢量画布与类 PPT 微调循环
+
+在蓝图与场景中明确科学角色。架构图以浅色实底、冷静的结构色和单一重点色系组织阅读，将重点的标题、图例、反馈、浅底卡和外框分别映射到同色相的合适明度。未获依据不自动推断论文贡献。分类图保持跨面板系列身份，连续图保留量纲、定义域与真实中点。不能改变原始数据、科学色标或有固定含义的颜色。排版后执行 `match-color --source ORIGINAL.pdf --scene TYPED.json --out SCENE.json --summary`，核对类型、角色、回退、目标背景对比度、灰度与同尺寸前后图。正式渲染验证配色绑定，颜色更改须重出证据并重新会签。几何合格无法替代颜色归属和可读性审阅。
+
+在 Scene 中声明标题、正文和公式角色，使用 `match-style --source ORIGINAL.pdf --scene DRAFT.json --out SCENE.json --engine lualatex` 将识别结果锁入新场景。不得从论文、场景或外部文档执行任意 TeX。正式公式用本地 LuaLaTeX 与 unicode-math，试排可显式选择 MathText。字族、字号或引擎切换后重新运行 `measure-text` 与完整渲染，禁止静默降级或缩小到项目下限以下。审核正斜体、索引、数学符号对应关系和最小字形。检查实色、叠色、灰度可辨性与真实尺寸的整图效果。字体不覆盖的字符需明确报告。常规回合仅读取摘要和变动局部，保留全量文件供独立审阅。
 
 以 ROI 物理尺寸设置 `canvas_pt`，以 `templates/scene.template.json`（v3 几何原语示例，不能直接当作已审科学结构）起步，绑定 Step 2 的机制与艺术蓝图，保留已预留的图标空间。**生成阶段与自动审计阶段必须严格遵守以下出版级设计红线**（完整逐项自查见 [design_self_prompt.md](references/design_self_prompt.md)）：
 - **四大顶会出版母版（`themes.py`）**：按目标发表媒介选一：`nature_editorial`（Nature/Science/Cell，分组 0 pt / 卡片 1.5 pt）、`neurips_ml`（NeurIPS/ICML/ICLR/CVPR，分组 2 pt / 卡片 2.5 pt）、`acl_compact`（ACL/EMNLP/KDD/SIGIR，分组 1.5 pt / 卡片 2 pt）、`ieee_systems`（IEEE/OSDI/SOSP/S&P，分组 0 pt / 卡片 1 pt，黑白灰度打印 100% 可读）。
@@ -112,6 +120,10 @@ metadata:
 实验图可并行从已验证数据或实测取数绘制；缺逐轮/逐日数据时绝不补造曲线或误差带。
 
 ## Step 4 · 独立双关会签（科学盲读 + 视觉美学与几何）
+
+新配色须由科学角色独立核对色彩语义、数据和图例，视觉角色独立审查原稿取色依据、真实尺寸下主次层级、灰度、所有信号及局部对比，交付保存 color_profile.json、最终场景和同尺寸对照。记录实测输出量、失败用例与复用边界。
+
+新版排版必须审阅正式引擎实际产出的最终图。科学角色核对原文公式、缩写与反馈方向。视觉角色核对字体匹配依据、数学字形与横线、明暗和灰度、实际尺寸、全端点以及历史同尺寸对照。交付时附排版配置、字库身份、引擎记录及限制。保持编辑源和演示稿文字可编辑，说明轮廓公式与本机字体依赖。
 
 作者对每项要求填实际证据，`finish` 后进入 `review_pending`。同一最终产物版本由两个角色会签：
 1. **科学盲读角色（`science-blind-reader`）**：先只看最终物理尺寸成图，保存主线及逐箭头盲读；随后**先独立读原文并保存应出现的机制与依赖清单，再查看作者机制与映射**。逐项核对原文→机制→图面，填写 `mechanism_coverage`、`dependency_coverage` 和 `path_readback`。主动寻找**未画出的**输入、目标、权重转换、条件、排序、损失依赖、参数反馈和输出；完整路径从起点读到终点，检查悬空变量、断开的核心机制和被泛化框掩盖的必要运算。只检查已有箭头不构成完整性审阅。遗漏或无法从图读出的关键依赖使 `mechanism_completeness / dependency_coverage` 失败，即使现有箭头全部正确也不能签收。再逐箭头核对起终点、动作、信号与阶段；含糊或靠口头解释补全同样失败。报告绑定同一最终 scene、PNG、机制与独立原文清单。

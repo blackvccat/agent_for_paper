@@ -21,7 +21,7 @@ from .rich_canvas import (RichDrawing, inject_pdf_dashes, inject_pdf_shading,
                           marked_dashes, marked_gradients, orthogonal_path, route_crossing)
 from .themes import load_theme
 
-OUTPUT_NAMES = ("figure.svg", "figure.pdf", "figure.png", "debug_overlay.png",
+OUTPUT_NAMES = ("figure.svg", "figure.pdf", "figure.png", "debug_overlay.png", "color_profile.json",
                 "micro_crops.png", "svg_validation.json", "geometry_audit.json")
 BACKENDS = ("auto", "rich-svg-pymupdf", "chrome-html")
 KINDS = {"group_panel", "box", "text", "math", "mini_plot", "icon", "image",
@@ -85,6 +85,9 @@ def pdf_from_svg(xml):
 
 class Scene(RichDrawing):
     def __init__(self, spec, folder):
+        from .scientific_color import validate as validate_color
+        self.color_audit = validate_color(spec)
+        self.color_profile = spec.get("color_profile")
         self.folder = folder
         self.assets = set()
         self.use_theme = "theme" in spec
@@ -147,6 +150,10 @@ class Scene(RichDrawing):
             self.ancestors(id_)
         for constraint in spec.get("constraints", []):
             self.apply_constraint(constraint)
+        self.typesetter = None
+        if 'typography' in spec:
+            from .scientific_typesetting import Typesetter
+            self.typesetter = Typesetter(spec['typography'], self.entries.values())
         self.root = XML.Element("svg", {"xmlns": SVG, "width": number(width) + "pt",
                                         "height": number(height) + "pt",
                                         "viewBox": f"0 0 {number(width)} {number(height)}"})
@@ -274,6 +281,9 @@ class Scene(RichDrawing):
 
     def typography(self, obj):
         size = positive(obj.get("font_size", 10), "font_size")
+        if self.typesetter:
+            face = self.typesetter.lettering(obj)
+            return size, face.name, obj.get('weight') in ('bold',700), lambda text: face.width(text,size)
         family = obj.get("font_family", "Helvetica")
         weight = obj.get("weight", "normal")
         families = {"sans-serif": ("helv", "hebo"), "Helvetica": ("helv", "hebo"),
@@ -320,10 +330,20 @@ class Scene(RichDrawing):
                               font_family=family, font_size=size, font_weight="bold" if bold else "normal",
                               fill=self.color(obj.get("color", "ink" if self.use_theme else "#203542")))
                 element.text = line
+                if self.typesetter:
+                    node.remove(element)
+                    group = add(node, "g")
+                    self.typesetter.native.append((node,group,element))
+                    self.typesetter.lettering(obj).paint(self,group,obj['id'],line,size,x,
+                        baseline + i*line_height,anchor,element.get('fill'))
+                    continue
                 self.paints.append(Paint(obj["id"], ("fill-text",), "text", rect,
                                          expected_text=line))
 
     def math(self, node, obj):
+        if self.typesetter and self.typesetter.style['engine']=='lualatex':
+            obj['content_bbox'] = rect = inset(obj['bbox'], finite(obj.get('padding',0),'math padding'))
+            return self.typesetter.equation(self,node,obj,rect)
         from matplotlib import ft2font
         from matplotlib.font_manager import FontProperties
         from matplotlib.mathtext import MathTextParser
@@ -1089,11 +1109,25 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=Fa
                        "vector_gradients": len(scene.gradients),
                        "pdf_sha256": sha256(pdf), "scene_sha256": sha256(source),
                        "artifact_sha256": {name: sha256(stage / name) for name in emitted}})
+        if scene.typesetter:
+            report["typography"] = scene.typesetter.info
         if pptx_path and not fast and report["status"] == "pass":
             from .pptx_exporter import export_pptx as compile_pptx
 
-            native = compile_pptx(stage / "figure.svg", pptx_path, allow_raster=raster_declared)
+            presentation = stage / "figure.svg"
+            if scene.typesetter:
+                # Native PPTX labels use the same layout, while PDF/SVG remain font-independent.
+                for parent,group,element in scene.typesetter.native:
+                    parent[list(parent).index(group)] = element
+                presentation = stage / "presentation.svg"
+                presentation.write_bytes(XML.tostring(scene.root,encoding='utf-8'))
+            native = compile_pptx(presentation, pptx_path, allow_raster=raster_declared)
             report["pptx"] = native
+        if scene.color_audit:
+            report["color_audit"] = scene.color_audit
+            (stage / "color_profile.json").write_text(
+                json.dumps(scene.color_profile, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+            emitted.append("color_profile.json")
         payload = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         (stage / "geometry_audit.json").write_text(payload, encoding="utf-8")
         for name in (*emitted, "geometry_audit.json"):

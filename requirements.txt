@@ -1,0 +1,7 @@
+# Python environment used by the full test and export suite.
+# The external LuaLaTeX runtime is documented in README.md.
+PyMuPDF==1.26.5
+Pillow==11.3.0
+matplotlib==3.9.4
+fontTools==4.60.2
+python-pptx==1.0.2

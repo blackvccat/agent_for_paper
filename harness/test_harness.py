@@ -748,11 +748,35 @@ class HarnessTests(unittest.TestCase):
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.5.1-harness")
+        self.assertEqual(report["module_version"], "3.7.0-harness")
+        self.assertEqual(report["workflow_version"], report["module_version"])
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])
         self.assertNotEqual(report["backends"]["chrome-html"]["status"], "installed_but_unusable")
         self.assertEqual(report["file_integrity"]["status"], "pass", report["file_integrity"])
+
+    def test_doctor_rejects_stale_workflow_even_when_index_matches(self):
+        from harness.doctor import doctor
+
+        snapshot = json.loads((ROOT / "入口核验.json").read_text(encoding="utf-8"))
+        for name in snapshot["files"]:
+            target = self.base / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+        name = snapshot["workflow"]
+        path = self.base / name
+        text = path.read_text(encoding="utf-8")
+        line = f'  version: "{snapshot["version"]}"'
+        self.assertIn(line, text)
+        for bad in ['  version: "0.0.0-stale"', "", line + "\n" + line]:
+            with self.subTest(header=bad):
+                path.write_text(text.replace(line, bad, 1) + "\n" + line, encoding="utf-8")
+                snapshot["files"][name] = sha(path)
+                write_json(self.base / "入口核验.json", snapshot)
+                result = doctor(self.base)
+                self.assertEqual(result["file_integrity"]["status"], "pass")
+                self.assertEqual(result["status"], "fail")
+                self.assertTrue(any("SKILL.md metadata.version" in e for e in result["errors"]))
 
     def test_v3_cli_doctor_validate_pptx_and_merge_text(self):
         common = [sys.executable, "-B", str(CLI)]

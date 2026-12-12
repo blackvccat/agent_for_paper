@@ -37,6 +37,11 @@ def measure_scene_typography(scene_path):
     measured = []
 
     all_nodes = nodes(scene)
+    typesetter=None
+    if 'typography' in scene:
+        from .scientific_typesetting import Typesetter, layout
+        from .canvas_engine import inset
+        typesetter=Typesetter(scene['typography'], all_nodes.values())
     for oid, obj in all_nodes.items():
         kind = obj.get("type")
         box = obj.get("bbox")
@@ -57,10 +62,18 @@ def measure_scene_typography(scene_path):
             latex = obj.get("text", obj.get("latex", ""))
             sz = float(obj.get("font_size", 9.0))
             expr = latex if (latex.startswith("$") and latex.endswith("$")) else f"${latex}$"
-            parsed = parser.parse(expr, dpi=72, prop=FontProperties(size=sz))
-            min_glyph = min((float(g[1]) for g in parsed.glyphs), default=sz)
-            rec = {"id": oid, "type": "math", "font_size": sz, "rendered_w": round(parsed.width, 2),
-                   "rendered_h": round(parsed.height, 2), "box_w": round(bw, 2), "box_h": round(bh, 2),
+            if typesetter:
+                inside=inset(box,float(obj.get('padding',0)))
+                bw,bh=inside[2]-inside[0],inside[3]-inside[1]
+            if typesetter and typesetter.style["engine"]=="lualatex":
+                _,_,_,width,height,min_glyph=layout(typesetter.records[oid],inside)
+                sz=float(obj.get('font_size',9.2))
+            else:
+                parsed = parser.parse(expr, dpi=72, prop=FontProperties(size=sz))
+                width,height=parsed.width,parsed.height
+                min_glyph = min((float(g[1]) for g in parsed.glyphs), default=sz)
+            rec = {"id": oid, "type": "math", "font_size": sz, "rendered_w": round(width, 2),
+                   "rendered_h": round(height, 2), "box_w": round(bw, 2), "box_h": round(bh, 2),
                    "min_glyph_pt": round(min_glyph, 2)}
             measured.append(rec)
             if min_glyph + 0.015 < min_math:
@@ -69,14 +82,20 @@ def measure_scene_typography(scene_path):
                     "code": "math_glyph_below_minimum",
                     "detail": f"MathText min glyph {min_glyph:.2f} pt < {min_math:g} pt (check nested subscripts or raise font_size)",
                 })
-            if parsed.width > bw + 0.5 or parsed.height > bh + 0.5:
+            if width > bw + 0.5 or height > bh + 0.5:
                 issues.append({
                     "id": oid,
                     "code": "math_overflow_predicted",
-                    "detail": f"MathText ({parsed.width:.1f}x{parsed.height:.1f} pt) exceeds bbox ({bw:.1f}x{bh:.1f} pt)",
+                    "detail": f"Formula ({width:.1f}x{height:.1f} pt) exceeds bbox ({bw:.1f}x{bh:.1f} pt)",
                 })
         elif kind == "text":
             sz = float(obj.get("font_size", 9.0))
+            if typesetter:
+                font=typesetter.lettering(obj)
+                inside=inset(box,float(obj.get("padding",0)))
+                width=max(font.width(t,sz) for t in obj['text'].splitlines())
+                if not obj.get("wrap",True) and width>inside[2]-inside[0]+.05:
+                    issues.append({"id":oid,"code":"text_overflow_predicted","detail":f"Text needs {width:.2f} pt"})
             if sz + 0.015 < min_text:
                 issues.append({
                     "id": oid,
@@ -95,6 +114,7 @@ def measure_scene_typography(scene_path):
         "status": "pass" if not issues else "fail",
         "scene": str(source),
         "measured_math": len(measured),
+        **({"typography":typesetter.info} if typesetter else {}),
         "issues": issues,
         "details": measured,
     }
@@ -425,7 +445,15 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
             schedule(bp_src, bp_dst)
         if scene_data.get("scientific_contract", {}).get("version") == 2:
             copied_scenes.append(dst_scene)
-        for name in ("geometry_audit.json", "svg_validation.json", "semantic_review.json",
+        if "color_profile" in scene_data:
+            from .scientific_color import validate as validate_color
+            validate_color(scene_data)
+            color_file = work_dir / "color_profile.json"
+            need(not source_pdf or scene_data["color_profile"]["evidence"]["source_sha256"] == sha(source_pdf),
+                 "Palette evidence does not match original PDF")
+            need(color_file.is_file() and signed(color_file) and read(color_file) == scene_data["color_profile"],
+                 "Missing or mismatched signed color_profile.json")
+        for name in ("color_profile.json", "geometry_audit.json", "svg_validation.json", "semantic_review.json",
                      "visual_review.json", "before_after.png"):
             source = work_dir / name
             if source.is_file() and signed(source):

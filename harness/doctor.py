@@ -17,6 +17,9 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "harness/scientific_color.py", "harness/test_color.py", "paper-figure-workflow/references/color.md",
+    "fonts/manifest.json","harness/scientific_typesetting.py","harness/test_typesetting.py",
+    "paper-figure-workflow/references/typography.md",
     "harness/mechanism_contracts.py", "harness/test_mechanism_contracts.py",
     "paper-figure-workflow/templates/mechanism.template.json",
     "paper-figure-workflow/templates/source_inventory.template.json",
@@ -157,6 +160,29 @@ def _vector_probe():
         return {"available": False, "status": "failed_probe", "reason": str(exc)}
 
 
+def _workflow_version(path):
+    """Read the local skill's two-space metadata.version, never examples in its body."""
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        if not lines or lines[0] != "---":
+            return None
+        header = lines[1:lines.index("---", 1)]
+    except (OSError, ValueError):
+        return None
+    if header.count("metadata:") != 1:
+        return None
+    versions = []
+    for line in header[header.index("metadata:") + 1:]:
+        if line and not line.startswith((" ", "#")):
+            break
+        if line.startswith("  version:"):
+            match = re.fullmatch(r"""  version: +(['"]?)([\w.+-]+)\1 *""", line)
+            if not match:
+                return None
+            versions.append(match.group(2))
+    return versions[0] if len(versions) == 1 else None
+
+
 def doctor(root=None, *, probe_live_chrome=False):
     """Return offline module integrity, installed versions and measured backend availability."""
     root = Path(root).resolve() if root is not None else ROOT
@@ -171,6 +197,12 @@ def doctor(root=None, *, probe_live_chrome=False):
             config[name] = {}
     module, lock, snapshot, plugin = (config[name] for name in names)
     version = module.get("version")
+    skill_path = "paper-figure-workflow/SKILL.md"
+    skill_version = _workflow_version(root / skill_path)
+    if module.get("agent_workflow") != skill_path or snapshot.get("workflow") != skill_path:
+        errors.append("Workflow entry must point to " + skill_path)
+    if not skill_version or skill_version != version:
+        errors.append(f"SKILL.md metadata.version {skill_version!r} must match module version {version!r}")
     if not isinstance(version, str) or any(val != version for val in
             (lock.get("module_version"), snapshot.get("version"), plugin.get("version"))):
         errors.append("Module, snapshot, lock and plugin versions must agree")
@@ -197,11 +229,17 @@ def doctor(root=None, *, probe_live_chrome=False):
     pptx = python_ok and all(packages.get(name, {}).get("available") for name in PPTX)
     backends["pptx-ooxml"] = {"available": pptx, "status": "pass" if pptx else "unavailable",
                             "uses": list(PPTX)}
+    from .scientific_typesetting import runtime
+    tex,_=runtime()
     return {
+        "scientific_typography":{"lualatex":tex,"font_tools":bool(find_spec("fontTools")),
+                                 "catalog":str(root/"fonts/manifest.json"),
+                                 "note":"Passive discovery. Use measure-text for an actual compilation."},
         "status": "pass" if not errors and integrity["status"] == "pass"
                             and backends["rich-svg-pymupdf"]["available"] else "fail",
         "module_id": IDENTITY,
         "module_version": version,
+        "workflow_version": skill_version,
         "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
         "python": {"version": platform.python_version(), "executable": sys.executable,
                    "minimum": minimum, "status": "pass" if python_ok else "unavailable"},

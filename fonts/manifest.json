@@ -1,0 +1,154 @@
+{
+  "lmroman10-regular": {
+    "path": "lm/lmroman10-regular.otf",
+    "family": "Latin Modern Roman",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "1aa18cfefa58132c52ce5de70db1fd1154201c19cd2b2cdaffba4906a33e6852",
+    "math": false,
+    "source": "https://ctan.org/pkg/lm"
+  },
+  "lmroman10-bold": {
+    "path": "lm/lmroman10-bold.otf",
+    "family": "Latin Modern Roman",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "102fe06c430a8b681b2bf6876b7cd967ae4d47b4b6b41d915eb7913b726d9fb1",
+    "math": false,
+    "source": "https://ctan.org/pkg/lm"
+  },
+  "lmsans10-regular": {
+    "path": "lm/lmsans10-regular.otf",
+    "family": "Latin Modern Sans",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "d431b786b9b603662718e79cfe9b441f47a8b0b3e854dde89d5acb3ed7cfd682",
+    "math": false,
+    "source": "https://ctan.org/pkg/lm"
+  },
+  "lmsans10-bold": {
+    "path": "lm/lmsans10-bold.otf",
+    "family": "Latin Modern Sans",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "a597b710326c1a8a2c7238d808e5d38711638a72a32383478db4829d63afd687",
+    "math": false,
+    "source": "https://ctan.org/pkg/lm"
+  },
+  "latinmodern-math": {
+    "path": "lm-math/latinmodern-math.otf",
+    "family": "Latin Modern Math",
+    "version": "Version 1.959",
+    "sha256": "6075562b771f8b82f0c179e363389684f2dd09de30038269e2628e504bd7be0f",
+    "math": true,
+    "source": "https://ctan.org/pkg/lm-math"
+  },
+  "texgyreheros-regular": {
+    "path": "tex-gyre/texgyreheros-regular.otf",
+    "family": "TeX Gyre Heros",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "6ae1a09d5a940367b7aaaa91ee8bd8a2c333bfe193e7096e23f931357d62081f",
+    "math": false,
+    "source": "https://ctan.org/pkg/tex-gyre"
+  },
+  "texgyreheros-bold": {
+    "path": "tex-gyre/texgyreheros-bold.otf",
+    "family": "TeX Gyre Heros",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "b170162835f4efc288886dd4231406dc47e19b614cf4416836635599d44a7d60",
+    "math": false,
+    "source": "https://ctan.org/pkg/tex-gyre"
+  },
+  "texgyretermes-regular": {
+    "path": "tex-gyre/texgyretermes-regular.otf",
+    "family": "TeX Gyre Termes",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "cc3fe7c707b81428d23d54df3eadd9228a2bf6a4d43125d94df56f5f63134659",
+    "math": false,
+    "source": "https://ctan.org/pkg/tex-gyre"
+  },
+  "texgyretermes-bold": {
+    "path": "tex-gyre/texgyretermes-bold.otf",
+    "family": "TeX Gyre Termes",
+    "version": "Version 2.004;PS 2.004;hotconv 1.0.49;makeotf.lib2.0.14853",
+    "sha256": "2fb3e952065fa153c7e4e64e04b98b9d79225739b6025aa3f0f0782d299ff61e",
+    "math": false,
+    "source": "https://ctan.org/pkg/tex-gyre"
+  },
+  "STIXTwoText-Regular": {
+    "path": "stix2-otf/STIXTwoText-Regular.otf",
+    "family": "STIX Two Text",
+    "version": "Version 2.12 b168",
+    "sha256": "df7466d8cd44a4e376d14f28af7aff5e25d77f475aa2164988360db07db96966",
+    "math": false,
+    "source": "https://ctan.org/pkg/stix2-otf"
+  },
+  "STIXTwoText-Bold": {
+    "path": "stix2-otf/STIXTwoText-Bold.otf",
+    "family": "STIX Two Text",
+    "version": "Version 2.12 b168",
+    "sha256": "3465fca932b801fec1b241cc9561ac082d22d86e400b68fd2395636316781133",
+    "math": false,
+    "source": "https://ctan.org/pkg/stix2-otf"
+  },
+  "STIXTwoMath-Regular": {
+    "path": "stix2-otf/STIXTwoMath-Regular.otf",
+    "family": "STIX Two Math",
+    "version": "Version 2.12 b168",
+    "sha256": "95bc2729e41faf93b0bcae9e96c4dc4da45855067fd0581e621e30734fe8d90b",
+    "math": true,
+    "source": "https://ctan.org/pkg/stix2-otf"
+  },
+  "LibertinusMath-Regular": {
+    "path": "libertinus-fonts/LibertinusMath-Regular.otf",
+    "family": "Libertinus Math",
+    "version": "Version 7.051;RELEASE",
+    "sha256": "e81bd44acbb7119c8f00128b36fecc5d980e10d2450a226ba52402ccf4da9d32",
+    "math": true,
+    "source": "https://ctan.org/pkg/libertinus-fonts"
+  },
+  "LibertinusSerif-Regular": {
+    "path": "libertinus-fonts/LibertinusSerif-Regular.otf",
+    "family": "Libertinus Serif",
+    "version": "Version 7.051;RELEASE",
+    "sha256": "eaca0213ab907e36524aa61130ed5b8faa8c0b0f54e74bf84b7c87e85ba25df7",
+    "math": false,
+    "source": "https://ctan.org/pkg/libertinus-fonts"
+  },
+  "LibertinusSerif-Bold": {
+    "path": "libertinus-fonts/LibertinusSerif-Bold.otf",
+    "family": "Libertinus Serif",
+    "version": "Version 7.051;RELEASE",
+    "sha256": "cec426e3a1a8029d9525355208c8daaf00d82df7e89aa8ec5ce0ad1a91b77f74",
+    "math": false,
+    "source": "https://ctan.org/pkg/libertinus-fonts"
+  },
+  "LibertinusSans-Regular": {
+    "path": "libertinus-fonts/LibertinusSans-Regular.otf",
+    "family": "Libertinus Sans",
+    "version": "Version 7.051;RELEASE",
+    "sha256": "41b60a752ab3b0eb1b1a689272b1502f165b2ed95d097194c2f56bc2009fa66e",
+    "math": false,
+    "source": "https://ctan.org/pkg/libertinus-fonts"
+  },
+  "LibertinusSans-Bold": {
+    "path": "libertinus-fonts/LibertinusSans-Bold.otf",
+    "family": "Libertinus Sans",
+    "version": "Version 7.051;RELEASE",
+    "sha256": "6d321e921ae278afb3e81f7a1df4b65816b92928e838f3d11fc1abfe4c15715f",
+    "math": false,
+    "source": "https://ctan.org/pkg/libertinus-fonts"
+  },
+  "SourceSans3-Regular": {
+    "path": "sourcesans/SourceSans3-Regular.otf",
+    "family": "Source Sans 3",
+    "version": "Version 3.052;hotconv 1.1.0;makeotfexe 2.6.0",
+    "sha256": "08df266400933d3178d081a45f94a08814c3e55b4b7dd2e0ff69cb1329f13ab6",
+    "math": false,
+    "source": "https://ctan.org/pkg/sourcesans"
+  },
+  "SourceSans3-Bold": {
+    "path": "sourcesans/SourceSans3-Bold.otf",
+    "family": "Source Sans 3",
+    "version": "Version 3.052;hotconv 1.1.0;makeotfexe 2.6.0",
+    "sha256": "7776ddb9f3eb58683e59f28d558d8896b768c2d0c80799fb3f1c56c54dfd98c9",
+    "math": false,
+    "source": "https://ctan.org/pkg/sourcesans"
+  }
+}

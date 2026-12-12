@@ -143,7 +143,7 @@ def boundary_at_port(rows, location, normal):
             if -1e-7 <= t <= 1 + 1e-7:
                 hit = tuple(a[i] + t * (b[i] - a[i]) for i in (0, 1))
                 hits.append((hit, row.get("stroke_pt", 0) / 2))
-    return max(hits, key=lambda hit: hit[0][axis] * normal[axis]) if hits else None
+    return max(hits, key=lambda hit: (hit[0][axis] * normal[axis],hit[1])) if hits else None
 
 
 def _cubic_segments(points, depth=0):
@@ -339,13 +339,13 @@ def measure(page, paints):
                         row["dashes"] = drawing.get("dashes") if operation == "stroke-path" else None
                         row["line_cap"] = drawing.get("lineCap")
                         row["color"] = drawing.get("color")
-                    if paint.role == "math":
+                    if paint.role in {"text","math"}:
                         reference = paint.reference_bbox
                         actual = row["bbox"]
                         axis = 0 if reference[2] - reference[0] >= reference[3] - reference[1] else 1
                         ratio = (actual[axis+2] - actual[axis]) / (reference[axis+2] - reference[axis])
-                        glyphs.append({**row, "font": "MathText outline", "size_pt": paint.reference_size * ratio,
-                                       "character": paint.character, "kind": "math"})
+                        glyphs.append({**row, "font": paint.role+" outline", "size_pt": paint.reference_size * ratio,
+                                       "character": paint.character, "kind": paint.role})
             if row["bbox"]:
                 measured.append(row)
             index += 1
@@ -539,6 +539,38 @@ def _evaluate_connectors(routes, style_rules):
     }
 
 
+def _dash_source_gap(page, point, shafts, frame_half_width, first_dash):
+    """Measure real ink just beyond the frame, even on reversed, short PDF paths."""
+    # Use the painted tangent. The port normal may differ on angled primitives.
+    _,row,other = min(((math.dist(p, point),r,q)
+                       for r in shafts for a,b in r['segments'] for p,q in ((a,b),(b,a))
+                       if math.dist(p,q)>.01),key=lambda item:item[0], default=(None,None,None))
+    if not row or not row.get("color") or len(row["color"])!=3:
+        return None
+    length = math.dist(point,other)
+    end = min(1.5, first_dash*.80, length)
+    start = frame_half_width+.05
+    if end <= start or row.get("stroke_pt",0)<.2:
+        return None
+    unit = [(other[i]-point[i])/length for i in (0,1)]
+    color = [round(255*c) for c in row["color"]]
+    scale = 20
+    x,y = point
+    pix = page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False,
+                          clip=fitz.Rect(x-2,y-2,x+2,y+2))
+    count = 0
+    for index in range(math.ceil((end-start)*scale)):
+        distance = start + index/scale
+        sx,sy = [math.floor((point[i]+distance*unit[i])*scale) for i in (0,1)]
+        if not (0 <= sx-pix.x < pix.width and 0 <= sy-pix.y < pix.height):
+            return None
+        pixel = pix.pixel(sx-pix.x,sy-pix.y)
+        if max(abs(v-c) for v,c in zip(pixel,color))<32:
+            break
+        count += 1
+    return count/scale
+
+
 def _audit_rendered_connectors(page, measured, routes, issue):
     """Read final PDF paths and pixels; source bboxes never certify contact/style."""
     by_owner = defaultdict(list)
@@ -570,6 +602,18 @@ def _audit_rendered_connectors(page, measured, routes, issue):
                       "visible_gap_pt": round(visible_gap, 4) if visible_gap is not None else None,
                       "status": "pass" if distance is not None and distance <= .12 else "fail",
                       "measurement": "final exported PDF vector contour and connector tip"}
+            dash = route.get('dash_array')
+            if index==0 and dash and not route.get("bidirectional") and hit and record["status"]=="pass":
+                first = float(re.split(r"[,\s]+", str(dash).strip())[0])
+                gap = _dash_source_gap(page, actual, shafts, hit[1], first)
+                record["source_ink_gap_pt_1440dpi"] = gap
+                if gap is not None and gap >= .25:
+                    record.update(status="fail",visible_gap_pt=max(record['visible_gap_pt'],gap))
+                    issue("connector_dash_source_gap", cid, bounds([r["bbox"] for r in shafts]),
+                          f"First visible dash is {gap:.2f} pt beyond {owner}'s frame.",
+                          "Adjust dash lengths or phase and inspect actual exported ink at the source.")
+                    contacts.append(record)
+                    continue
             contacts.append(record)
             if record["status"] != "pass":
                 issue("connector_endpoint_detached", cid, bounds([r["bbox"] for r in outlines]),

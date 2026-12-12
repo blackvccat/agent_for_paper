@@ -21,6 +21,19 @@ def _parser():
         (ROOT / "module.json").read_text(encoding="utf-8")
     )["version"])
     commands = parser.add_subparsers(dest="command", required=True)
+    color = commands.add_parser("match-color", help="Infer manuscript colors and optionally bind a semantic scene")
+    color.add_argument("--source", type=Path, required=True)
+    color.add_argument("--scene", type=Path)
+    color.add_argument("--out", type=Path, required=True)
+    color.add_argument("--type", choices=("auto","architecture","line","bar","categorical","sequential","diverging"), default="auto")
+    color.add_argument("--mode", choices=("auto","mono","color"), default="auto")
+    color.add_argument("--summary", action="store_true")
+    style = commands.add_parser("match-style", help="Infer body and math styles from a local paper and optionally bind a new scene")
+    style.add_argument("--source", type=Path, required=True)
+    style.add_argument("--out", type=Path, required=True)
+    style.add_argument("--scene", type=Path)
+    style.add_argument("--profile", choices=("auto","modern","times","libertinus","stix","sans"),default="auto")
+    style.add_argument("--engine", choices=("lualatex","mathtext"),default="lualatex")
 
     survey = commands.add_parser("survey", help="Find original captions and blank slots")
     survey.add_argument("--source", required=True, type=Path)
@@ -37,6 +50,8 @@ def _parser():
                         help="Fast iteration mode: skip debug_overlay, micro_crops and PPTX during layout tuning")
 
     measure_cmd = commands.add_parser("measure-text", help="Preflight MathText glyph floors, text sizes and box fit")
+    for command in (render,measure_cmd):
+        command.add_argument("--summary",action="store_true", help="Only print status, issues and compact runtime counts")
     measure_cmd.add_argument("--scene", required=True, type=Path)
 
     init_rev = commands.add_parser("init-review", help="Generate hash-bound self-check/review/semantic/visual scaffold")
@@ -269,10 +284,43 @@ def _run(args):
             "slots_requiring_review": sum(row["slot_status"] != "verified_blank" for row in survey["figures"]),
             "source_sha256": survey["source_sha256"],
         }
+    if args.command == "match-color":
+        from harness.scientific_color import bind, inspect_pdf, summary, validate
+        evidence = inspect_pdf(args.source)
+        if args.scene:
+            if args.scene.resolve().parent != args.out.resolve().parent:
+                raise ValueError("Keep source and output scenes in the same directory")
+            data = bind(json.loads(args.scene.read_text(encoding="utf-8")), evidence, args.type, args.mode)
+            checked = validate(data)
+            report = checked if args.summary else data["color_profile"]
+        else:
+            data = evidence
+            report = {k:v for k,v in evidence.items() if k != "candidates"} if args.summary else data
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with args.out.open("x", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.write("\n")
+        return {"status":"pass", "out":str(args.out), "color":report}
+    if args.command == "match-style":
+        from harness.scientific_typesetting import match,apply_style
+        style=match(args.source,args.profile,args.engine)
+        result=style
+        if args.scene:
+            if args.scene.resolve().parent!=args.out.resolve().parent:
+                raise ValueError("Place the new scene beside its source to preserve relative references")
+            result=apply_style(json.loads(args.scene.read_text(encoding="utf-8")),style)
+        args.out.parent.mkdir(parents=True,exist_ok=True)
+        with args.out.open("x",encoding="utf-8") as stream:
+            json.dump(result,stream,ensure_ascii=False,indent=2)
+        return {"status":"pass","out":str(args.out),"typography":style}
     if args.command == "measure-text":
         from harness.workflow_helpers import measure_scene_typography
 
-        return measure_scene_typography(args.scene)
+        result = measure_scene_typography(args.scene)
+        if args.summary:
+            result.pop('details',None)
+            result['cache']=result.pop('typography',{}).get('formula_cache')
+        return result
     if args.command == "init-review":
         from harness.workflow_helpers import init_review_scaffold
 
@@ -287,6 +335,11 @@ def _run(args):
 
         geometry = render_scene(args.scene, args.out_dir, backend=args.backend,
                                 export_pptx=args.export_pptx, fast=args.fast)
+        if args.summary:
+            return dict(status=geometry['status'],report=str(args.out_dir/'geometry_audit.json'),
+                        violations=len(geometry['violations']), issues=geometry['violations'][:5],
+                        pptx=geometry.get('pptx',{}).get('status'), fast=bool(args.fast),
+                        cache=geometry.get('typography',{}).get('formula_cache'))
         return {"status": geometry["status"], "report": str(args.out_dir / "geometry_audit.json"),
                 "violations": len(geometry.get("violations", [])), "backend": geometry["backend"],
                 "fallback_reason": geometry["fallback_reason"], "pptx": geometry.get("pptx"),
@@ -317,6 +370,8 @@ def main(argv=None):
             ROOT / "harness/test_harness.py",
             ROOT / "harness/test_review_contracts.py",
             ROOT / "harness/test_mechanism_contracts.py",
+            ROOT / "harness/test_typesetting.py",
+            ROOT / "harness/test_color.py",
         )
         results = [subprocess.run([sys.executable, str(script)], cwd=ROOT).returncode for script in scripts]
         return 2 if any(results) else 0
