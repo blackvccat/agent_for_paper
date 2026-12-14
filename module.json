@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.7.0-harness",
+  "version": "3.14.1-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -33,7 +33,22 @@
       "check-blueprint",
       "measure-text",
       "init-review",
-      "package-deliverables"
+      "package-deliverables",
+      "verify-render",
+      "smoke-test",
+      "audit-palette",
+      "prepare-proof",
+      "usage",
+      "design-options",
+      "audit-method",
+      "explore-method",
+      "read-method",
+      "sketch-method",
+      "select-method",
+      "letter-method",
+      "compose-method",
+      "compose-page",
+      "audit-page"
     ],
     "exit_codes": {
       "0": "command completed or required checks passed",
@@ -79,7 +94,18 @@
     "Rendered-contour connector anchoring, exported endpoint contact and dash-gap audits, all-endpoint 250% inspection, and hash-bound per-connector independent visual readback",
     "v3.5.0 streamlined efficiency engine: fast 2-gate profile (deterministic CLI gates for survey/blueprint/packaging/preservation + mandatory independent mechanism & parallel final blind-read/visual reviews), amend-decoupled survey, non-brittle min_size_pt asset-slot reservations, MathText typography preflight (measure-text), --fast render tuning loop, hash-bound review scaffolding (init-review), and portable deliverable packager (package-deliverables)",
     "v3.6 manuscript type matching, verified OpenType library, offline LuaLaTeX + unicode-math or explicit MathText draft, compact diagnostics",
-    "Manuscript-adaptive color roles, shared series identities, quantitative scales, grayscale and contrast diagnostics with frozen scene replay"
+    "Manuscript-adaptive color roles, shared series identities, quantitative scales, grayscale and contrast diagnostics with frozen scene replay",
+    "144 DPI drafts with full routing checks and 300 DPI formal evidence, cross-format render verification and read-only release revalidation",
+    "Bilingual caption survey with duplicate-slot triage, rotation and PDF UserUnit handling, and independent blank-slot checks",
+    "Reproducible synthetic end-to-end installation check, compact diagnostic summaries and strict suite accounting",
+    "Evidence-scoped OKLCH palettes and optional signal/legend audit, preserving legacy replay",
+    "One-pass proof and offline usage accounting from user-specified event logs",
+    "Graph-derived composition choices, manuscript-language and formula accountability, legend coverage, concept-only generation and evidence verification.",
+    "Local evidence-backed subject and operation detection, adaptive visual marks and ranked spatial partitions, bound to method proposals",
+    "Agent-authored method figures with page and passage provenance, native vector expression, optional blueprint realization and mandatory independent review",
+    "Divergent method design with 6–10 evidence-anchored concepts, 3–4 native sketches, a blind board critique and replayable proof of selected features",
+    "Publication-width manuscript-matched lettering, independent label/prose review and reproducible OpenType outlines for short native labels",
+    "Full-page comparison of assembled figure sheets with their pinned source panels and two independent final-page reviews"
   ],
   "input_contract": {
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
@@ -98,7 +124,7 @@
             "x1",
             "y1"
           ],
-          "figure_pdf": "Path relative to the placement manifest or absolute",
+          "figure_pdf": "Path relative to the placement manifest or absolute. Static, single-page figure with no annotations, links or widgets.",
           "figure_sha256": "Required SHA-256 of the one-page figure PDF"
         }
       ],
@@ -106,7 +132,10 @@
     },
     "figure_review_contract_version": 2,
     "mechanism": "Coordinate-free source-derived nodes, dependencies, contribution paths and independent source inventory",
-    "blueprint": "Mechanism realization plus pre-layout art direction and semantic artwork reservations"
+    "blueprint": "Scientific bindings, art_direction, and explanation v1 (paths, alternatives, language, formulae, legend). Empty asset_slots allowed.",
+    "object_search": "PDF with selectable text and optional figure selector, or source-bound mechanism. Add both before using the planning study with design-options.",
+    "agent_story": "Source PDF, indexed body passages, free agent-authored story and SVG. No carrier or layout vocabulary required.",
+    "delivery_pages": "Declare page.json in delivery_pages for each figure sheet. Require whole_page for both readers."
   },
   "output_contract": {
     "deliverable_partitions": [
@@ -133,7 +162,9 @@
       "svg_validation.json",
       "geometry_audit.json",
       "optional figure.pptx",
-      "geometry_audit.endpoint_contacts and full endpoint grid in micro_crops.png"
+      "geometry_audit.endpoint_contacts and full endpoint grid in micro_crops.png",
+      "color_profile.json for bound color scenes",
+      "geometry_audit.asset_sha256 and optional PPTX hash"
     ],
     "preservation": [
       "preservation.json",
@@ -146,6 +177,35 @@
       "before_after.png",
       "mechanism.json, independent source_inventory and mechanism_review.json",
       "blueprint.json with scientific realization and reserved artwork; final completeness/path and whole-figure art reports"
+    ],
+    "exploration": [
+      "exploration.json",
+      "figure.svg",
+      "figure.pdf",
+      "figure.png",
+      "grey.png",
+      "alternatives.png"
+    ],
+    "agent_study": [
+      "reading.json",
+      "concepts.json",
+      "board/board.png",
+      "board/deck.json",
+      "critique.json",
+      "decision.json",
+      "story.json",
+      "method.svg",
+      "figure.pdf",
+      "figure.png",
+      "grey.png",
+      "report.json",
+      "editable.svg and lettering.json for native labels"
+    ],
+    "figure_sheet": [
+      "comparison.pdf",
+      "comparison.html",
+      "page.png",
+      "page.json"
     ]
   },
   "hard_blockers": [
@@ -172,6 +232,18 @@
     {
       "id": "incomplete_mechanism_or_unresolved_dependency",
       "action": "Hold the affected figure before layout; rebuild source obligations and complete contribution paths, then independently re-review."
+    },
+    {
+      "id": "untraceable_evidence_or_explanation",
+      "action": "Stop the affected figure for missing source data or images, unsafe generation, omitted signal legend or inconsistent design evidence. Never synthesize observations."
+    },
+    {
+      "id": "unverified_method_selection",
+      "action": "For new nontrivial method designs, reopen selection if a comparison, independent read, retained feature or matching v2 story is missing. Drafts cannot replace final reviews."
+    },
+    {
+      "id": "unreviewed_figure_sheet",
+      "action": "Reject new prose outside the approved artwork, modified output pages, and reviews without the delivered PDF and HTML. Leave original manuscript text untouched."
     }
   ],
   "boundaries": {

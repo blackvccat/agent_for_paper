@@ -1,6 +1,8 @@
 """Find caption-led blank rectangles on unmodified PDF pages."""
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+from functools import lru_cache
 import hashlib
 from io import BytesIO
 import json
@@ -10,20 +12,46 @@ from pathlib import Path
 import re
 import sys
 from tempfile import NamedTemporaryFile
+import unicodedata
 
 import fitz
 from PIL import Image, ImageDraw, __version__ as pillow_version
 
+from .pdf_patcher import annotation_rects, visible_rotation
 
-CAPTION = re.compile(r"^\s*(?:Figure|Fig\.)\s+(\d+)\s*[:：]\s*(.*)$", re.I)
+
+NUMBER = r"[A-Z]?\d+(?:[.-]\d+)*"
+CAPTION = re.compile(
+    rf"^\s*(?P<prefix>Figure|Fig\.?|图|圖)\s*(?P<number>{NUMBER})"
+    r"(?:\s*(?:[:。]|[.](?!\d)|[—–])\s*|\s+-\s+|(?P<space>\s+)|$)(?P<title>.*)$", re.I
+)
+REFERENCE = re.compile(rf"(?:\b(?:Figures?|Figs?\.?)|[图圖])\s*({NUMBER})(?!\d)", re.I)
+PROSE_START = re.compile(
+    r"^(?:所示|中|可[见知]|为|是|显示|表明|说明|展示|给出|描述|示出|列出|和图|与图|的|[，,。]|"
+    r"比较了|对比了|采用|使用|提出了|揭示了|分别|可以|反映了|呈现了)"
+)
 EXPERIMENT = re.compile(
     r"\b(experiment|results?|performance|accuracy|ablation|comparison|"
-    r"benchmark|distribution|convergence|sensitivity|runtime)\b", re.I
+    r"benchmark|distribution|convergence|sensitivity|runtime)\b|"
+    r"实验|结果|性能|精度|准确率|消融|对比|比较|基准|分布|收敛|敏感性|运行时间", re.I
 )
 METHOD = re.compile(
     r"\b(method|framework|architecture|pipeline|workflow|schematic|"
-    r"mechanism|illustration|overview|procedure|algorithm)\b", re.I
+    r"mechanism|illustration|overview|procedure|algorithm)\b|方法|框架|架构|结构|流程|示意|机理|机制|概览|算法", re.I
 )
+
+
+def _label(text):
+    match = CAPTION.match(unicodedata.normalize("NFKC", text))
+    if not match:
+        return None
+    if match["space"] and (match["prefix"] not in {"图", "圖"} or PROSE_START.match(match["title"])):
+        return None
+    return _number(match["number"])
+
+
+def _number(text):
+    return (text.lstrip("0") or "0") if text.isdecimal() else text.upper()
 
 
 def probe_tools():
@@ -54,16 +82,21 @@ def probe_tools():
 
 def _page_lines(page):
     blocks = page.get_text("dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)["blocks"]
+    rotation = visible_rotation(page)
     lines = []
     for block_id, block in enumerate(blocks):
         for line in block.get("lines", []):
-            text = "".join(span["text"] for span in line["spans"]).strip()
-            if text:
+            spans = line["spans"]
+            if any(span["text"].strip() for span in spans):
+                # Invisible OCR or suppressed author text is not caption
+                # evidence, but its complete bounds remain protected below.
+                visible = [span for span in spans if span.get("alpha", 255) > 0
+                           and span.get("char_flags", 16) & (16 | 32)]
                 lines.append({
-                    "text": text,
-                    "bbox": fitz.Rect(line["bbox"]) * page.rotation_matrix,
+                    "text": "".join(span["text"] for span in visible).strip(),
+                    "bbox": fitz.Rect(line["bbox"]) * rotation,
                     "block": block_id,
-                    "size": max(span["size"] for span in line["spans"]),
+                    "size": max(span["size"] for span in visible or spans),
                 })
     return lines
 
@@ -71,9 +104,9 @@ def _page_lines(page):
 def _captions(lines):
     captions = []
     consumed = set()
+    labels = [_label(line["text"]) for line in lines]
     for index, line in enumerate(lines):
-        match = CAPTION.match(line["text"])
-        if not match:
+        if not labels[index]:
             continue
         bounds = fitz.Rect(line["bbox"])
         accession = [line["text"]]
@@ -83,7 +116,8 @@ def _captions(lines):
             rect = following["bbox"]
             if (
                 following["block"] != line["block"]
-                or CAPTION.match(following["text"])
+                or not following["text"]
+                or labels[next_index]
                 or rect.y0 < bounds.y0
                 or rect.y0 - bounds.y1 > 0.7 * line["size"]
                 or abs(following["size"] - line["size"]) > 0.5
@@ -95,38 +129,32 @@ def _captions(lines):
             accession.append(following["text"])
             members.append(next_index)
         consumed.update(members)
-        captions.append((int(match.group(1)), " ".join(accession), bounds, members))
+        captions.append((labels[index], " ".join(accession), bounds, members))
     return captions, consumed
 
 
 def _line_samples(lines, width):
-    return [line["bbox"] for line in lines if line["bbox"].width >= width * 0.13]
-
-
-def _layout(page_rect, local_prose, peer_prose):
-    width = page_rect.width
     middle = width / 2
-    local = _line_samples(local_prose, width)
-    peer = _line_samples(peer_prose, width)
+    samples = [line["bbox"] for line in lines if line["bbox"].width >= width * 0.13]
+    return (
+        [r for r in samples if r.x1 < middle + 8 and r.x0 < width * 0.30],
+        [r for r in samples if r.x0 >= middle - 8 and r.x1 > width * 0.70],
+        [r for r in samples if r.width >= width * 0.42],
+        sum(r.x0 < middle - 20 and r.x1 > middle + 20 for r in samples),
+    )
 
-    def sides(samples):
-        left = [r for r in samples if r.x1 < middle + 8 and r.x0 < width * 0.30]
-        right = [r for r in samples if r.x0 >= middle - 8 and r.x1 > width * 0.70]
-        return left, right
 
-    left, right = sides(local)
-    all_left, all_right = sides(peer)
-    local_wide = [r for r in local if r.x0 < middle - 20 and r.x1 > middle + 20]
+def _layout(width, local_prose, peer_samples):
+    left, right, _, local_wide = _line_samples(local_prose, width)
+    all_left, all_right, useful = peer_samples
     # Some two-column pages start with a title or abstract across both columns.
     if (len(left) >= 2 and len(right) >= 2) or (
-        len(all_left) >= 3 and len(all_right) >= 3 and len(local_wide) < 3
+        len(all_left) >= 3 and len(all_right) >= 3 and local_wide < 3
     ):
-        left = left + all_left
-        right = right + all_right
-        x0 = min(rect.x0 for rect in left)
-        x3 = max(rect.x1 for rect in right)
-        x1 = max(rect.x1 for rect in left)
-        x2 = min(rect.x0 for rect in right)
+        x0 = max(0, min(rect.x0 for rect in all_left))
+        x3 = min(width, max(rect.x1 for rect in all_right))
+        x1 = max(rect.x1 for rect in all_left)
+        x2 = min(rect.x0 for rect in all_right)
         if x2 - x1 >= 5:
             # Mirroring the measured column starts recovers the column edge
             # even when the longest line stops short of the margin.
@@ -134,7 +162,6 @@ def _layout(page_rect, local_prose, peer_prose):
             x1 = min(x0 + left_width, x2 - 5)
             x3 = max(x3, min(x2 + left_width, width - x0))
             return {"left_column": (x0, x1), "right_column": (x2, x3), "full_width": (x0, x3)}
-    useful = [r for r in local + peer if r.width >= width * 0.42]
     left_edge = min((r.x0 for r in useful), default=width * 0.08)
     right_edge = max((r.x1 for r in useful), default=width * 0.92)
     if left_edge < width * 0.30:
@@ -144,9 +171,10 @@ def _layout(page_rect, local_prose, peer_prose):
 
 def _occupied(page, lines, ignore_white_redactions=False):
     obstacles = [line["bbox"] for line in lines]
+    rotation = visible_rotation(page)
     page_area = page.rect.width * page.rect.height
     for drawing in page.get_drawings():
-        rect = fitz.Rect(drawing["rect"]) * page.rotation_matrix
+        rect = fitz.Rect(drawing["rect"]) * rotation
         fill = drawing.get("fill")
         stroke = drawing.get("color")
         white_fill = bool(fill and min(fill) >= 0.99)
@@ -159,10 +187,11 @@ def _occupied(page, lines, ignore_white_redactions=False):
         stroke_half = max(0.25, (drawing.get("width") or 0) / 2)
         rect += (-stroke_half, -stroke_half, stroke_half, stroke_half)
         obstacles.append(rect)
-    obstacles.extend(fitz.Rect(info["bbox"]) * page.rotation_matrix for info in page.get_image_info())
+    obstacles.extend(fitz.Rect(info["bbox"]) * rotation for info in page.get_image_info())
     obstacles.extend(link["from"] for link in page.get_links() if "from" in link)
-    obstacles.extend(annot.rect * page.rotation_matrix for annot in page.annots() or ())
-    obstacles.extend(widget.rect * page.rotation_matrix for widget in page.widgets() or ())
+    obstacles.extend(annotation_rects(page))
+    obstacles.extend(annot.rect * rotation for annot in page.annots() or ())
+    obstacles.extend(widget.rect * rotation for widget in page.widgets() or ())
     return obstacles
 
 
@@ -190,7 +219,8 @@ def _visible_blank(page, rect, dpi=144):
     image = page.get_pixmap(
         matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, clip=clip
     )
-    return min(image.samples, default=0) == 255
+    raster = Image.frombytes("RGB", (image.width, image.height), image.samples)
+    return all(low == 255 for low, _ in raster.getextrema())
 
 
 def _choose_roi(page, caption, layout, obstacles, padding):
@@ -211,7 +241,7 @@ def _choose_roi(page, caption, layout, obstacles, padding):
         else:
             candidates = [(side, column)]
     for lane, roi in candidates:
-        if roi is not None and _visible_blank(page, roi):
+        if roi is not None and all(_visible_blank(page, roi, dpi) for dpi in (144, 300)):
             return lane, roi, None
     return None, None, "No verified blank rectangle above the original caption at the inferred column width"
 
@@ -227,6 +257,53 @@ def _reading_key(layout, rect):
 
 def _coords(rect):
     return [round(value, 4) for value in rect]
+
+
+def _layouts(pages):
+    # All local lines also occur in the corresponding peer set. Retain only
+    # its extreme edges and the count thresholds needed by the layout rule.
+    @lru_cache(maxsize=None)
+    def peer_samples(width):
+        lines = (line for _, _, body, w in pages if abs(w - width) <= 0.1 for line in body)
+        groups = _line_samples(lines, width)
+        return tuple(group if len(group) <= 3 else [
+            min(group, key=lambda r: r.x0), max(group, key=lambda r: r.x1), group[0]
+        ] for group in groups[:3])
+
+    return [_layout(width, prose, peer_samples(width)) for _, _, prose, width in pages]
+
+
+def _reference_index(pages, layouts):
+    """Sort and scan each prose line once, keeping nearby text in its own column."""
+    references = defaultdict(list)
+    for index, ((_, _, body, _), layout) in enumerate(zip(pages, layouts), 1):
+        body.sort(key=lambda line: _reading_key(layout, line["bbox"]))
+        for i, line in enumerate(body):
+            text = unicodedata.normalize("NFKC", line["text"])
+            numbers = {_number(m[1]) for m in REFERENCE.finditer(text)}
+            if not numbers:
+                continue
+            key = _reading_key(layout, line["bbox"])
+            context = " ".join(
+                entry["text"] for entry in body[max(0, i - 1):i + 2]
+                if "left_column" not in layout or _reading_key(layout, entry["bbox"])[0] == key[0]
+            )
+            for number in numbers:
+                references[number].append(((index, key), {
+                    "page": index, "text": context, "bbox_pt": _coords(line["bbox"]),
+                }))
+    return references
+
+
+def _neighbors(prose, layout, bounds):
+    key = _reading_key(layout, bounds)
+    if "left_column" in layout and key[0] != 1:
+        prose = [line for line in prose if _reading_key(layout, line["bbox"])[0] in (1, key[0])]
+    prose = sorted(prose, key=lambda line: line["bbox"].y0)
+    return {
+        "above": [line["text"] for line in prose if line["bbox"].y1 <= bounds.y0][-2:],
+        "below": [line["text"] for line in prose if line["bbox"].y0 >= bounds.y1][:2],
+    }
 
 
 def _write(path, payload):
@@ -248,10 +325,11 @@ def _preview(page, results, destination):
     draw = ImageDraw.Draw(overlay)
     for item in results:
         draw.rectangle(tuple(x * scale for x in item["caption_bbox_pt"]), outline="#a05318", width=2)
-        roi = item["roi"]
+        roi = item["roi"] or item.get("review_candidate_roi")
         if roi:
             box = tuple(x * scale for x in roi["rect_pt"])
-            draw.rectangle(box, fill=(62, 146, 125, 35), outline="#188569", width=2)
+            color = (62, 146, 125) if item["roi"] else (195, 74, 42)
+            draw.rectangle(box, fill=(*color, 35), outline=color, width=2)
             draw.text((box[0] + 4, box[1] + 4), item["figure_id"], fill="#123d32")
     png = BytesIO()
     Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB").save(png, format="PNG")
@@ -269,7 +347,8 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
         "source": str(source),
         "source_sha256": source_sha256,
         "coordinates": "1-based page index; visible-page upper-left origin; pt",
-        "label_pattern": "Figure N: or Fig. N:",
+        "label_pattern": "Figure, Fig., 图 or 圖 with numeric, chapter or supplementary labels",
+        "textless_pages": [],
         "padding_pt": padding_pt,
         "tools": probe_tools() if tools is None else tools,
         "figures": [],
@@ -288,13 +367,14 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
         pages = []
         for page in document:
             lines = _page_lines(page)
+            if not any(line["text"] for line in lines):
+                report["textless_pages"].append(page.number + 1)
             captions, consumed = _captions(lines)
-            prose = [line for i, line in enumerate(lines) if i not in consumed]
+            prose = [line for i, line in enumerate(lines) if line["text"] and i not in consumed]
             pages.append((lines, captions, prose, page.rect.width))
-        layouts = []
-        for page, (_, _, prose, width) in zip(document, pages):
-            peer_prose = [line for _, _, body, w in pages if abs(w - width) <= 0.1 for line in body]
-            layouts.append(_layout(page.rect, prose, peer_prose))
+        layouts = _layouts(pages)
+        references = _reference_index(pages, layouts)
+        counts = Counter(number for _, captions, _, _ in pages for number, *_ in captions)
         out_dir.mkdir(parents=True, exist_ok=True)
         for page, (lines, captions, prose, _), layout in zip(document, pages, layouts):
             if not captions:
@@ -309,17 +389,9 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
                     if redaction_obstacles is None:
                         redaction_obstacles = _occupied(page, lines, ignore_white_redactions=True)
                     candidate_col, candidate_rect, _ = _choose_roi(page, bounds, layout, redaction_obstacles, padding_pt)
-                refs = []
-                matcher = re.compile(r"\b(?:Figures?|Figs?\.)\s+" + str(number) + r"(?!\d|\.\d)", re.I)
                 caption_key = (page.number + 1, _reading_key(layout, bounds))
-                for index, ((_, _, body, _), reference_layout) in enumerate(zip(pages, layouts), 1):
-                    body = sorted(body, key=lambda line: _reading_key(reference_layout, line["bbox"]))
-                    for line_index, line in enumerate(body):
-                        if matcher.search(line["text"]):
-                            line_key = (index, _reading_key(reference_layout, line["bbox"]))
-                            position = "before" if line_key < caption_key else "after"
-                            text = " ".join(entry["text"] for entry in body[max(0, line_index - 1):line_index + 2])
-                            refs.append({"page": index, "position": position, "text": text, "bbox_pt": _coords(line["bbox"])})
+                refs = [dict(entry, position="before" if key < caption_key else "after")
+                        for key, entry in references.get(number, ())]
                 hint = "method_derivable" if METHOD.search(caption) and not EXPERIMENT.search(caption) else "blocked_missing_data"
                 item = {
                     "figure_id": f"Figure {number}",
@@ -330,10 +402,7 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
                     "roi": None,
                     "slot_status": "verified_blank" if rect is not None else "requires_slot_review",
                     "reference_context": refs,
-                    "caption_neighbors": {
-                        "above": [line["text"] for line in prose if line["bbox"].y1 <= bounds.y0][-2:],
-                        "below": [line["text"] for line in prose if line["bbox"].y0 >= bounds.y1][:2],
-                    },
+                    "caption_neighbors": _neighbors(prose, layout, bounds),
                     "triage_hint": hint,
                     "triage_requires_context_and_data_review": True,
                 }
@@ -353,6 +422,9 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
                             "width_pt": round(cvals[2] - cvals[0], 4), "height_pt": round(cvals[3] - cvals[1], 4),
                             "note": "Visually pure-white (255) region covered by a white redaction rectangle; confirm visually before locking ROI.",
                         }
+                if counts[number] > 1:
+                    item["slot_status"] = "requires_slot_review"
+                    item["slot_issue"] = "Repeated figure number needs unique identification before placement"
                 page_results.append(item)
                 report["figures"].append(item)
             for i, first in enumerate(page_results):
@@ -360,18 +432,13 @@ def survey_pdf(source, out_dir, padding_pt=2.0, tools=None):
                     if first["roi"] and second["roi"] and fitz.Rect(first["roi"]["rect_pt"]).intersects(fitz.Rect(second["roi"]["rect_pt"])):
                         first["slot_status"] = second["slot_status"] = "requires_slot_review"
                         first["slot_issue"] = second["slot_issue"] = "Proposed rectangles overlap"
+            for item in page_results:
+                if item["slot_status"] != "verified_blank" and item["roi"]:
+                    item["review_candidate_roi"], item["roi"] = item["roi"], None
             preview_name = f"survey-page-{page.number + 1:03d}.png"
             _preview(page, page_results, out_dir / preview_name)
             for item in page_results:
                 item["preview"] = preview_name
-    seen = {}
-    for figure in report["figures"]:
-        seen.setdefault(figure["figure_id"], []).append(figure)
-    for group in seen.values():
-        if len(group) > 1:
-            for figure in group:
-                figure["slot_status"] = "requires_slot_review"
-                figure["slot_issue"] = "Repeated figure number needs unique identification before placement"
     if hashlib.sha256(source.read_bytes()).hexdigest() != source_sha256:
         raise ValueError("Input PDF changed during survey")
     payload = json.dumps(report, ensure_ascii=False, indent=2) + "\n"

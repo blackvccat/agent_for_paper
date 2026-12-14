@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,6 +64,22 @@ class Typography(unittest.TestCase):
         self.assertEqual(fixed['status'],'pass',fixed['violations'])
         self.assertEqual(fixed['connector_metrics']['endpoint_contacts'][0]['source_ink_gap_pt_1440dpi'],0)
 
+    def test_only_visible_text_and_all_nested_labels(self):
+        manuscript = self.root / "ocr.pdf"
+        with fitz.open() as doc:
+            page = doc.new_page()
+            page.insert_text((15,30), "Printed title", fontname="tiro", fontsize=10)
+            page.insert_text((15,45), "Hidden text " * 8, fontname="helv", fontsize=7, render_mode=3)
+            doc.save(manuscript)
+        style = st.match(manuscript)
+        self.assertEqual((style["profile"],style["body_pt"]), ("times",10))
+        eq = dict(id="x",type="math",text="x")
+        label = dict(id="caption",type="text",text="Label")
+        scene = dict(groups=[dict(id="container",objects=[dict(type="box",id="box",objects=[label,eq])])])
+        st.apply_style(scene,style)
+        self.assertEqual(eq["latex"], "x")
+        self.assertEqual(label["font_size"], 8.5)
+
     def test_distinct_manuscript_families(self):
         self.assertEqual(st.match(self.pdf)['profile'],'times')
         for key,expected in [('SourceSans3-Regular','sans'),('STIXTwoText-Regular','stix'),
@@ -84,9 +101,75 @@ class Typography(unittest.TestCase):
 
     def test_reject_nonmath_and_unbounded_input(self):
         for raw in [r'\input{file}',r'\directlua{a}',r'\begin{document}',r'\end{document}',
+                    r'\begin{cases}x\end{matrix}',r'\begin{aligned}x',r'\end{matrix}',None,
                     r'\csname foo\endcsname',r'a^^41',r'x$ab',r'\def\x{a}',r'x%y','a'*2049]:
-            with self.subTest(raw=raw[:30]),self.assertRaises(ValueError):
+            with self.subTest(raw=str(raw)[:30]),self.assertRaises(ValueError):
                 st.formula({'id':'eq','latex':raw})
+
+    def test_bound_faces_and_evidence(self):
+        style=st.match(self.pdf,engine='mathtext')
+        for change in [dict(title='SourceSans3'),dict(math='lmroman10-regular'),
+                       dict(fallback=True),dict(source_sha256='stale'),dict(schema=True)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                st.Typesetter({**style,**change},[])
+        with self.assertRaisesRegex(ValueError,'different source'):
+            st.apply_style({'color_profile':{'evidence':{'source_sha256':'0'*64}}},style)
+        scene=st.apply_style({'objects':[dict(type='text',id='heading',font_role='title')]},style)
+        self.assertEqual(scene['objects'][0]['font_size'],10)
+        with self.assertRaisesRegex(ValueError,'weight'):
+            st.Typesetter(style,[]).lettering(dict(id='x',weight=300))
+
+    def test_external_cache_checked_against_inputs_and_expression(self):
+        # A synthetic engine plus a deterministic model of kpathsea resolution.
+        exe=self.root/'lualatex'
+        locator=self.root/'kpsewhich'
+        for binary in (exe,locator):
+            binary.write_bytes(b'test')
+            binary.chmod(0o700)
+        names=['lualatex.fmt','article.cls','amsmath.sty','unicode-math.sty',
+               'unicode-math-luatex.sty','fontspec.sty','luaotfload.lua']
+        inputs=[str(self.root/n) for n in names]
+        for name in inputs:
+            Path(name).write_bytes(b'original')
+        resolved=subprocess.CompletedProcess([],0,stdout='\n'.join(inputs).encode())
+        style=st.match(self.pdf)
+        objects=[dict(id=i,type='math',latex=i[0]) for i in ['x','x-copy','y']]
+        def compile_batch(_exe,_env,_files,expressions):
+            return [dict(glyphs=[['M0 0L1 0L1 1Z',[size,0,0,-size,0,0],raw]],
+                         rules=[],fonts=['test']) for raw,size in expressions],inputs
+        def check(hits,status='verified'):
+            records,info=st.compile_formulas(objects,style)
+            self.assertEqual((info['unique'],info['hits'],info['misses'],info['cache_status']),
+                             (2,hits,2-hits,status))
+            self.assertEqual(records['x'],records['x-copy'])
+            self.assertEqual(records['y']['glyphs'][0][-1],'y')
+        with patch.object(st,'runtime',return_value=(str(exe),{})), \
+                patch.object(st,'_compile',side_effect=compile_batch) as compile_mock, \
+                patch.object(st.subprocess,'run',return_value=resolved) as probe:
+            check(0)
+            check(2)
+            self.assertEqual(compile_mock.call_count,1)
+            self.assertEqual(probe.call_count,2)
+            a,b=(self.root/'cache').glob('*.json')
+            a.write_bytes(b.read_bytes())
+            check(1)
+            a.write_text('{')
+            check(1)
+            payload=json.loads(a.read_bytes())
+            del payload['hash']
+            payload['result']['glyphs'][0][1]=[12]
+            st._save_cache(a,payload)
+            check(1)
+            Path(inputs[2]).write_text('package changed')
+            check(0)
+            check(2)
+            resolved.stdout=resolved.stdout.replace(b'amsmath.sty',b'other/amsmath.sty')
+            check(0,'unverified_dependencies')
+            probe.side_effect=subprocess.TimeoutExpired([],10)
+            check(0,'unverified_dependencies')
+            locator.unlink()
+            check(0,'unverified_dependencies')
+            self.assertEqual(len(list((self.root/'cache').iterdir())),2)
 
     def test_font_hash_missing_glyph_and_disabled_runtime(self):
         s=st.apply_style(self.s,st.match(self.pdf))
@@ -120,10 +203,11 @@ class Typography(unittest.TestCase):
     @unittest.skipUnless(st.runtime()[0],'LuaLaTeX unavailable')
     def test_real_math_and_cache(self):
         st.apply_style(self.s,st.match(self.pdf,'stix'))
-        self.s['objects'][1].update(latex=r'$\displaystyle\frac{a}{b}+\sqrt{x^2}+\begin{pmatrix}1&2\\3&4\end{pmatrix}$')
+        self.s['objects'][1].update(latex=r'$\displaystyle\frac{a}{b}+\sqrt{x^2}+\begin{pmatrix}1&2\\3&4\end{pmatrix}+\mathbf{v}+\textbf{A}$')
         pre=measure_scene_typography(self.save())
         self.assertEqual(pre['status'],'pass',pre['issues'])
         self.assertEqual(pre['typography']['formula_cache']['misses'],1)
+        self.assertTrue(any('bold' in key.lower() for key in pre['typography']['formula_cache']['fonts']))
         r=render_scene(self.scene,self.root/'full',export_pptx=True)
         self.assertEqual(r['status'],'pass',r['violations'])
         if Path(st.runtime()[0]).is_relative_to(st.ENGINE):

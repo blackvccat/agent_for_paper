@@ -236,6 +236,16 @@ class MechanismTests(unittest.TestCase):
         self.assertEqual(res['status'],'fail')
         self.assertTrue(any(i['code']=='math_glyph_below_minimum' and i['id']=='bad_math' for i in res['issues']))
 
+    def test_scientific_limits_are_one_way(self):
+        for key, value in {"max_connector_bends":3,"min_parallel_gap_pt":0,"min_text_pt":7.8,
+                           "max_group_radius_pt":9,"min_math_pt":False,"min_connector_length_pt":11,
+                           "max_head_ratio":.37,"min_arrowhead_pt":2,"min_bend_segment_pt":-1}.items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError,key):
+                save(self.base/"weaker.json", {**self.scene,key:value})
+                validate_scene_contract(self.base/"weaker.json")
+        save(self.base/"stricter.json", {**self.scene, "max_connector_bends":1, "min_parallel_gap_pt":7})
+        validate_scene_contract(self.base/"stricter.json")
+
     def test_placeholder_allowed_for_skeleton_but_not_final(self):
         self.scene['objects'][0]['type']='icon';self.refresh();validate_scene_contract(self.base/'scene.json')
         with self.assertRaisesRegex(ValueError,'still a placeholder'):validate_scene_contract(self.base/'scene.json',final=True)

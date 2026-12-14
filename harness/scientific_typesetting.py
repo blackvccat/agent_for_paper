@@ -5,6 +5,7 @@ from collections import Counter
 from functools import lru_cache
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -30,17 +31,60 @@ MATH = re.compile(r'cm(mi|sy|ex)|ms[ab]m|math|symbol|^cmsl|^lm(mi|sy)', re.I)
 
 
 def sha(p):
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with Path(p).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024*1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _family(name):
+    for pattern, family in [('libertin','libertinus'), ('stix','stix'),
+                            ('computer.?modern|latin.?modern|^cm|^lm|^ms[ab]m','modern'),
+                            ('times|nimbusrom|termes|newtx','times'),
+                            ('arial|helvet|nimbussan|sourcesans|heros|calibri','sans')]:
+        if re.search(pattern, name, re.I):
+            return family
+
+
+def _check_style(style):
+    if (not isinstance(style,dict) or type(style.get('schema')) is not int or
+            style.get('schema')!=1 or style.get('manifest_sha256')!=sha(INDEX)):
+        raise ValueError('Font catalog changed. Re-run match-style and review the figure.')
+    if style.get('engine') not in ('lualatex','mathtext'):
+        raise ValueError('Unknown math engine')
+    if not isinstance(style.get('source_sha256'),str) or not re.fullmatch('[0-9a-f]{64}',style['source_sha256']):
+        raise ValueError('Invalid match-style source fingerprint')
+    try:
+        requested=style['requested']
+        automatic=requested=='auto'
+        body=_family(style['body_evidence'][0][0]) if style['body_evidence'] else None
+        maths=_family(style['math_evidence'][0][0]) if style['math_evidence'] else None
+        profile=(body or 'times') if automatic else requested
+        title,label,math_face=PROFILES[profile]
+        if automatic and maths:
+            math_face=PROFILES[maths][2]
+        if ((style['profile'],style['title'],style['label'],style['math'])==(profile,title,label,math_face)
+                and style['fallback'] is (automatic and not body)
+                and style['math_inferred_from_body'] is (automatic and not maths)):
+            return
+    except (KeyError,IndexError,TypeError):
+        pass
+    raise ValueError('Font profile and manuscript evidence disagree. Re-run match-style.')
 
 
 def match(source, profile='auto', engine='lualatex'):
     """Count printed characters, not PDF font object entries or span fragments."""
     normal, equations, sizes = Counter(), Counter(), Counter()
     with fitz.open(source) as doc:
+        if not doc.is_pdf or doc.needs_pass or not len(doc):
+            raise ValueError('match-style requires a readable, nonempty PDF')
         for page in doc:
             for block in page.get_text('dict', flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)['blocks']:
                 for line in block.get('lines', []):
                     for s in line['spans']:
+                        if not s.get("alpha", 255) or not (s.get("char_flags", 16) & 24):
+                            continue  # Invisible OCR must not determine the printed style.
                         name = re.sub(r'^[A-Z]{6}\+', '', s['font'])
                         n = sum(c.isalpha() for c in s['text'])
                         if MATH.search(name):
@@ -50,41 +94,49 @@ def match(source, profile='auto', engine='lualatex'):
                             sizes[round(s['size'],1)] += n
     dominant = next(iter(dict(normal.most_common(1))), '')
     maths = next(iter(dict(equations.most_common(1))), '')
-    def identify(name):
-        for pattern, family in [('libertin','libertinus'), ('stix','stix'),
-                                ('computer.?modern|latin.?modern|^cm|^lm|^ms[ab]m','modern'),
-                                ('times|nimbusrom|termes|newtx','times'),
-                                ('arial|helvet|nimbussan|sourcesans|heros|calibri','sans')]:
-            if re.search(pattern, name, re.I):
-                return family
-        return None
-    detected = identify(dominant)
+    detected = _family(dominant)
     choice = (detected or 'times') if profile=='auto' else profile
     title, label, math_face = PROFILES[choice]
-    if profile=='auto' and identify(maths):
-        math_face = PROFILES[identify(maths)][2]
+    if profile=='auto' and _family(maths):
+        math_face = PROFILES[_family(maths)][2]
     return dict(schema=1, source_sha256=sha(source), manifest_sha256=sha(INDEX),
                 requested=profile, profile=choice, engine=engine, title=title, label=label,
                 math=math_face, body_pt=sizes.most_common(1)[0][0] if sizes else None,
                 body_evidence=normal.most_common(4), math_evidence=equations.most_common(4),
                 fallback=not detected and profile=='auto',
-                math_inferred_from_body=not identify(maths) and profile=='auto')
+                math_inferred_from_body=not _family(maths) and profile=='auto')
 
 
 def apply_style(scene, style):
+    _check_style(style)
+    if 'color_profile' in scene:
+        if scene['color_profile']['evidence']['source_sha256']!=style['source_sha256']:
+            raise ValueError('Color and typography refer to different source PDFs')
+        if scene.get('typography')!=json.loads(json.dumps(style)):
+            raise ValueError('Apply match-style before match-color, then bind colors again')
     scene['typography'] = style
-    for o in scene.get('objects', []):
+    def descendants(parent):
+        for field in ("groups", "objects"):
+            for row in parent.get(field, []):
+                if field == "groups" or row["type"] in ("group_panel", "box"):
+                    yield from descendants(row)
+                else:
+                    yield row
+    for o in descendants(scene):
         if o['type']=='text':
             serif = o.get('font_family') in ('Times','serif')
             heading = is_heading(o, serif)
             o.setdefault('font_role', 'title' if heading else 'label')
-            o.setdefault('font_size', 10 if heading else 8.5)
+            o.setdefault('font_size', 10 if o['font_role']=='title' else 8.5)
         elif o['type']=='math':
             if 'text' in o:
                 if 'latex' in o and o['latex'] != o['text']:
                     raise ValueError('Conflicting math fields: '+o['id'])
                 o['latex'] = o.pop('text')
             o.setdefault('font_size', 9.2)
+    if 'color_profile' in scene:
+        from .scientific_color import validate
+        validate(scene)
     return scene
 
 
@@ -108,15 +160,17 @@ def face(prefix, bold=False):
 def runtime():
     private = next(ENGINE.glob('bin/*/lualatex'), None)
     exe = os.environ.get('PAPER_FIGURE_LUALATEX') or private or shutil.which('lualatex')
-    if not exe or not os.access(exe,os.X_OK):
+    if not exe or not Path(exe).is_file() or not os.access(exe,os.X_OK):
         return None, {}
+    # Keep the executable name (often a luahbtex symlink) when changing cwd.
+    exe = Path(exe).absolute()
     env = {**os.environ, 'openin_any':'p', 'openout_any':'p', 'shell_escape':'f',
            'SOURCE_DATE_EPOCH':'1577836800', 'LC_ALL':'en_US.UTF-8' if os.sys.platform=='darwin' else 'C.UTF-8'}
     if Path(exe)==private:
         dist,var=str(ENGINE/'texmf-dist'),str(ENGINE/'texmf-var')
         env.update(TEXMFROOT=str(ENGINE), TEXMFDIST=dist, TEXMFVAR=var, TEXMFSYSVAR=var,
                    TEXMFCACHE=var, TEXMFHOME=str(ENGINE/'texmf-local'), TEXMFCNF=dist+'/web2c',
-                   TEXMF=var+os.pathsep+dist,PATH=str(private.parent)+os.pathsep+env['PATH'])
+                   TEXMF=var+os.pathsep+dist,PATH=str(private.parent)+os.pathsep+env.get('PATH',os.defpath))
     return str(exe),env
 
 
@@ -140,7 +194,10 @@ ENV = r'(?:matrix|pmatrix|bmatrix|vmatrix|Vmatrix|cases|aligned|gathered)'
 
 
 def formula(o):
-    raw = o.get('latex',o.get('text','')).strip()
+    raw = o.get('latex',o.get('text',''))
+    if not isinstance(raw,str):
+        raise ValueError('Expected a math expression: '+o['id'])
+    raw = raw.strip()
     if 'text' in o and 'latex' in o and o['text']!=o['latex']:
         raise ValueError('Conflicting formula fields')
     if raw.startswith('$') and raw.endswith('$'):
@@ -158,13 +215,20 @@ def formula(o):
             raise ValueError('Unsupported math command '+token[:40])
     if stack or raw.endswith('\\'):
         raise ValueError('Unbalanced formula')
-    stripped = re.sub(r'\\(?:begin|end)\{'+ENV+r'\}', '',raw)
-    if re.search(r'\\(?:begin|end)\b',stripped):
-        raise ValueError('Unsupported math environment')
-    size = float(o.get('font_size',9.2))
-    if not 1 <= size <= 120:
+    for command in re.finditer(r'\\(begin|end)\b(?:\{('+ENV+r')\})?',raw):
+        name=command[2]
+        if not name:
+            raise ValueError('Unsupported math environment')
+        if command[1]=='begin':
+            stack.append(name)
+        elif not stack or stack.pop()!=name:
+            raise ValueError('Unbalanced math environment')
+    if stack:
+        raise ValueError('Unbalanced math environment')
+    size = o.get('font_size',9.2)
+    if type(size) not in (int,float) or not 1 <= size <= 120:
         raise ValueError('Invalid formula size')
-    return raw,size
+    return raw,float(size)
 
 
 def _path(draw, transform):
@@ -199,7 +263,7 @@ class Lettering:
     def run(self, line, size):
         for ch in line:
             name = self.cmap.get(ord(ch))
-            if not name:
+            if not name or name=='.notdef':
                 raise ValueError(f'{self.name} has no glyph U+{ord(ch):04X}')
             g = self.glyphs[name]
             yield ch,g,g.width*size/self.em
@@ -231,7 +295,7 @@ def _extract(page):
         if len(mat)!=6 or mat[1] or mat[2] or mat[0]<=0:
             raise ValueError('Unsupported TeX glyph transform')
         uses.append([defs[key],mat,g.get('data-text','')])
-    if not uses:
+    if not uses or any(not path and not ch.isspace() for path,_,ch in uses):
         raise ValueError('Formula has no printable glyphs')
     rules=[]
     for r in page.get_drawings():
@@ -252,28 +316,106 @@ def _compile(exe,env,files,expressions):
     with tempfile.TemporaryDirectory(prefix='figure-tex-') as td:
         cwd=Path(td)
         for file in files:
-            shutil.copyfile(file,cwd/file.name)
+            shutil.copy2(file,cwd/file.name)
         body = [r'\documentclass{article}',r'\usepackage{amsmath,unicode-math}',
-                r'\setmainfont{'+files[0].name+'}', r'\setmathfont{'+files[1].name+'}',
+                r'\setmainfont[BoldFont='+files[2].name+']{'+files[0].name+'}',
+                r'\setmathfont{'+files[1].name+'}',
                 r'\pagestyle{empty}\setlength{\textwidth}{2000bp}\begin{document}']
         for raw,size in expressions:
             body.append(r'\noindent\fontsize{'+format(size,'.5f')+r'bp}{14bp}\selectfont\hbox{$'+raw+r'$}\par\newpage')
         body.append(r'\end{document}')
         (cwd/'body.tex').write_text('\n'.join(body),encoding='utf-8')
         try:
-            proc=subprocess.run([exe,'--no-shell-escape','--halt-on-error','--interaction=nonstopmode','body.tex'],
+            proc=subprocess.run([exe,'--no-shell-escape','--halt-on-error','--interaction=nonstopmode',
+                                 '--recorder','body.tex'],
                                 cwd=cwd,env=env,timeout=80,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT)
         except subprocess.TimeoutExpired as error:
             raise ValueError('LuaLaTeX time limit exceeded') from error
         log=proc.stdout.decode('utf-8','replace')
-        if proc.returncode or 'Missing character:' in log:
-            i=log.find('Missing character:')
-            raise ValueError('LuaLaTeX failed: '+(log[i:i+180] if i>=0 else log[-650:]))
+        if (cwd/'body.log').exists():
+            log+='\n'+(cwd/'body.log').read_text(encoding='utf-8',errors='replace')
+        warning=re.search(r'Missing character:|LaTeX Font Warning: Font shape|defaults substituted',log)
+        if proc.returncode or warning:
+            raise ValueError('LuaLaTeX failed for '+str(len(expressions))+' formula(s): '+
+                             (log[warning.start():warning.start()+220] if warning else log[-650:]))
         with fitz.open(cwd/'body.pdf') as doc:
             if len(doc)!=len(expressions):
                 raise ValueError('Formula count mismatch')
-            return [_extract(p) for p in doc]
+            return [_extract(p) for p in doc],_recorded_inputs(cwd,files)
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+def _recorded_inputs(cwd,files):
+    """Recorder paths are evidence only after checking kpathsea resolves the same inputs."""
+    local={'body.tex','body.aux',*(f.name for f in files)}
+    inputs=set()
+    try:
+        for row in (cwd/'body.fls').read_text(encoding='utf-8').splitlines():
+            if not row.startswith('INPUT '):
+                continue
+            path=Path(row[6:])
+            if path.parent in (Path('.'),cwd) and path.name in local:
+                continue
+            if not path.is_absolute():
+                return []
+            inputs.add(str(path))
+    except (OSError,ValueError):
+        return []
+    return sorted(inputs)
+
+
+def _verified_inputs(locator,env,inputs):
+    """One isolated lookup for a batch, including newly shadowed packages."""
+    if not locator or not inputs or len(inputs)>512:
+        return None
+    try:
+        paths={Path(s) for s in inputs}
+        if not all(p.is_absolute() and p.name and not p.name.startswith('-') for p in paths):
+            return None
+        # luaotfload also opens its own generated font cache directly.
+        searched={p for p in paths if 'luatex-cache' not in p.parts}
+        names={p.name for p in searched}
+        required={'lualatex.fmt','article.cls','amsmath.sty','unicode-math.sty',
+                  'unicode-math-luatex.sty','fontspec.sty','luaotfload.lua'}
+        if not required<=names:
+            return None
+        with tempfile.TemporaryDirectory(prefix='figure-kpse-') as td:
+            probe=subprocess.run([str(locator),'--progname=lualatex','--engine=luahbtex',*sorted(names)],
+                                 env=env,cwd=td,timeout=10,stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        found={Path(s) for s in probe.stdout.decode().splitlines()}
+        if probe.returncode or found!=searched or not all(p.is_file() for p in paths):
+            return None
+        return _digest({str(p):sha(p) for p in paths})
+    except (OSError,TypeError,ValueError,subprocess.TimeoutExpired):
+        return None
+
+
+def _valid_result(value):
+    def numbers(values,n):
+        return isinstance(values,list) and len(values)==n and all(type(x) in (int,float) and math.isfinite(x) for x in values)
+    return (all(isinstance(value[k],list) for k in ('glyphs','fonts','rules')) and
+            bool(value['glyphs']) and bool(value['fonts']) and
+            all(isinstance(f,str) and f for f in value['fonts']) and
+            all(isinstance(path,str) and isinstance(ch,str) and numbers(mat,6) and
+                mat[0]>0 and not mat[1] and not mat[2] and
+                ((path.startswith('M') and _glyph(path).value) or (not path and ch.isspace()))
+                for path,mat,ch in value['glyphs']) and all(numbers(rule,4) for rule in value['rules']))
+
+
+def _save_cache(path,payload):
+    data=dict(payload,hash=_digest(payload))
+    tmp=tempfile.NamedTemporaryFile(dir=path.parent,delete=False,mode='w')
+    try:
+        with tmp:
+            json.dump(data,tmp,allow_nan=False)
+        os.replace(tmp.name,path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
 
 def compile_formulas(objects,style):
@@ -283,39 +425,53 @@ def compile_formulas(objects,style):
     exe,env=runtime()
     if not exe:
         raise ValueError('Install LuaLaTeX + unicode-math or explicitly select mathtext for drafts')
-    files=[font_path(face(style['title'])),font_path(style['math'])]
+    files=[font_path(face(style['title'])),font_path(style['math']),font_path(face(style['title'],True))]
     cache=Path(os.environ.get('PAPER_FIGURE_MATH_CACHE',ROOT/'.workflow/formula-cache'))
-    cache.mkdir(parents=True,exist_ok=True)
-    identity=[sha(__file__),sha(exe),fitz.VersionBind,style['manifest_sha256'],*[sha(f) for f in files]]
-    if Path(exe).is_relative_to(ENGINE):
-        identity.extend([sha(ENGINE/'texmf-var/lualatex.fmt'),
-                         sha(ENGINE/'texmf-dist/tex/latex/unicode-math/unicode-math-luatex.sty')])
-    else:
-        # An arbitrary external TeX tree has no reproducible format/package lock.
-        # Disable cross-run cache hits rather than recycling a stale formula.
-        identity.append(os.urandom(16).hex())
-    def target(key):
-        return cache/(hashlib.sha256(json.dumps([identity,key]).encode()).hexdigest()+'.json')
+    locator=Path(exe).with_name('kpsewhich')
+    if not locator.is_file() or not os.access(locator,os.X_OK):
+        locator=None
+    engine_hash=sha(exe)
+    config={k:v for k,v in env.items() if k.startswith(('TEX','LUA','KPSE','OSFONT','FONTCONFIG'))
+            or k in ('HOME','PATH','XDG_CONFIG_HOME','XDG_CACHE_HOME')}
+    identity=[sha(__file__),exe,engine_hash,sha(locator) if locator else None,config,
+              fitz.VersionBind,fitz.VersionFitz,style['manifest_sha256'],*[sha(f) for f in files]]
     unique=dict.fromkeys(keys.values())
+    targets={key:cache/(_digest([identity,key])+'.json') for key in unique}
+    verified={}
     pending=[]
-    for key in unique:
+    for key,path in targets.items():
         try:
-            record=json.loads(target(key).read_bytes())
-            if record['hash']==hashlib.sha256(json.dumps(record['result']).encode()).hexdigest():
-                unique[key]=record['result']
-        except (OSError,ValueError,KeyError,TypeError):
+            if locator and path.is_file():
+                record=json.loads(path.read_bytes())
+                if (record.pop('hash')==_digest(record) and record['id']==path.stem and
+                        _valid_result(record['result'])):
+                    inputs=tuple(record['inputs'])
+                    if inputs not in verified:
+                        verified[inputs]=_verified_inputs(locator,env,inputs)
+                    if verified[inputs] and verified[inputs]==record['inputs_sha256']:
+                        unique[key]=record['result']
+        except (OSError,ValueError,KeyError,TypeError,IndexError,OverflowError,RecursionError,AttributeError,AssertionError):
             pass
         if not unique[key]:
             pending.append(key)
+    cache_status='verified'
     if pending:
-        for key,result in zip(pending,_compile(exe,env,files,pending)):
-            with tempfile.NamedTemporaryFile(dir=cache,delete=False,mode='w') as tmp:
-                json.dump(dict(hash=hashlib.sha256(json.dumps(result).encode()).hexdigest(),result=result),tmp)
-            os.replace(tmp.name,target(key))
+        results,inputs=_compile(exe,env,files,pending)
+        signature=_verified_inputs(locator,env,inputs)
+        if not signature:
+            cache_status='unverified_dependencies'
+        for key,result in zip(pending,results):
             unique[key]=result
+            if signature:
+                try:
+                    cache.mkdir(parents=True,exist_ok=True,mode=0o700)
+                    _save_cache(targets[key],dict(id=targets[key].stem,result=result,
+                                                  inputs=inputs,inputs_sha256=signature))
+                except OSError:
+                    cache_status='write_failed'
     return {i:unique[k] for i,k in keys.items()},dict(unique=len(unique),misses=len(pending),
-        hits=len(unique)-len(pending),batches=int(bool(pending)),engine_sha256=identity[1],
-        fonts=sorted({f for r in unique.values() for f in r['fonts']}))
+        hits=len(unique)-len(pending),batches=int(bool(pending)),engine_sha256=engine_hash,
+        cache_status=cache_status,fonts=sorted({f for r in unique.values() for f in r['fonts']}))
 
 
 @lru_cache(maxsize=2048)
@@ -345,10 +501,7 @@ def layout(record, rect, align='center'):
 class Typesetter:
     def __init__(self,style,objects):
         self.style=style
-        if style['schema']!=1 or style['manifest_sha256']!=sha(INDEX):
-            raise ValueError('Font catalog changed. Re-run match-style and review the figure.')
-        if style['engine'] not in ('lualatex','mathtext'):
-            raise ValueError('Unknown math engine')
+        _check_style(style)
         self.faces={}
         self.native=[]
         self.records,self.cache=compile_formulas(objects,style) if style['engine']=='lualatex' else ({},{})
@@ -360,6 +513,8 @@ class Typesetter:
         role=obj.get('font_role','label')
         if role not in ('label','title'):
             raise ValueError('font_role must be label or title')
+        if obj.get('weight','normal') not in (400,700,'normal','bold'):
+            raise ValueError('Unsupported font weight for '+obj['id'])
         key=face(self.style[role],obj.get('weight') in (700,'bold'))
         if key not in self.faces:
             self.faces[key]=Lettering(key)

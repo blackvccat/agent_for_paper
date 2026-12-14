@@ -370,7 +370,7 @@ class HarnessTests(unittest.TestCase):
                 {"id": "b1", "type": "box", "parent": "g1", "bbox": [24, 30, 124, 62], "fill": "#FFFFFF", "stroke": "#1D4B7A"},
                 {"id": "b2", "type": "box", "parent": "g2", "bbox": [194, 30, 294, 62], "fill": "#FFFFFF", "stroke": "#1D4B7A"},
                 {"id": "ic1", "type": "icon", "parent": "b1", "bbox": [28, 38, 42, 54], "icon": "dataset",
-                 "asset_slot": {"semantic_subject": "Technical specification sheet"}},
+                 "asset_slot": {"asset_kind": "concept_icon", "allow_generation": True, "semantic_subject": "Technical specification sheet"}},
                 {"id": "t1", "type": "text", "parent": "b1", "bbox": [46, 38, 120, 54], "text": "Stage A", "font_size": 9},
                 {"id": "t2", "type": "text", "parent": "b2", "bbox": [198, 38, 290, 54], "text": "Stage B", "font_size": 9},
                 {"id": "fb", "type": "box", "bbox": [184, 114, 304, 136], "fill": "#E8EEF3", "stroke": "#334E68"},
@@ -748,7 +748,7 @@ class HarnessTests(unittest.TestCase):
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.7.0-harness")
+        self.assertEqual(report["module_version"], "3.14.1-harness")
         self.assertEqual(report["workflow_version"], report["module_version"])
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])
@@ -818,7 +818,7 @@ class HarnessTests(unittest.TestCase):
         canvas.save(raw_icon)
 
         clean_icon = self.base / "clean-slot.png"
-        prep = prepare_slot_asset(raw_icon, clean_icon, [10, 10, 50, 40], min_dpi=300)
+        prep = prepare_slot_asset(raw_icon, clean_icon, [10, 10, 50, 40], min_dpi=300, asset_kind="concept_icon")
         self.assertEqual(prep["status"], "pass")
         self.assertTrue(prep["background_removed"])
         self.assertGreaterEqual(prep["effective_dpi"], 300.0)
@@ -847,6 +847,7 @@ class HarnessTests(unittest.TestCase):
                     "path": str(clean_icon),
                     "fit": "contain",
                     "asset_slot": {
+                        "asset_kind": "concept_icon", "allow_generation": True,
                         "semantic_subject": "Multi-day stock feature matrix",
                         "fallback_primitive": "tensor_stack",
                     },
@@ -890,7 +891,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(listed["slot_count"], 1)
         cli_png = self.base / "cli-clean.png"
         prepped = json.loads(subprocess.run(
-            common + ["prepare-asset", "--input", str(raw_icon), "--output", str(cli_png),
+            common + ["prepare-asset", "--asset-kind", "concept_icon", "--input", str(raw_icon), "--output", str(cli_png),
                       "--bbox", "10", "10", "50", "40"],
             check=True, text=True, capture_output=True,
         ).stdout)
@@ -1208,6 +1209,11 @@ class HarnessTests(unittest.TestCase):
         codes = {v["code"] for v in bad_report["violations"]}
         self.assertIn("connector_outside_stage_envelope", codes)
         self.assertIn("connector_u_turn_detour", codes)
+        almost = json.loads(bad_scene.read_text())
+        almost["connectors"][0].update(waypoints=[[225, 141],[69, 141]], max_bends=99)
+        near = render_scene(write_json(self.base / "near.json", almost), self.base / "near-out", fast=True)
+        self.assertIn("connector_outside_stage_envelope", {row["code"] for row in near["violations"]})
+        self.assertEqual(near["connector_metrics"]["per_connector"]["bad_wrap"]["max_bends_allowed"],2)
         relaxed=json.loads(bad_scene.read_text())
         relaxed.update(enforce_stage_envelope=False,max_connector_backtrack_pt=1000)
         relaxed_report=render_scene(write_json(bad_scene,relaxed),self.base / "v351-relaxed-out",fast=True)

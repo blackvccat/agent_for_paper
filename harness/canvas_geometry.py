@@ -448,7 +448,9 @@ def _evaluate_connectors(routes, style_rules):
         total_bends += bends
         max_bends_seen = max(max_bends_seen, bends)
         limit = max_bends_default if info.get("max_bends") is None else int(info["max_bends"])
-        has_micro_jog = bends >= 2 and min_seg_len + 1e-6 < min_seg
+        if (style_rules or {}).get("policy") == "publication_flat":
+            limit = min(limit, max_bends_default, 2)
+        has_micro_jog = bends >= 1 and min_seg_len + 1e-6 < min_seg
         ports = info.get("ports") or []
         opposite_h = set(ports) == {"left", "right"}
         opposite_v = set(ports) == {"top", "bottom"}
@@ -865,7 +867,7 @@ def audit(page, paints, entries, safe, routes, minima, *, style_rules=None, fram
                     ex_right = max(0.0, cbox[2] - stage_env[2])
                     ex_bottom = max(0.0, cbox[3] - stage_env[3])
                     max_ex = max(ex_left, ex_top, ex_right, ex_bottom)
-                    if max_ex > 2.0 + EPS:
+                    if max_ex > EPS:
                         side = "bottom" if ex_bottom == max_ex else "top" if ex_top == max_ex else "left" if ex_left == max_ex else "right"
                         issue("connector_outside_stage_envelope", cid, cbox,
                               f"Inter-stage connector {cid} detours {max_ex:.1f} pt outside the stage panel {side} boundary into outer margin.",

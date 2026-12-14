@@ -1,15 +1,4 @@
-"""Deterministic semantic visual slot manifest extraction and transparent icon post-processing.
-
-Implements Route B ("Pure-Vector Skeleton First -> Semantic Slot Asset Enrichment"):
-1. Extracts bounded visual slots (`asset_slot`) from a verified pure-vector Scene IR,
-   generating strict prompt contracts (locked theme hex palette, zero embedded text,
-   pure solid white background, exact aspect ratio).
-2. Post-processes images returned by any external image-generation skill:
-   - Border-connected flood-fill background removal (preserves interior whites!)
-   - Anti-aliased edge feathering + color defringing (eliminates white halos on gradients)
-   - Tight transparent margin trim + aspect-preserving `contain` bbox fit
-   - Effective DPI validation (>= min_dpi) and clean LANCZOS downsampling (<= max_dpi)
-"""
+"""Inventory all visual elements. Prepare only optional built-in conceptual artwork."""
 
 from __future__ import annotations
 
@@ -19,11 +8,34 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 from tempfile import NamedTemporaryFile
 
 from PIL import Image
 
+from .asset_policy import CONCEPTS, bound_assets, scene_slots
+from .review_contracts import nodes, read
 from .themes import load_theme
+
+
+def _protect_inputs(output, scene_path, spec):
+    """Keep manifests away from the scene, its artwork and original evidence."""
+    if not output.exists():
+        return
+    paths = [scene_path]
+    for obj in nodes(spec).values():
+        raw = obj.get("path", obj.get("src"))
+        if obj["type"] == "image" and isinstance(raw, str):
+            paths.append(scene_path.parent / raw)
+    for field in ("mechanism", "blueprint"):
+        ref = spec.get("scientific_contract", {}).get(field)
+        if ref:
+            path = scene_path.parent / ref["path"]
+            paths.append(path)
+            if field == "mechanism" and path.is_file():
+                paths.extend(path.parent / src["path"] for src in read(path).get("sources", []))
+    if any(p.exists() and output.samefile(p) for p in paths):
+        raise ValueError("Manifest output aliases a scene, asset or evidence input")
 
 
 def plan_beautification(scene_path, out_path):
@@ -32,9 +44,8 @@ def plan_beautification(scene_path, out_path):
 
     scene_path = Path(scene_path).resolve(strict=True)
     output = Path(out_path).resolve()
-    if output == scene_path or (output.exists() and output.samefile(scene_path)):
-        raise ValueError("Inventory output aliases the source scene")
     spec = json.loads(scene_path.read_text(encoding="utf-8"))
+    _protect_inputs(output, scene_path, spec)
     rows = [{"id": key, "type": obj["type"], "parent": obj.get("parent"),
              "bbox_pt": obj["bbox"], "action": "pending", "reason": "",
              "semantic_purpose": "", "candidate_additions": []}
@@ -95,9 +106,11 @@ def contain_rect(bbox_pt, img_w, img_h):
 
 
 def extract_asset_slots(scene_path, out_path=None):
-    """Extract all semantic visual slots declared in a Scene IR JSON."""
+    """Emit prompts only for positively authorized concepts, including nested slots."""
     source = Path(scene_path).resolve(strict=True)
     spec = json.loads(source.read_text(encoding="utf-8"))
+    declared = scene_slots(spec)
+    policy = bound_assets(spec, source, listing=bool(declared))
     theme_name = spec.get("theme", "acl_compact")
     theme = load_theme(theme_name)
     palette = {**theme["palette"], **spec.get("palette", {})}
@@ -112,12 +125,12 @@ def extract_asset_slots(scene_path, out_path=None):
     )
     venue_label = icon_style_cfg.get("venue", theme.get("venue_family", theme_name))
     slots = []
-    for obj in spec.get("objects", []):
-        meta = obj.get("asset_slot")
-        if not meta:
+    for obj in declared.values():
+        meta = obj["asset_slot"]
+        if meta["asset_kind"] not in CONCEPTS:
+            if policy is None:
+                raise ValueError("Source artwork needs a blueprint and mechanism evidence")
             continue
-        if not isinstance(meta, dict) or not meta.get("semantic_subject"):
-            raise ValueError(f"asset_slot on {obj.get('id')!r} requires a non-empty semantic_subject")
         x0, y0, x1, y1 = _finite_bbox(obj["bbox"])
         w_pt, h_pt = x1 - x0, y1 - y0
         ratio = round(w_pt / h_pt, 4)
@@ -127,21 +140,30 @@ def extract_asset_slots(scene_path, out_path=None):
             palette.get("outline", "#A8B5C2"),
             "#FFFFFF",
         ]
+        if not isinstance(slot_palette, list) or not all(
+            isinstance(c, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c) for c in slot_palette
+        ):
+            raise ValueError("Concept palette must contain hex colors")
         style = meta.get("style", default_style)
         subject = str(meta["semantic_subject"]).strip()
         target_dpi = int(meta.get("target_dpi", 600))
         min_w_px = max(512, math.ceil(w_pt / 72.0 * target_dpi))
         min_h_px = max(512, math.ceil(h_pt / 72.0 * target_dpi))
+        motif = "icon" if meta["asset_kind"] == "concept_icon" else "schematic"
         prompt = (
-            f"Create a single isolated publication-grade scientific icon ({venue_label}) representing: {subject}. "
+            f"Create a single isolated conceptual {motif} ({venue_label}) representing: {subject}. "
+            f"Use symbolic geometry only. Exclude realistic imagery, measured values, axes and scientific claims. "
             f"Visual style: {style}. "
             f"Color palette strictly limited to matte flat solid fills from: {', '.join(slot_palette)}. "
-            f"Composition: centered single geometric icon filling ~80% of the frame with clean margin, "
+            f"Composition: centered single geometric {motif} filling ~80% of the frame with clean margin, "
             f"aspect ratio approximately {w_pt:.1f}:{h_pt:.1f}, crisp legibility at {min(w_pt, h_pt):.1f}pt print size. "
             f"Hard constraints: PURE SOLID WHITE (#FFFFFF) background edge-to-edge; {forbidden}."
         )
         slots.append({
             "id": obj["id"],
+            "asset_kind": meta["asset_kind"],
+            "allow_generation": True,
+            "provider": "builtin_image_gen",
             "parent": obj.get("parent"),
             "current_type": obj.get("type"),
             "fallback_primitive": meta.get("fallback_primitive", obj.get("type")),
@@ -158,17 +180,17 @@ def extract_asset_slots(scene_path, out_path=None):
         })
     manifest = {
         "status": "pass",
-        "schema_version": 1,
+        "schema_version": 2,
         "scene": str(source),
         "scene_sha256": sha256(source.read_bytes()).hexdigest(),
         "theme": theme_name,
         "slot_count": len(slots),
+        "evidence_slots": policy["evidence_slots"] if policy else [],
         "slots": slots,
     }
     if out_path:
         dest = Path(out_path).resolve()
-        if dest == source:
-            raise ValueError("Slot manifest output aliases the scene JSON")
+        _protect_inputs(dest, source, spec)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return manifest
@@ -289,6 +311,7 @@ def prepare_slot_asset(
     output_png_path,
     bbox_pt,
     *,
+    asset_kind=None,
     min_dpi=300.0,
     max_dpi=900.0,
     remove_bg=True,
@@ -297,7 +320,9 @@ def prepare_slot_asset(
     pad_ratio=0.03,
     report_path=None,
 ):
-    """Clean, transparent-key, trim, DPI-check, and atomically write a slot PNG."""
+    """Clean an explicitly identified concept. Never matte original evidence."""
+    if not isinstance(asset_kind, str) or asset_kind not in CONCEPTS:
+        raise ValueError("prepare-asset needs an explicit concept_icon or concept_schematic asset_kind")
     source = Path(raw_image_path).resolve(strict=True)
     dest = Path(output_png_path).absolute()
     if dest.resolve() == source or (dest.exists() and dest.samefile(source)):
@@ -306,8 +331,13 @@ def prepare_slot_asset(
         raise ValueError("Prepared slot asset must be saved as a .png file")
 
     x0, y0, x1, y1 = _finite_bbox(bbox_pt)
-    if min_dpi <= 0 or max_dpi < min_dpi:
+    if not all(math.isfinite(v) for v in (min_dpi, max_dpi)) or min_dpi < 300 or max_dpi < min_dpi:
         raise ValueError("Invalid min_dpi / max_dpi bounds")
+    if report_path:
+        rp = Path(report_path).resolve()
+        if rp in {source, dest.resolve()} or (rp.exists() and (rp.samefile(source) or
+                (dest.exists() and rp.samefile(dest)))):
+            raise ValueError("Asset report path aliases source or output image")
 
     with Image.open(source) as raw:
         raw.load()
@@ -389,6 +419,7 @@ def prepare_slot_asset(
 
     report = {
         "status": "pass",
+        "asset_kind": asset_kind,
         "source": str(source),
         "source_sha256": sha256(source.read_bytes()).hexdigest(),
         "output": str(dest),
@@ -408,9 +439,6 @@ def prepare_slot_asset(
         "style_hygiene_warnings": hygiene_warnings,
     }
     if report_path:
-        rp = Path(report_path).resolve()
-        if rp in {source, dest.resolve()}:
-            raise ValueError("Asset report path aliases source or output image")
         rp.parent.mkdir(parents=True, exist_ok=True)
         rp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return report

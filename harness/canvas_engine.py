@@ -295,7 +295,7 @@ class Scene(RichDrawing):
         font = fitz.Font(fontname=families[family][int(bold)])
         return size, family, bold, lambda s: font.text_length(s, fontsize=size)
 
-    def text(self, node, obj):
+    def text_layout(self, obj):
         content = obj["text"]
         if not isinstance(content, str) or not content.strip():
             raise ValueError(f"Text requires visible characters: {obj['id']}")
@@ -324,6 +324,10 @@ class Scene(RichDrawing):
         baseline = rect[1] + size * 0.8
         if obj.get("valign", "center") == "center":
             baseline = (rect[1] + rect[3] - line_height * (len(lines)-1)) / 2 + size * .32
+        return rect, size, family, bold, lines, width, line_height, x, anchor, baseline
+
+    def text(self, node, obj):
+        rect, size, family, bold, lines, _, line_height, x, anchor, baseline = self.text_layout(obj)
         for i, line in enumerate(lines):
             if line.strip():
                 element = add(node, "text", x=x, y=baseline + i * line_height, text_anchor=anchor,
@@ -340,15 +344,12 @@ class Scene(RichDrawing):
                 self.paints.append(Paint(obj["id"], ("fill-text",), "text", rect,
                                          expected_text=line))
 
-    def math(self, node, obj):
-        if self.typesetter and self.typesetter.style['engine']=='lualatex':
-            obj['content_bbox'] = rect = inset(obj['bbox'], finite(obj.get('padding',0),'math padding'))
-            return self.typesetter.equation(self,node,obj,rect)
-        from matplotlib import ft2font
+    def mathtext_layout(self, obj):
         from matplotlib.font_manager import FontProperties
         from matplotlib.mathtext import MathTextParser
-        from matplotlib.path import Path as MplPath
 
+        if self.typesetter and "text" in obj and "latex" in obj and obj["text"] != obj["latex"]:
+            raise ValueError(f"Conflicting formula fields in {obj['id']}")
         expression = obj.get("text", obj.get("latex"))
         if not isinstance(expression, str) or not expression.strip():
             raise ValueError(f"Formula requires MathText: {obj['id']}")
@@ -356,6 +357,20 @@ class Scene(RichDrawing):
             expression = "$" + expression + "$"
         size = positive(obj.get("font_size", 12), "math font size")
         parsed = MathTextParser("path").parse(expression, dpi=72, prop=FontProperties(size=size))
+        # MathText may warn and silently replace a missing glyph with a currency sign.
+        if not parsed.glyphs or any((code == 0xA4 and "¤" not in expression) or not font.get_char_index(code)
+                                    for font, _, code, _, _ in parsed.glyphs):
+            raise ValueError(f"Missing MathText glyphs in {obj['id']}")
+        return parsed, size
+
+    def math(self, node, obj):
+        if self.typesetter and self.typesetter.style['engine']=='lualatex':
+            obj['content_bbox'] = rect = inset(obj['bbox'], finite(obj.get('padding',0),'math padding'))
+            return self.typesetter.equation(self,node,obj,rect)
+        from matplotlib import ft2font
+        from matplotlib.path import Path as MplPath
+
+        parsed, size = self.mathtext_layout(obj)
         rect = inset(obj["bbox"], finite(obj.get("padding", 0), "math padding"))
         obj["content_bbox"] = rect
         alignment = obj.get("align", "center")
@@ -493,6 +508,8 @@ class Scene(RichDrawing):
         self.text(node, spec)
 
     def plot(self, node, obj):
+        from .scientific_color import validate_plot_data
+        validate_plot_data(obj)
         kind = obj.get("plot_type", "group_bars" if "group_bars" in obj else "basic")
         renderers = {"basic": self._plot_basic, "group_bars": self.group_bars,
                      "dual_curve": self.dual_curve, "vectors": self._plot_basic,
@@ -703,6 +720,8 @@ class Scene(RichDrawing):
     def drawable(self, parent, obj):
         id_, kind = obj["id"], obj["type"]
         layer = add(parent, "g", id=id_, data_type=kind)
+        if kind in {"text", "math"} and not self.children[id_] and id_ not in self._anchor_ids:
+            self._letter_layers[id_] = (parent, len(parent)-1, layer)
         drawing = {"group_panel": self.frame, "box": self.frame, "text": self.text,
                    "math": self.math, "mini_plot": self.plot, "icon": self.icon, "image": self.image,
                    "badge": self.badge, "divider": self.divider, "tensor_stack": self.tensor_stack,
@@ -880,6 +899,8 @@ class Scene(RichDrawing):
     def xml(self):
         from collections import defaultdict
 
+        self._letter_layers = {}
+        self._anchor_ids = {wire[end]["id"] for wire in self.connectors for end in ("from", "to")}
         self.children = defaultdict(list)
         for obj in self.entries.values():
             self.children[obj["parent"]].append(obj)
@@ -890,13 +911,23 @@ class Scene(RichDrawing):
         # compound/sloped outlines) shares one contour-based port policy.
         self.endpoint_geometry = {}
         if self.connectors:
-            skeleton = XML.tostring(self.root, encoding="utf-8")
+            # Non-endpoint labels can contain thousands of Bézier paths. They
+            # never supply a port contour. Omit them only from this first pass.
+            detached = list(self._letter_layers.values())
+            try:
+                for parent, _, layer in reversed(detached):
+                    parent.remove(layer)
+                skeleton = XML.tostring(self.root, encoding="utf-8")
+            finally:
+                for parent, index, layer in detached:
+                    parent.insert(index, layer)
+            skeleton_paints = [p for p in self.paints if p.owner not in self._letter_layers]
             marked, markers = marked_gradients(skeleton, self.gradients) if self.gradients else (skeleton, {})
             data = pdf_from_svg(marked)
             if markers:
                 data = inject_pdf_shading(data, markers)
             with fitz.open(stream=data, filetype="pdf") as document:
-                rows, _, errors = measure(document[0], self.paints)
+                rows, _, errors = measure(document[0], skeleton_paints)
             if errors:
                 raise ValueError("Cannot measure endpoint skeleton: " + str(errors[:2]))
             for row in rows:
@@ -911,7 +942,7 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _measure_pdf(data, scene):
+def _measure_pdf(data, scene, dpi=300):
     with fitz.open(stream=data,filetype="pdf") as doc:
         if doc.page_count != 1:
             raise ValueError("Canvas backend must produce one PDF page")
@@ -921,7 +952,7 @@ def _measure_pdf(data, scene):
             raise ValueError(f"Canvas export changed the physical PDF page size: {page.rect}")
         return audit(page, scene.paints, scene.entries, scene.safe, scene.routes, scene.minima,
                      style_rules=scene.style_rules, frame_styles=scene.frame_style_records), page.get_pixmap(
-            dpi=300, alpha=False).tobytes("png")
+            dpi=dpi, alpha=False).tobytes("png")
 
 
 def _hex_rgb(color):
@@ -1028,7 +1059,7 @@ def _flatten_rgba_images_for_pdf(svg_bytes, scene):
     return XML.tostring(root) if changed else svg_bytes
 
 
-def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=False):
+def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=False, reuse_draft=False):
     """Render a point-exact Scene and verify all exported formats.
 
     When fast=True, skips debug_overlay.png, micro_crops.png and PPTX compilation
@@ -1039,11 +1070,45 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=Fa
     if backend not in BACKENDS:
         raise ValueError(f"Unknown canvas backend: {backend!r}")
     source = Path(scene_path).resolve(strict=True)
-    if json.loads(source.read_text(encoding="utf-8")).get("scientific_contract", {}).get("version") == 2:
+    raw = source.read_bytes()
+    spec = json.loads(raw)
+    dpi = 144 if fast else 300
+    if reuse_draft and (not fast or backend == "chrome-html"):
+        raise ValueError("--reuse-draft requires --fast and the local vector backend")
+    if fast and export_pptx:
+        raise ValueError("Draft --fast cannot export PPTX. Run a full render in a separate directory.")
+    if spec.get("scientific_contract", {}).get("version") == 2:
         from .mechanism_contracts import validate_scene_contract
         validate_scene_contract(source)
     destination = Path(out_dir).resolve()
-    scene = Scene(json.loads(source.read_text(encoding="utf-8")), source.parent)
+    from .workflow_quality import asset_hashes
+    inputs = asset_hashes(source, spec)
+    scene = Scene(spec, source.parent)
+    # A draft never replaces approved evidence. Keep omitted optional outputs
+    # from older passes out of the new set without deleting the user's files.
+    omitted = set()
+    if not scene.color_audit:
+        omitted.add("color_profile.json")
+    if fast:
+        omitted.update(("debug_overlay.png", "micro_crops.png"))
+    if not export_pptx or (export_pptx is not True and Path(export_pptx).resolve() != destination / "figure.pptx"):
+        omitted.add("figure.pptx")
+    audit_path = destination / "geometry_audit.json"
+    if fast and audit_path.is_file() and not json.loads(audit_path.read_bytes()).get("fast_mode"):
+        raise ValueError("Draft cannot overwrite a full render. Choose a separate --out-dir.")
+    for name in (*OUTPUT_NAMES, "figure.pptx"):
+        target = destination / name
+        if target.is_symlink() or (target.exists() and (name in omitted or not target.is_file())):
+            raise ValueError(f"Conflicting or stale render output {name}. Choose a separate --out-dir.")
+    draft_key = None
+    if reuse_draft:
+        from .workflow_quality import draft_fingerprint, reuse_preview
+        draft_key = draft_fingerprint(raw, inputs, scene, backend)
+        replay = reuse_preview(destination, draft_key)
+        if replay:
+            if scene.typesetter:
+                replay["typography"]["formula_cache"] = scene.typesetter.cache
+            return replay
     svg = scene.xml()
     raster_declared = any("fill-image" in paint.events for paint in scene.paints)
     validation = validate_svg_bytes(svg, allow_raster=raster_declared)
@@ -1073,7 +1138,7 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=Fa
 
             try:
                 data = chrome_pdf(svg, *scene.size)
-                report, preview = _measure_pdf(data, scene)
+                report, preview = _measure_pdf(data, scene, dpi)
                 if any(row["code"] == "measurement_unavailable" for row in report["violations"]):
                     raise ValueError("Chrome paint ordering or embedded glyphs could not be audited")
                 active = backend
@@ -1088,7 +1153,7 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=Fa
                 data = inject_pdf_shading(data, markers)
             if dash_markers:
                 data = inject_pdf_dashes(data, dash_markers)
-            report, preview = _measure_pdf(data, scene)
+            report, preview = _measure_pdf(data, scene, dpi)
         if not raster_declared and not report["vector_only"]:
             report["violations"].append({"code":"unexpected_raster","object_id":"canvas","bbox_pt":None,
                                          "detail":"Backend introduced a PDF image object.",
@@ -1102,13 +1167,13 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=Fa
             debug_overlay(png, stage / "debug_overlay.png", report, scene.entries, scene.lanes, scene.routes)
             micro_crops_sheet(png, stage / "micro_crops.png", report, scene.entries, scene.routes)
             emitted.extend(["debug_overlay.png", "micro_crops.png"])
-        report.update({"schema_version": 2, "requested_canvas_pt": scene.size, "dpi": 300,
+        report.update({"schema_version": 2, "requested_canvas_pt": scene.size, "dpi": dpi,
+                       "asset_sha256": inputs,
                        "theme": scene.theme if scene.use_theme else None,
                        "backend": active, "requested_backend": backend, "fallback_reason": fallback,
                        "fast_mode": bool(fast),
                        "vector_gradients": len(scene.gradients),
-                       "pdf_sha256": sha256(pdf), "scene_sha256": sha256(source),
-                       "artifact_sha256": {name: sha256(stage / name) for name in emitted}})
+                       "pdf_sha256": sha256(pdf), "scene_sha256": hashlib.sha256(raw).hexdigest()})
         if scene.typesetter:
             report["typography"] = scene.typesetter.info
         if pptx_path and not fast and report["status"] == "pass":
@@ -1121,13 +1186,27 @@ def render_scene(scene_path, out_dir, backend="auto", export_pptx=False, fast=Fa
                     parent[list(parent).index(group)] = element
                 presentation = stage / "presentation.svg"
                 presentation.write_bytes(XML.tostring(scene.root,encoding='utf-8'))
-            native = compile_pptx(presentation, pptx_path, allow_raster=raster_declared)
+            native = compile_pptx(presentation, stage / "figure.pptx", allow_raster=raster_declared)
+            native["output"] = str(pptx_path)
             report["pptx"] = native
         if scene.color_audit:
             report["color_audit"] = scene.color_audit
             (stage / "color_profile.json").write_text(
                 json.dumps(scene.color_profile, indent=2, allow_nan=False) + "\n", encoding="utf-8")
             emitted.append("color_profile.json")
+        if source.read_bytes() != raw or asset_hashes(source, spec) != inputs:
+            raise ValueError("Scene or asset changed during rendering. Render the current revision again.")
+        if pptx_path and "pptx" not in report and pptx_path.exists():
+            raise ValueError("Failed render would retain an outdated PPTX. Use a new --out-dir.")
+        report["artifact_sha256"] = {name: sha256(stage / name) for name in emitted}
+        if "pptx" in report:
+            report["artifact_sha256"]["figure.pptx"] = sha256(stage / "figure.pptx")
+            from .workflow_quality import replace_file
+            replace_file(stage / "figure.pptx", pptx_path)
+        if draft_key and report["status"] == "pass":
+            from .workflow_quality import checksum
+            report["draft_key"] = draft_key
+            report["draft_checksum"] = checksum(report)
         payload = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         (stage / "geometry_audit.json").write_text(payload, encoding="utf-8")
         for name in (*emitted, "geometry_audit.json"):

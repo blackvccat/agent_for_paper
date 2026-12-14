@@ -1,10 +1,13 @@
 {
   "schema_version": 1,
   "module_id": "paper-figure-in-place-patcher",
-  "module_version": "3.7.0-harness",
+  "module_version": "3.14.1-harness",
   "python": {
     "minimum": "3.9",
-    "tested": "3.9.6"
+    "tested": "3.9.6",
+    "also_tested": [
+      "3.12.14"
+    ]
   },
   "packages": {
     "PyMuPDF": {

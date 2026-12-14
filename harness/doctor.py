@@ -17,9 +17,26 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "harness/delivery_page.py", "harness/test_delivery_page.py",
+    "paper-figure-workflow/scripts/workflow_guard.py",
+    "harness/lettering.py", "harness/test_lettering.py",
+    "harness/divergence.py", "harness/test_divergence.py",
+    "paper-figure-workflow/references/divergence.md",
+    "harness/method_reading.py", "harness/test_method_reading.py",
+    "paper-figure-workflow/references/method-reading.md",
+    "harness/object_extraction.py", "harness/object_exploration.py", "harness/object_graphics.py",
+    "harness/test_object_extraction.py", "harness/test_object_exploration.py",
+    "paper-figure-workflow/references/object-exploration.md",
+    "harness/signal_audit.py", "harness/workflow_usage.py", "harness/editorial_color.py",
+    "harness/test_signal_audit.py", "harness/test_workflow_usage.py", "harness/test_editorial_color.py",
+    "paper-figure-workflow/references/production.md", "paper-figure-workflow/references/independent-review.md",
     "harness/scientific_color.py", "harness/test_color.py", "paper-figure-workflow/references/color.md",
     "fonts/manifest.json","harness/scientific_typesetting.py","harness/test_typesetting.py",
     "paper-figure-workflow/references/typography.md",
+    "harness/method_design.py", "harness/test_method_design.py", "harness/method_options.py", "harness/test_method_options.py",
+    "harness/legend_policy.py", "harness/test_legend_policy.py", "harness/asset_policy.py", "harness/test_asset_policy.py",
+    "paper-figure-workflow/references/method-design.md", "paper-figure-workflow/references/asset-policy.md",
+    "paper-figure-workflow/references/legend-policy.md",
     "harness/mechanism_contracts.py", "harness/test_mechanism_contracts.py",
     "paper-figure-workflow/templates/mechanism.template.json",
     "paper-figure-workflow/templates/source_inventory.template.json",
@@ -33,7 +50,8 @@ REQUIRED_INDEX = {
     "paper-figure-workflow/SKILL.md", "paper-figure-workflow/references/design_self_prompt.md",
     "paper-figure-workflow/templates/scene.template.json",
     "harness/cli.py", "harness/canvas_engine.py", "harness/canvas_geometry.py", "harness/rich_canvas.py",
-    "harness/workflow_helpers.py",
+    "harness/workflow_helpers.py", "harness/workflow_quality.py", "harness/test_workflow_quality.py",
+    "harness/test_pdf_workflow.py", "README.md", "CHANGELOG.md", "requirements.txt",
     "harness/themes.py", "harness/icons.py", "harness/svg_validator.py", "harness/pptx_exporter.py",
     "harness/text_manifest.py", "harness/render_backends.py", "harness/doctor.py",
 }
@@ -213,6 +231,14 @@ def doctor(root=None, *, probe_live_chrome=False):
         errors.append("Unsupported runtime-lock schema_version")
 
     integrity = _integrity(root, snapshot)
+    try:
+        catalog = _read_object(root,"fonts/manifest.json")
+        need_fonts = {"fonts/" + item["path"]:item["sha256"] for item in catalog.values()}
+        indexed = {name:value for name,value in snapshot["files"].items() if name.endswith(".otf")}
+        if not need_fonts or need_fonts != indexed or len(need_fonts) != len(catalog):
+            errors.append("Font catalog and indexed OpenType files differ")
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        errors.append("Unreadable font catalog or integrity index")
     minimum = (lock.get("python") or {}).get("minimum") if isinstance(lock.get("python"), dict) else None
     python_ok = bool(_version_tuple(minimum) and sys.version_info[:3] >= _version_tuple(minimum))
     locked = lock.get("packages")
@@ -229,8 +255,13 @@ def doctor(root=None, *, probe_live_chrome=False):
     pptx = python_ok and all(packages.get(name, {}).get("available") for name in PPTX)
     backends["pptx-ooxml"] = {"available": pptx, "status": "pass" if pptx else "unavailable",
                             "uses": list(PPTX)}
-    from .scientific_typesetting import runtime
-    tex,_=runtime()
+    tex = None
+    if packages.get("PyMuPDF", {}).get("available"):
+        try:
+            from .scientific_typesetting import runtime
+            tex, _ = runtime()
+        except ImportError as error:
+            errors.append(f"Cannot import typesetting runtime: {error}")
     return {
         "scientific_typography":{"lualatex":tex,"font_tools":bool(find_spec("fontTools")),
                                  "catalog":str(root/"fonts/manifest.json"),

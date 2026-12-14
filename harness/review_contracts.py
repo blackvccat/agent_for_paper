@@ -29,9 +29,21 @@ def nonempty(value):
 
 
 def nodes(scene):
-    rows = [{**v, "type": "group_panel"} for v in scene.get("groups", [])] + scene.get("objects", [])
-    result = {v["id"]: v for v in rows}
-    need(len(result) == len(rows), "Duplicate scene object ID")
+    """Flatten the same nested groups and boxes that Scene.register renders."""
+    result = {}
+    def collect(container, parent=None):
+        for key in ("groups", "objects"):
+            for raw in container.get(key, []):
+                row = {**raw, "type": "group_panel"} if key == "groups" else raw
+                oid = row["id"]
+                need(oid not in result, "Duplicate scene object ID")
+                if parent is not None:
+                    need(row.get("parent", parent) == parent, f"Conflicting parent on {oid}")
+                    row = {**row, "parent": parent}
+                result[oid] = row
+                if row["type"] in {"box", "group_panel"}:
+                    collect(row, oid)
+    collect(scene)
     return result
 
 
@@ -58,7 +70,7 @@ def checked_ref(value, base, expected=None):
     return path
 
 
-def decode_png(path):
+def decode_png(path, *, size_only=False, accelerate=True):
     """Decode 8-bit RGB/RGBA PNG evidence, checking chunks, CRC, filters and complete image data."""
     data = Path(path).read_bytes()
     need(data[:8] == b"\x89PNG\r\n\x1a\n", "Expected complete PNG evidence")
@@ -94,6 +106,24 @@ def decode_png(path):
     except zlib.error as error:
         raise ValueError("Invalid PNG compressed image data") from error
     need(decoder.eof and not decoder.unused_data and len(raw) == (stride+1)*h, "Invalid PNG image data")
+    # Every filter byte, CRC and stream length is checked even when only size
+    # is requested. No per-pixel Paeth loop is needed for an inspection sheet.
+    need(all(mode < 5 for mode in raw[::stride+1]), "Invalid PNG filter")
+    if size_only:
+        return w, h
+    if accelerate:
+        try:
+            from PIL import Image
+        except ImportError:
+            pass  # The guard also runs with just the standard library.
+        else:
+            import io
+            with Image.open(io.BytesIO(data)) as im:
+                need(im.format == "PNG" and im.size == (w,h) and im.mode in {"RGB","RGBA"},
+                     "Inconsistent PNG dimensions or color mode")
+                pixels = im.convert("RGB").tobytes()
+            width = w * 3
+            return w, h, [pixels[i:i+width] for i in range(0, len(pixels), width)]
     previous, rows = bytearray(stride), []
     for y in range(h):
         off = y*(stride+1)
@@ -120,7 +150,7 @@ def decode_png(path):
 
 
 def png_size(path):
-    return decode_png(path)[:2]
+    return decode_png(path, size_only=True)
 
 
 def semantic_contract(scene):
@@ -204,6 +234,19 @@ def _connector_readback(scene, figure, report, base):
         need(manifest.get("schema_version") == 2 and manifest.get("fast_mode") is False
              and manifest.get("dpi", 0) >= 300 and manifest.get("violations") == [],
              "Final scientific review requires complete non-fast geometry evidence")
+        need(Path(figure).resolve() == (manifest_path.parent / "figure.png").resolve(),
+             "Review preview and geometry manifest must be from the same render")
+        if "asset_sha256" in manifest:
+            from .workflow_quality import asset_hashes
+            need(asset_hashes(scene, final) == manifest["asset_sha256"], "Reviewed input assets changed")
+            if "color_profile" in final:
+                color = checked_ref({"path": "color_profile.json",
+                                     "sha256":manifest["artifact_sha256"].get("color_profile.json")},manifest_path.parent)
+                need(read(color) == final["color_profile"], "Color report and reviewed scene differ")
+            slides = manifest_path.parent / "figure.pptx"
+            if slides.exists():
+                need(sha(slides) == manifest["artifact_sha256"].get("figure.pptx")
+                     == manifest.get("pptx",{}).get("sha256"), "Unbound or changed presentation")
         for name in ("figure.pdf", "figure.svg", "figure.png", "debug_overlay.png", "micro_crops.png", "svg_validation.json"):
             checked_ref({"path": name, "sha256": manifest.get("artifact_sha256", {}).get(name)}, manifest_path.parent)
         need(read(manifest_path.parent / "svg_validation.json").get("status") == "pass",
@@ -241,7 +284,26 @@ def _connector_readback(scene, figure, report, base):
              f"{cid}: local PNG must be the current endpoint inspection sheet")
 
 
-def _retained_generations(report, base, old, new, items, scene_path):
+def _check_concept_proof(policy, obj, generation, base, proof_path, proof):
+    """New artwork must not consume the raw sources as input or reference."""
+    if policy is None:
+        return
+    from .asset_policy import check_concept_text
+    key = obj["id"]
+    need(key in policy["generation_slots"], f"{key}: source evidence cannot use generation proof")
+    need(generation["style_id"] == policy["style_id"] and proof.get("asset_kind") == obj["asset_slot"]["asset_kind"],
+         f"{key}: preparation or generation differs from the planned concept")
+    check_concept_text(generation["prompt"], key)
+    raw = checked_ref({"path": proof.get("source"), "sha256": proof.get("source_sha256")}, proof_path.parent)
+    need(sha(raw) not in policy["source_hashes"], f"{key}: source evidence cannot be matted as a concept")
+    if generation["operation"] == "edit":
+        ref = checked_ref(generation["reference_image"], base)
+        need(sha(ref) not in policy["source_hashes"], f"{key}: editing original evidence is forbidden")
+    else:
+        need("reference_image" not in generation, f"{key}: undeclared reference image for generation")
+
+
+def _retained_generations(report, base, old, new, items, scene_path, policy):
     """Reuse exact, unchanged image slots through their original generation proof."""
     retained = set()
     for row in report.get("retained_generations", []):
@@ -274,7 +336,9 @@ def _retained_generations(report, base, old, new, items, scene_path):
              "Retained generation asset bytes differ from the original proof")
         if generation["operation"] == "edit":
             checked_ref(generation.get("reference_image"), source_base)
-        proof = read(checked_ref(generation.get("preparation_report"), source_base))
+        proof_path = checked_ref(generation.get("preparation_report"), source_base)
+        proof = read(proof_path)
+        _check_concept_proof(policy, new[key], generation, source_base, proof_path, proof)
         need(proof.get("status") == "pass" and proof.get("sha256") == sha(current_asset)
              and proof.get("effective_dpi", 0) >= 300 and proof.get("bbox_pt") == new[key]["bbox"],
              "Retained generation preparation proof is stale, changed-slot or below 300 DPI")
@@ -290,6 +354,12 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
     r, base = _review(report_path, scene_path, figure_path, reviewer)
     final = read(scene_path)
     _connector_readback(scene_path, figure_path, r, base)
+    from .asset_policy import bound_assets
+    policy = bound_assets(final, scene_path)
+    if policy:
+        from .workflow_quality import asset_hashes
+        rendered = read(checked_ref(r.get("connector_inspection_manifest"), base))
+        need(rendered.get("asset_sha256") == asset_hashes(scene_path, final), "Missing or changed visual asset hashes")
     baseline_path = checked_ref(r.get("baseline_scene"), base)
     before = checked_ref(r.get("before_figure"), base)
     comparison = checked_ref(r.get("comparison"), base)
@@ -323,6 +393,10 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
         # Existing non-text visual elements cannot be changed while being labelled 'retain'.
         if action == "retain":
             need(old[key] == new[key], f"{key}: changed visual element falsely marked retained")
+            if policy and new[key]["type"] == "image":
+                path = new[key].get("path", new[key].get("src"))
+                need(sha(baseline_path.parent / path) == sha(Path(scene_path).parent / path),
+                     f"{key}: retained image differs from the baseline bytes")
         for candidate in row.get("candidate_additions", []):
             cid = candidate.get("id")
             need(nonempty(cid) and cid not in candidates and nonempty(candidate.get("reason")), "New-element candidate needs a unique ID and a resolution reason")
@@ -331,14 +405,23 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
             if candidate["decision"] == "implement":
                 need(cid in items and items[cid]["action"] in {"add", "redraw"}, f"{cid}: planned candidate was not implemented")
     style = r.get("style_contract", {})
-    need(nonempty(style.get("id")) and isinstance(style.get("palette"), list) and style["palette"], "Missing shared image-generation style contract")
-    for field in ("linework", "corners", "rendering"):
-        need(nonempty(style.get(field)), f"Missing unified icon style: {field}")
     generations = r.get("generations", [])
+    if policy:
+        expected = set(policy["generation_slots"])
+        need(all(new[key]["type"] == "image" for key in expected | set(policy["evidence_slots"])),
+             "Final artwork still contains a placeholder")
+        proofs = [*generations, *r.get("retained_generations", [])]
+        need(len(proofs) == len(expected) and {g.get("id") for g in proofs} == expected,
+             "Generation evidence must cover each concept exactly once and exclude source images")
+    if not policy or generations:
+        need(nonempty(style.get("id")) and isinstance(style.get("palette"), list) and style["palette"],
+             "Missing shared image-generation style contract")
+        for field in ("linework", "corners", "rendering"):
+            need(nonempty(style.get(field)), f"Missing unified icon style: {field}")
     generated = set()
     for g in generations:
         key = g.get("id")
-        need(key in changed and key not in generated, "Generated asset must bind to one resolved changed element")
+        need(key in new and key in changed and key not in generated, "Generated asset must bind to one resolved changed element")
         generated.add(key)
         need(g.get("provider") == "builtin_image_gen" and g.get("operation") in {"generate", "edit"}, "Use built-in image generation for semantic asset enrichment")
         need(g.get("style_id") == style["id"] and nonempty(g.get("prompt")), "Generated asset lacks shared style or exact prompt")
@@ -347,7 +430,9 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
         need(asset.suffix.lower() == ".png", "Expected cleaned PNG slot asset")
         if g["operation"] == "edit":
             checked_ref(g.get("reference_image"), base)
-        proof = read(checked_ref(g.get("preparation_report"), base))
+        proof_path = checked_ref(g.get("preparation_report"), base)
+        proof = read(proof_path)
+        _check_concept_proof(policy, new[key], g, base, proof_path, proof)
         need(proof.get("status") == "pass" and proof.get("sha256") == sha(asset) and proof.get("effective_dpi", 0) >= 300,
              "Generated asset preparation evidence is stale or below 300 DPI")
         bbox = new[key]["bbox"]
@@ -357,21 +442,22 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
         need(sw > 0 and sh > 0 and new[key].get("fit", "contain") in {"contain", "stretch"}, "Invalid final asset fit")
         actual_dpi = (max if new[key].get("fit", "contain") == "contain" else min)(pw/sw, ph/sh)*72
         need(actual_dpi >= 300, "Actual final asset DPI is below 300")
-    retained = _retained_generations(r, base, old, new, items, scene_path)
-    exemption = {}
-    if not generations and retained:
-        need({key for key in new if new[key].get("type") == "image"} <= retained,
-             "Every unchanged image needs retained generation proof when no new generation is performed")
-    if not generations and not retained:
-        exemption = r.get("exemption", {})
-        need(exemption.get("kind") in {"pure_quantitative_or_math", "imagegen_unavailable"} and nonempty(exemption.get("reason")),
-             "Image generation cannot be silently skipped")
-        if exemption["kind"] == "imagegen_unavailable":
-            checked_ref(exemption.get("failure_evidence"), base)
-    expected_images = {key for key in changed if key in new and new[key].get("type") == "image"}
-    expected_icons = {key for key in changed if key in new and new[key].get("type") == "icon"}
-    need(expected_images <= generated and (expected_icons <= generated or exemption.get("kind") == "imagegen_unavailable"),
-         "A new/redrawn icon lacks image-generation evidence")
+    retained = _retained_generations(r, base, old, new, items, scene_path, policy)
+    if not policy:  # Preserve validation of pre-3.10 reports.
+        exemption = {}
+        if not generations and retained:
+            need({key for key in new if new[key].get("type") == "image"} <= retained,
+                 "Every unchanged image needs retained generation proof when no new generation is performed")
+        if not generations and not retained:
+            exemption = r.get("exemption", {})
+            need(exemption.get("kind") in {"pure_quantitative_or_math", "imagegen_unavailable"} and nonempty(exemption.get("reason")),
+                 "Image generation cannot be silently skipped")
+            if exemption["kind"] == "imagegen_unavailable":
+                checked_ref(exemption.get("failure_evidence"), base)
+        expected_images = {key for key in changed if key in new and new[key].get("type") == "image"}
+        expected_icons = {key for key in changed if key in new and new[key].get("type") == "icon"}
+        need(expected_images <= generated and (expected_icons <= generated or exemption.get("kind") == "imagegen_unavailable"),
+             "A new/redrawn icon lacks image-generation evidence")
     comparisons = r.get("comparisons", [])
     compared = {v.get("id"): v for v in comparisons}
     need(len(compared) == len(comparisons) and set(compared) == {"overview", *changed}, "Comparison must cover the whole figure and each changed element")
@@ -390,6 +476,7 @@ def validate_visual_review(scene_path, figure_path, report_path, reviewer):
         need(nonempty(r.get("limited_change_justification")), "One small asset is insufficient without a full-inventory sufficiency justification")
     need({"before", "after", "comparison", "print_size"} <= set(r.get("inspected", [])), "Missing before/after and print-size visual inspection")
     return {"status": "pass", "inventory_items": len(items), "changed_items": len(changed), "generated_assets": len(generations), "retained_assets": len(retained),
+            **({"source_assets": len(policy["evidence_slots"])} if policy else {}),
             "claim_boundary": "Coverage, identities and observations checked; independent reviewer judges visual improvement."}
 
 

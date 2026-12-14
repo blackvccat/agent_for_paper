@@ -172,7 +172,7 @@ class Gate:
             need(ids <= self.figure_ids(), "Blocked figure is absent from Plan figures")
         return rows
 
-    def validate(self, verify_workflow=True):
+    def validate(self, verify_workflow=True, *, workflow_snapshot=None):
         p = self.plan
         need(p.get("schema_version") == 1, "Unsupported schema_version")
         revision = p.get("revision", 1)
@@ -266,8 +266,32 @@ class Gate:
             visit(sid)
         version = p.get("figure_review_contract_version")
         need(version is None or (type(version) is int and version in {1, 2}), "Unsupported figure review contract version")
-        workflow_text = self.path(p["workflow"]["path"]).read_text(encoding="utf-8")
+        rules = Path(workflow_snapshot) if workflow_snapshot is not None else self.path(p["workflow"]["path"])
+        if workflow_snapshot is not None:
+            need(digest(rules) == flow["sha256"], "Archived rules do not match the originally signed workflow")
+        workflow_text = rules.read_text(encoding="utf-8")
         header = workflow_text.split("---", 2)[1] if workflow_text.startswith("---") else ""
+        strict_pages = bool(re.search(r"^\s+delivery_page_contract:\s*1\s*$", header, re.M))
+        for stage in self.steps.values():
+            pages=stage.get("delivery_pages",[])
+            outputs={self.path(x).resolve() for x in stage.get("outputs",[])}
+            if not pages and not strict_pages:
+                continue
+            need(isinstance(pages,list) and len(set(pages))==len(pages),"Invalid page manifest list")
+            tracked=set()
+            for entry in pages:
+                path=self.path(entry).resolve()
+                need(path.name=="page.json","Expected page.json from compose-page")
+                tracked.update(path.with_name(n) for n in ("page.json","comparison.pdf","comparison.html","page.png"))
+            need(tracked<=outputs, "Declare every reviewed page, preview and manifest as outputs")
+            need(not any(path.name.lower() in {"comparison.pdf","comparison.html"} and path not in tracked
+                         for path in outputs), "Comparison outputs require whole-page evidence")
+            if pages:
+                reviewers=stage.get("required_reviewers",[])
+                need(len(reviewers)>=2 and not stage.get("deterministic_gate")
+                     and all("whole_page" in stage.get("reviewer_checks",{}).get(a,self.required(stage))
+                             for a in reviewers), "Whole-page check requires two independent readers")
+        self.require_explanation = bool(re.search(r"^\s+explanation_contract:\s*1\s*$", header, re.M))
         mandated = re.search(r"^\s+figure_review_contract_version:\s*([12])\s*$", header, re.M)
         if mandated and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
             need(version == int(mandated[1]), f"Current workflow requires figure_review_contract_version: {mandated[1]}; amend legacy work before continuing")
@@ -437,9 +461,30 @@ class Gate:
                 need(c["id"] in step.get("allow_not_applicable", []) and str(c.get("reason", "")).strip(), "N/A needs an explicit Plan allowance and reason")
             self.evidence(c)
         self.scene_output_coverage(step)
+        self.delivery_page_reports(step,checks)
         self.planning_reports(step, r, agent)
         self.figure_review_reports(s=step, report=r, reviewer=agent, required=required)
         return r
+
+    def delivery_page_reports(self, step, checks):
+        pages=step.get("delivery_pages")
+        if not pages:
+            return
+        check=next((row for row in checks if row["id"]=="whole_page"),{})
+        need(check.get("status")=="pass","Review the visible page as a whole")
+        seen={self.path(row["path"]).resolve() for row in check["evidence"]}
+        root=Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path:
+            sys.path.insert(0,str(root))
+        try:
+            from harness.delivery_page import verify
+            for entry in pages:
+                path=self.path(entry).resolve()
+                need({path.with_name(n) for n in ("comparison.pdf","comparison.html")}<=seen,
+                     "Inspect and cite both the final PDF and HTML sheet")
+                verify(path)
+        except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
+            raise GateError(f"Delivery page check failed: {error}") from error
 
     def planning_reports(self, step, report, reviewer):
         if not (step.get("mechanism_reviews") or step.get("blueprint_contracts")):
@@ -464,6 +509,8 @@ class Gate:
                     need(protected.get(str(path)) == source["sha256"], "Mechanism source is not a protected original evidence file")
             for contract in step.get("blueprint_contracts", []):
                 b,_=validate_blueprint(self.path(contract["blueprint"]))
+                if self.require_explanation:
+                    need("explanation" in b, "Current workflow requires an explanation design in the blueprint")
                 need(b["figure_id"] == contract["figure_id"], "Art blueprint targets another Plan figure")
                 checked_ref(b["mechanism"], self.path(contract["blueprint"]).parent,self.path(contract["mechanism"]))
         except (ValueError,OSError,KeyError,TypeError) as error:
@@ -918,15 +965,7 @@ class Gate:
             need(installed == active, "Preservation misses one or more active Plan figures")
         return result
 
-    @mutation
-    def release(self, sid, agent, out, preservation_report=None):
-        self.validate()
-        self.write_allowed(self.plan_path)
-        need(agent == self.plan["plan_owner"], "Only Plan owner may release")
-        s = self.step(sid, agent, owner=True)
-        need(s["status"] in {"planned", "in_progress"}, "Release step already finalized or invalid")
-        need(self.key(out) in {self.key(v) for v in s.get("outputs", [])}, "Release receipt must be an assigned output")
-        self.write_allowed(out)
+    def _release_payload(self, sid, agent, out, preservation_report):
         # Never allow a release node to bypass an unrelated required work branch.
         checked = [self.verify_passed(v) for k, v in self.steps.items() if k != sid and v.get("required", True)]
         official = self.deliverables(checked, out)
@@ -937,6 +976,37 @@ class Gate:
             obj["deliverables"] = official["paths"]
         if preservation_report:
             obj["preservation_report"] = {"path": self.key(preservation_report), "sha256": digest(self.path(preservation_report))}
+        return obj
+
+    def verify_release(self, sid="release", workflow_snapshot=None):
+        """Read-only audit against current artifacts, reviews, plan and protected inputs."""
+        self.validate(verify_workflow=workflow_snapshot is None, workflow_snapshot=workflow_snapshot)
+        need(sid in self.steps, "Unknown release step")
+        step = self.steps[sid]
+        evidence = step.get("evidence", [])
+        need(step["status"] == "passed" and len(evidence) == 1, "Missing passed release")
+        out = evidence[0]
+        need(self.key(out) in {self.key(v) for v in step["outputs"]}, "Unassigned release receipt")
+        receipt = load_json(self.path(out))
+        need(isinstance(receipt, dict), "Invalid release receipt")
+        proof = receipt.get("preservation_report", {}).get("path")
+        expected = self._release_payload(sid, self.plan["plan_owner"], out, proof)
+        need(expected == receipt, "Release receipt no longer matches the current Plan and evidence")
+        return {"task_id": self.plan["task_id"], "revision": self.plan.get("revision", 1),
+                "workflow_evidence": "pinned_snapshot" if workflow_snapshot else "current",
+                "checked_steps": len(expected["checked_steps"]), "sha256": digest(self.path(out)),
+                "deliverables": len(expected.get("deliverables", {})), "blocked_figures": expected["blocked_figures"]}
+
+    @mutation
+    def release(self, sid, agent, out, preservation_report=None):
+        self.validate()
+        self.write_allowed(self.plan_path)
+        need(agent == self.plan["plan_owner"], "Only Plan owner may release")
+        s = self.step(sid, agent, owner=True)
+        need(s["status"] in {"planned", "in_progress"}, "Release step already finalized or invalid")
+        need(self.key(out) in {self.key(v) for v in s.get("outputs", [])}, "Release receipt must be an assigned output")
+        self.write_allowed(out)
+        obj = self._release_payload(sid, agent, out, preservation_report)
         save_json(self.path(out), obj)
         s["status"] = "passed"
         s["evidence"] = [self.key(out)]
@@ -949,6 +1019,9 @@ def main(argv=None):
     parser.add_argument("--plan", required=True)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check-plan")
+    verify = sub.add_parser("verify-release", help="Recompute the released evidence without re-signing")
+    verify.add_argument("--step", default="release")
+    verify.add_argument("--workflow-snapshot", help="An archived byte-identical copy of the pinned rules, for historical verification only")
     amend = sub.add_parser("amend")
     amend.add_argument("--agent", required=True)
     amend.add_argument("--reason", required=True)
@@ -977,6 +1050,8 @@ def main(argv=None):
         if a.command == "check-plan":
             g.validate()
             result = {"task_id": g.plan["task_id"], "steps": len(g.steps), "claim_boundary": "Schema, workflow pin, scope paths and protected input identities only; does not approve artifacts."}
+        elif a.command == "verify-release":
+            result = g.verify_release(a.step, a.workflow_snapshot)
         elif a.command == "begin":
             result = g.begin(a.step, a.agent, a.write, a.delete)
         elif a.command == "reopen":

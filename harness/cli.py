@@ -21,6 +21,21 @@ def _parser():
         (ROOT / "module.json").read_text(encoding="utf-8")
     )["version"])
     commands = parser.add_subparsers(dest="command", required=True)
+    usage = commands.add_parser("usage", help="Measure root-turn usage from explicit local JSONL files")
+    usage.add_argument("--log", type=Path, action="append", required=True)
+    usage.add_argument("--root-turn-id", required=True)
+    usage.add_argument("--since", type=float)
+    usage.add_argument("--until", type=float)
+    usage.add_argument("--summary", action="store_true")
+    palette = commands.add_parser("audit-palette", help="Review structural color combinations, without inferring authorship")
+    palette.add_argument("--scene", required=True, type=Path)
+    palette.add_argument("--summary", action="store_true")
+    proof = commands.add_parser("prepare-proof", help="Bind colors, measure, render and recheck a review candidate")
+    proof.add_argument("--source", type=Path, required=True)
+    proof.add_argument("--layout", type=Path, required=True)
+    proof.add_argument("--scene", type=Path, required=True)
+    proof.add_argument("--out-dir", type=Path, required=True)
+    proof.add_argument("--export-pptx", action="store_true")
     color = commands.add_parser("match-color", help="Infer manuscript colors and optionally bind a semantic scene")
     color.add_argument("--source", type=Path, required=True)
     color.add_argument("--scene", type=Path)
@@ -35,6 +50,16 @@ def _parser():
     style.add_argument("--profile", choices=("auto","modern","times","libertinus","stix","sans"),default="auto")
     style.add_argument("--engine", choices=("lualatex","mathtext"),default="lualatex")
 
+    style.add_argument("--summary", action="store_true", help="Keep full style evidence in --out")
+
+    smoke = commands.add_parser("smoke-test", help="Exercise the complete local toolchain on a new synthetic manuscript")
+    smoke.add_argument("--out-dir", type=Path, required=True, help="New directory for synthetic inputs and diagnostics")
+    verify = commands.add_parser("verify-render", help="Recheck scene, inputs, files, endpoints and PDF pixels")
+    verify.add_argument("--scene", type=Path, required=True)
+    verify.add_argument("--out-dir", type=Path, required=True)
+    verify.add_argument("--source", type=Path, help="Require style and palette evidence from this manuscript")
+    verify.add_argument("--pptx", type=Path, help="Require and verify an explicitly exported PPTX")
+
     survey = commands.add_parser("survey", help="Find original captions and blank slots")
     survey.add_argument("--source", required=True, type=Path)
     survey.add_argument("--out-dir", required=True, type=Path)
@@ -46,10 +71,12 @@ def _parser():
     render.add_argument("--backend", choices=BACKENDS, default="auto")
     render.add_argument("--export-pptx", nargs="?", const=True, type=Path,
                         metavar="OUTPUT", help="Also compile an editable PPTX (default: figure.pptx)")
+    render.add_argument("--reuse-draft", action="store_true",
+                        help="With --fast only, reuse an unchanged local draft after checking every output")
     render.add_argument("--fast", action="store_true",
-                        help="Fast iteration mode: skip debug_overlay, micro_crops and PPTX during layout tuning")
+                        help="144 DPI draft with full geometry checks, no inspection sheets or PPTX. Use a separate directory")
 
-    measure_cmd = commands.add_parser("measure-text", help="Preflight MathText glyph floors, text sizes and box fit")
+    measure_cmd = commands.add_parser("measure-text", help="Preflight wrapped labels, real formula metrics and glyph floors")
     for command in (render,measure_cmd):
         command.add_argument("--summary",action="store_true", help="Only print status, issues and compact runtime counts")
     measure_cmd.add_argument("--scene", required=True, type=Path)
@@ -67,6 +94,7 @@ def _parser():
     pkg.add_argument("--out-placements", required=True, type=Path)
 
     health = commands.add_parser("doctor", help="Probe runtimes and verify the module file index")
+    health.add_argument("--summary", action="store_true", help="Print counts and diagnostics without every fingerprint")
     health.add_argument("--json", action="store_true", help="Emit the machine-readable report")
     health.add_argument("--probe-chrome", action="store_true",
                         help="Actively run a headless Chrome PDF print probe (skipped by default to avoid sandbox crashes)")
@@ -107,11 +135,65 @@ def _parser():
     mechanism.add_argument("--mechanism", required=True, type=Path)
     mechanism.add_argument("--review", type=Path)
     mechanism.add_argument("--reviewer")
+    read = commands.add_parser("read-method", help="Index supplied PDF prose and return only the requested blocks")
+    read.add_argument("--source", type=Path, required=True)
+    read.add_argument("--pages", required=True, help="1-based PDF pages, e.g. 2-4,7")
+    read.add_argument("--out", type=Path)
+    read.add_argument("--blocks", help="Comma-separated block IDs")
+    read.add_argument("--summary", action="store_true")
+    drafts = commands.add_parser("sketch-method", help="Compare three or four agent-drawn sketches")
+    drafts.add_argument("--concepts", type=Path, required=True)
+    drafts.add_argument("--out-dir", type=Path, required=True)
+    choose = commands.add_parser("select-method", help="Bind a blind comparison and author decision to a story")
+    for name in ("deck","critique","decision","story","out"):
+        choose.add_argument("--"+name, type=Path, required=True)
+    sheet = commands.add_parser("compose-page",help="Compose a figure sheet with short panel tags only")
+    sheet.add_argument("--layout",type=Path,required=True)
+    sheet.add_argument("--out-dir",type=Path,required=True)
+    check_sheet = commands.add_parser("audit-page",help="Rebuild and compare the entire PDF and HTML sheet")
+    check_sheet.add_argument("--pdf",type=Path,required=True)
+    check_sheet.add_argument("--report",type=Path)
+    letter = commands.add_parser("letter-method", help="Set native labels at final publication width")
+    for name in ("source","svg","out-dir"):
+        letter.add_argument("--"+name, type=Path, required=True)
+    letter.add_argument("--width-pt",type=float,required=True)
+    letter.add_argument("--minimum-pt",type=float)
+    letter.add_argument("--label-pt",type=float)
+    letter.add_argument("--family",choices=("label","title"),default="label")
+    authored = commands.add_parser("compose-method", help="Check an agent's own evidence-linked vector study and render")
+    for name in ("source", "reading", "story", "svg", "out-dir"):
+        authored.add_argument("--"+name, type=Path, required=True)
+    authored.add_argument("--backend", choices=("mupdf","chrome"), default="mupdf")
+    authored.add_argument("--lettering",type=Path,help="Replay lettering.json against the final SVG")
+    authored.add_argument("--legacy-study", action="store_true", help="Inspect a v1 archive only")
+    authored.add_argument("--summary", action="store_true")
+    study = commands.add_parser("explore-method", help="Extract objects, compare visual encodings and render distinct layouts")
+    study.add_argument("--source", type=Path)
+    study.add_argument("--mechanism", type=Path)
+    study.add_argument("--figure")
+    study.add_argument("--width", type=float, default=540)
+    study.add_argument("--height", type=float, default=310)
+    study.add_argument("--limit", type=int, default=3, choices=(2,3))
+    study.add_argument("--out-dir", type=Path, required=True)
+    study.add_argument("--summary", action="store_true")
+    for name, help_text in (("design-options", "Compare graph-derived compositions before layout"),
+                            ("audit-method", "Audit final method, legend and evidence bindings")):
+        design = commands.add_parser(name, help=help_text)
+        if name == "design-options":
+            design.add_argument("--mechanism", type=Path, required=True)
+            design.add_argument("--study", type=Path, help="Use an exploration made with this mechanism and source")
+            design.add_argument("--atlas", type=Path, help="Optional local reference index")
+            design.add_argument("--limit", type=int, default=3, choices=(2, 3))
+        else:
+            design.add_argument("--scene", type=Path, required=True)
+        design.add_argument("--out", type=Path)
+        design.add_argument("--summary", action="store_true")
     blueprint = commands.add_parser("check-blueprint", help="Check mechanism realization, art direction and reserved semantic artwork")
     blueprint.add_argument("--blueprint", required=True, type=Path)
     blueprint.add_argument("--scene", type=Path)
 
     prep = commands.add_parser("prepare-asset", help="Remove white background, trim, and DPI-verify a local icon asset")
+    prep.add_argument("--asset-kind", required=True, choices=("concept_icon", "concept_schematic"))
     prep.add_argument("--input", required=True, type=Path)
     prep.add_argument("--output", required=True, type=Path)
     prep.add_argument("--bbox", required=True, nargs=4, type=float, metavar=("X0", "Y0", "X1", "Y1"))
@@ -139,7 +221,10 @@ def _parser():
     audit.add_argument("--task-id", required=True)
     audit.add_argument("--reviewer", required=True)
 
-    commands.add_parser("self-test", help="Run guard and harness tests on isolated fixtures")
+    tests = commands.add_parser("self-test", help="Run guard and harness tests on isolated fixtures")
+    tests.add_argument("--summary", action="store_true", help="Print suite counts and failures, suppress passing logs")
+    tests.add_argument("--log", type=Path, help="Save full diagnostics to a new file")
+    tests.add_argument("--require-all", action="store_true", help="Fail on skipped tests or empty suites")
     return parser
 
 
@@ -191,7 +276,116 @@ def _figure_review_scope(args):
                     "manual_checks_not_validated_by_cli": sorted(assigned - supported)}
 
 
+def _self_test(args):
+    import re
+    import time
+    from contextlib import nullcontext
+    suites = [ROOT / "paper-figure-workflow/scripts/test_workflow_guard.py"]
+    suites.extend(ROOT / "harness" / f"test_{name}.py" for name in (
+        "harness", "review_contracts", "mechanism_contracts", "typesetting", "color", "pdf_workflow", "workflow_quality",
+        "editorial_color", "signal_audit", "workflow_usage", "method_options", "method_design",
+        "legend_policy", "asset_policy","object_extraction","object_exploration","method_reading","divergence","lettering","delivery_page"))
+    results = []
+    if args.log:
+        args.log.parent.mkdir(exist_ok=True, parents=True)
+    with (args.log.open("x", encoding="utf-8") if args.log else nullcontext()) as log:
+        for script in suites:
+            start = time.monotonic()
+            proc = subprocess.run([sys.executable, str(script)], cwd=ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+            output = proc.stdout
+            if log:
+                log.write(f"\n--- {script.name} ---\n" + output)
+                log.flush()
+            if not args.summary:
+                print(output, end="", file=sys.stderr)
+            count = re.search(r"^Ran (\d+) tests? in ", output, re.M)
+            skipped = re.search(r"^OK \(.*?skipped=(\d+)", output, re.M)
+            total = int(count[1]) if count else 0
+            omit = int(skipped[1]) if skipped else 0
+            ok = (proc.returncode == 0 and total > 0 and re.search(r"^OK(?:$| \()", output, re.M)
+                  and not (args.require_all and omit))
+            row = dict(suite=script.stem, tests=total, skipped=omit, seconds=round(time.monotonic()-start, 3),
+                       status="pass" if ok else "fail")
+            if not ok:
+                row["diagnostic"] = output[-1400:]
+            results.append(row)
+    return dict(status="pass" if all(r["status"] == "pass" for r in results) else "fail",
+                tests=sum(r["tests"] for r in results), skipped=sum(r["skipped"] for r in results),
+                log=str(args.log) if args.log else None, suites=results)
+
+
 def _run(args):
+    if args.command == "self-test":
+        return _self_test(args)
+    if args.command == "compose-page":
+        from harness.delivery_page import compose
+        return compose(args)
+    if args.command == "audit-page":
+        from harness.delivery_page import verify
+        return verify(args.report or args.pdf.with_name("page.json"),args.pdf)
+    if args.command == "letter-method":
+        from harness.lettering import run
+        return run(args)
+    if args.command in {"sketch-method","select-method"}:
+        from harness.divergence import sketch, select
+        return sketch(args) if args.command=="sketch-method" else select(args)
+    if args.command in {"read-method","compose-method"}:
+        from harness.method_reading import reading, compile_study
+        return reading(args) if args.command=="read-method" else compile_study(args)
+    if args.command == "explore-method":
+        from harness.object_exploration import explore, export
+        data = explore(args.source, figure=args.figure, mechanism=args.mechanism,
+                       width=args.width, height=args.height, limit=args.limit)
+        report = export(data, args.out_dir)
+        if not args.summary:
+            return dict(status="pass", **report)
+        return dict(status="pass", scope=data["scope"], carrier=data["carrier"],
+                    subject=data["choices"][0]["object"], selected=data["selected"],
+                    alternatives=len(data["alternatives"]), flags=data["flags"],
+                    review_required=True)
+    if args.command in {"design-options", "audit-method"}:
+        from harness.mechanism_contracts import validate_mechanism, validate_scene_contract
+        if args.command == "design-options":
+            from harness.method_options import propose
+            result = dict(status="pass", **propose(validate_mechanism(args.mechanism), atlas=args.atlas, limit=args.limit, bind_search=True))
+            if args.study:
+                from harness.object_exploration import attach, digest, explore, fingerprint
+                from harness.review_contracts import checked_ref, reference
+                mechanism = validate_mechanism(args.mechanism)
+                study = json.loads(args.study.read_text(encoding="utf-8"))
+                if digest(args.mechanism) != study.get("mechanism_sha256"):
+                    raise ValueError("Run the study with the current mechanism")
+                source = None
+                if study.get("source_sha256"):
+                    source = next((checked_ref(r, args.mechanism.parent) for r in mechanism["sources"]
+                                   if r["sha256"] == study["source_sha256"]), None)
+                    if not source:
+                        raise ValueError("Unverified object study source")
+                replay = explore(source, figure=study.get("figure"), mechanism=args.mechanism,
+                                 width=study["width_pt"],height=study["height_pt"],limit=len(study["alternatives"]))
+                if fingerprint(replay) != fingerprint(study):
+                    raise ValueError("Changed search or geometry")
+                attach(result,mechanism,study)
+                import os
+                base = args.out.parent if args.out else Path.cwd()
+                paths = {"study":args.study,"mechanism":args.mechanism}
+                if source:
+                    paths["source"] = source
+                result["layout_choice"].update({k:dict(reference(v),path=os.path.relpath(v,base)) for k,v in paths.items()})
+            short = dict(status="pass", layout=result.get("layout_choice"), main_path=result["main_path_id"],
+                         candidates=[v["id"] for v in result["candidates"]], paths=len(result["required_paths"]))
+        else:
+            result = {}
+            validate_scene_contract(args.scene, final=True, method_report=result)
+            if not result:
+                raise ValueError("Legacy blueprint lacks a method explanation")
+            short = {key: result[key] for key in ("status", "selected", "expression", "independent_review_required")}
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            with args.out.open("x", encoding="utf-8") as stream:
+                json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        return short if args.summary else result
     if args.command == "check-mechanism":
         from harness.mechanism_contracts import validate_mechanism, validate_mechanism_review
         if args.review:
@@ -204,6 +398,10 @@ def _run(args):
     if args.command == "check-blueprint":
         from harness.mechanism_contracts import validate_blueprint, validate_scene_contract
         b,m = validate_blueprint(args.blueprint)
+        if "explanation" not in b:
+            raise ValueError("New blueprints require an explanation plan. Use verify-release for historical work.")
+        from harness.method_design import require_method_search
+        require_method_search(b["explanation"],m)
         if args.scene:
             from harness.review_contracts import checked_ref, read
             spec = read(args.scene)
@@ -211,10 +409,40 @@ def _run(args):
             validate_scene_contract(args.scene)
         return {"status":"pass", "dependencies":len(m["dependencies"]),
                 "reserved_assets":len(b["art_direction"]["asset_slots"])}
+    if args.command == "usage":
+        from harness.workflow_usage import summarize_usage
+        r = summarize_usage(args.log,args.root_turn_id,args.since,args.until)
+        if args.summary:
+            r["thread_count"] = len(r.pop("threads",{}))
+        return r
+    if args.command == "audit-palette":
+        from harness.editorial_color import audit_palette
+        report = audit_palette(json.loads(args.scene.read_text(encoding="utf8")))
+        if args.summary:
+            report.pop("marks", None)
+        return report
+    if args.command == "prepare-proof":
+        from harness.workflow_quality import prepare_proof
+        return prepare_proof(args.source,args.layout,args.scene,args.out_dir,args.export_pptx)
+    if args.command == "smoke-test":
+        from harness.workflow_quality import smoke_test
+        return smoke_test(args.out_dir)
+    if args.command == "verify-render":
+        from harness.workflow_quality import verify_render
+        return verify_render(args.scene, args.out_dir, args.source, args.pptx)
     if args.command == "doctor":
         from harness.doctor import doctor
 
-        return doctor(probe_live_chrome=args.probe_chrome)
+        result = doctor(probe_live_chrome=args.probe_chrome)
+        if args.summary:
+            integrity = result["file_integrity"]
+            return dict(status=result["status"], version=result["module_version"], python=result["python"]["version"],
+                        verified=integrity["verified"], backends=result["available_backends"],
+                        lualatex=bool(result["scientific_typography"]["lualatex"]),
+                        error_count=len(result["errors"]) + len(integrity["errors"]),
+                        errors=(result["errors"] + integrity["errors"])[:5],
+                        unavailable=[k for k, v in result["packages"].items() if not v.get("available")])
+        return result
     if args.command == "validate-svg":
         from harness.svg_validator import report_json, validate_svg
 
@@ -267,7 +495,7 @@ def _run(args):
             max_dpi=args.max_dpi,
             remove_bg=not args.no_remove_bg,
             bg_tolerance=args.bg_tolerance,
-            report_path=args.report,
+            report_path=args.report, asset_kind=args.asset_kind,
         )
     if args.command == "merge-text":
         from harness.text_manifest import merge_text
@@ -281,21 +509,23 @@ def _run(args):
             "status": "pass",
             "survey": str(args.out_dir / "survey.json"),
             "captions": len(survey["figures"]),
+            "textless_pages": survey.get("textless_pages", []),
             "slots_requiring_review": sum(row["slot_status"] != "verified_blank" for row in survey["figures"]),
             "source_sha256": survey["source_sha256"],
         }
     if args.command == "match-color":
         from harness.scientific_color import bind, inspect_pdf, summary, validate
-        evidence = inspect_pdf(args.source)
+        layout = json.loads(args.scene.read_text(encoding="utf-8")) if args.scene else {}
+        evidence = inspect_pdf(args.source, layout.get("color_intent",{}).get("regions"))
         if args.scene:
             if args.scene.resolve().parent != args.out.resolve().parent:
                 raise ValueError("Keep source and output scenes in the same directory")
-            data = bind(json.loads(args.scene.read_text(encoding="utf-8")), evidence, args.type, args.mode)
+            data = bind(layout, evidence, args.type, args.mode)
             checked = validate(data)
             report = checked if args.summary else data["color_profile"]
         else:
             data = evidence
-            report = {k:v for k,v in evidence.items() if k != "candidates"} if args.summary else data
+            report = {k:v for k,v in evidence.items() if k not in ("candidates","samples")} if args.summary else data
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("x", encoding="utf-8") as stream:
             json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
@@ -312,13 +542,18 @@ def _run(args):
         args.out.parent.mkdir(parents=True,exist_ok=True)
         with args.out.open("x",encoding="utf-8") as stream:
             json.dump(result,stream,ensure_ascii=False,indent=2)
+        if args.summary:
+            style = {k:style.get(k) for k in ("profile","engine","math","body_pt","fallback","math_inferred_from_body")}
         return {"status":"pass","out":str(args.out),"typography":style}
     if args.command == "measure-text":
         from harness.workflow_helpers import measure_scene_typography
 
         result = measure_scene_typography(args.scene)
         if args.summary:
-            result.pop('details',None)
+            result.pop("details", None)
+            result.pop("labels", None)
+            result["issue_count"] = len(result["issues"])
+            result["issues"] = result["issues"][:5]
             result['cache']=result.pop('typography',{}).get('formula_cache')
         return result
     if args.command == "init-review":
@@ -334,16 +569,17 @@ def _run(args):
         from harness.canvas_engine import render_scene
 
         geometry = render_scene(args.scene, args.out_dir, backend=args.backend,
-                                export_pptx=args.export_pptx, fast=args.fast)
+                                export_pptx=args.export_pptx, fast=args.fast, reuse_draft=args.reuse_draft)
         if args.summary:
             return dict(status=geometry['status'],report=str(args.out_dir/'geometry_audit.json'),
                         violations=len(geometry['violations']), issues=geometry['violations'][:5],
-                        pptx=geometry.get('pptx',{}).get('status'), fast=bool(args.fast),
+                        pptx=geometry.get('pptx',{}).get('status'), fast=bool(args.fast), dpi=geometry['dpi'],
+                        endpoints=len(geometry['connector_metrics']['endpoint_contacts']), reused=geometry.get('reused_draft', False),
                         cache=geometry.get('typography',{}).get('formula_cache'))
         return {"status": geometry["status"], "report": str(args.out_dir / "geometry_audit.json"),
                 "violations": len(geometry.get("violations", [])), "backend": geometry["backend"],
                 "fallback_reason": geometry["fallback_reason"], "pptx": geometry.get("pptx"),
-                "fast": bool(args.fast)}
+                "fast": bool(args.fast), "reused":geometry.get("reused_draft",False)}
     if args.command == "patch-pdf":
         from harness.pdf_patcher import patch_pdf
 
@@ -364,22 +600,11 @@ def _check_report_path(report, *protected):
 
 def main(argv=None):
     args = _parser().parse_args(argv)
-    if args.command == "self-test":
-        scripts = (
-            ROOT / "paper-figure-workflow/scripts/test_workflow_guard.py",
-            ROOT / "harness/test_harness.py",
-            ROOT / "harness/test_review_contracts.py",
-            ROOT / "harness/test_mechanism_contracts.py",
-            ROOT / "harness/test_typesetting.py",
-            ROOT / "harness/test_color.py",
-        )
-        results = [subprocess.run([sys.executable, str(script)], cwd=ROOT).returncode for script in scripts]
-        return 2 if any(results) else 0
     try:
         result = _run(args)
         print(json.dumps(result, ensure_ascii=False, default=str))
-        return 0 if result["status"] == "pass" else 2
-    except (ImportError, OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+        return 0 if result["status"] in {"pass","available"} else 2
+    except (ImportError, OSError, ValueError, RuntimeError, TypeError, KeyError, IndexError, AttributeError, ArithmeticError) as error:
         print(json.dumps({"status": "fail", "error": str(error)}, ensure_ascii=False))
         return 2
 

@@ -6,7 +6,7 @@
 
 每图有三个独立步骤，不能合并成一个先画后审的步骤：
 
-1. `mechanism_reviews: [{figure_id, mechanism}]`，输出无坐标图级 `mechanism.json`（架构图建议 8–15 个核心节点、≤16 条跨模块边，保持图级抽象）。required checks 至少包含 `source_reconstruction / mechanism_completeness / dependency_coverage`，必须由独立原文审阅人签收（可与作者同步并行启动，先读原文保存 10–15 条核心义务清单）。
+1. `mechanism_reviews: [{figure_id, mechanism}]`，输出无坐标图级 `mechanism.json`（由证据决定规模，保持图级抽象）。required checks 至少包含 `source_reconstruction / mechanism_completeness / dependency_coverage`，必须由独立原文审阅人签收（可与作者同步并行启动，先读原文保存 完整原文义务清单）。
 2. `blueprint_contracts: [{figure_id, mechanism, blueprint}]`，依赖上一步通过。required checks 至少包含 `semantic_layout / art_direction / visual_slot_reservation`；`workflow_profile: "fast"` 下允许 `deterministic_gate: true`（由 `check-blueprint` 确定性门禁通过，最终艺术质量在 Step 4 由独立视觉审阅人对着实测渲染图签收），`strict` 模式保留独立设计审阅人。
 3. `figure_reviews: [{figure_id, mechanism, blueprint, scene, figure, baseline_scene, before_figure}]`，依赖蓝图通过。科学角色增加 `mechanism_completeness / dependency_coverage`，视觉角色增加 `art_direction / visual_slot_fulfillment`，两路独立审阅强制并行执行；必须有至少两位非作者，科学检查与视觉检查分别由不同审阅人完整覆盖。
 
@@ -64,7 +64,7 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 
 执行时只重建发生变化的证据。可复用的原文与素材须保持历史身份、完整路径与哈希；不得重新命名 reviewer、改写先读顺序或复制历史 PASS 作为本轮独立结论。哈希及 ID 枚举可由脚本填充，人工观察与通过判断必须由当前审阅人独立完成。
 
-## 完整美化盘点与统一生图
+## 完整表达盘点与可选概念素材
 
 1. 将通过几何检查的骨架另存 `baseline.scene.json` 和同尺寸 `before.png`，后续禁止覆盖。执行：
 
@@ -72,8 +72,8 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 
 2. 自动清单覆盖全部分组、框体、图标、张量、编码器、机理/定量图元；箭头端点或语义端点使用的独立文字/公式模块也纳入盘点；其他标签、公式和辅助分隔符继续保留原生矢量。逐项决策 `retain/redraw/remove`，新增候选用新 ID 添加 `add` 行；每行写 `reason`、`semantic_purpose`。`retain` 不能掩盖改动了位置、样式或素材的元素；这类项目应列为 `redraw`。新增/删除的对象集合也须匹配 final scene。`candidate_additions` 中每个候选填写唯一 id、decision=implement/decline 及 reason；implement 必须对应已落地的 add/redraw 行。涉及辅助标签或拓扑变化仍适用原事实与几何审计。
 3. 全图检查哪些纯文字模块缺乏可识别实体表达、哪些旧图标需要重画、哪些局部视觉元素值得新增；候选必须解决，不能只扫描已有 asset_slot。无需修改的项目给出特定理由，不能泛填“无需美化”。
-4. `style_contract` 固定唯一 `id`、`palette`、`linework`、`corners`、`rendering`。每项新增/重画语义图标用内置生图模型生成或编辑；`generations` 逐项记录 `id`、`provider=builtin_image_gen`、`operation=generate/edit`、`style_id`、完整 `prompt`、最终 `asset` 与 `preparation_report` 的路径哈希。编辑旧图标还需 `reference_image` 路径哈希。模块边框、数学和数据图等原生结构可直接矢量优化，无需把结构或文字栅格化。
-5. `prepare-asset` 报告必须对应最终 PNG 哈希与最终槽位 bbox；门禁按实际像素和最终 contain/stretch 尺寸重算 ≥300 DPI。资产嵌入对应 image 槽，parent 准确，所有科学文字/连线仍为矢量。
+4. 新蓝图按[素材边界](asset-policy.md)保留原件及生成溯源。只有实际生成的概念槽需要生成证明和统一的 style_contract，原生插图、直标、图例无需伪造生成记录。
+5. 概念素材的 prepare-asset 报告须对应正式 PNG 与最终槽位，contain 等比放置，按实际像素重算 ≥300 DPI。原件按来源身份复查。
 
 ## 前后对照与收益判定
 
@@ -87,7 +87,7 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 
 **不以次数或图标数量充当完成证明。** 仅一处变化时必须写 `limited_change_justification`，说明所有其他候选已逐项解决、为何这处足以满足本图需求；独立视觉审阅人依据完整清单和整图对照另作判断，不能照抄作者结论。存在其他需要美化的位置、理由笼统或整体收益不足时必须 fail/reopen。也不能为了通过强行凑第二个图标。
 
-生图仅在 `exemption.kind=pure_quantitative_or_math/imagegen_unavailable` 且有具体 reason 时豁免；能力或额度失败另附工具失败证据。豁免不免除完整盘点、同尺度对照和独立判断，不得用“没有规划槽位”作为豁免理由。
+新建任务采用 [explanation v1](method-design.md)，完整图例与素材分类一并绑定。旧版生图豁免只用于旧稿回查。原生方案允许无生成，仍实施全图盘点、同尺度对照和独立判断。
 
 ## 门禁接线与版本
 
@@ -115,3 +115,10 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 finish、review 和 release 会重新校验当前证据。机制、蓝图和最终 scene 必须对应 Plan 同一 figure_id；正式机制/蓝图必须逐字节复制自已审版本，正式 scene 还要按交付目录中的实际位置重验科学引用，不能只检 scratch 而放过交付副本。修改机制或蓝图须 amend 并失效全部受影响下游；修改最终 scene、PNG、基线、对照或生成素材后必须重出报告与会签。v1 读取能力只用于历史/兼容场景；当前工作流的新建或继续编辑任务必须 amend、刷新规则哈希并启用 v2，不能降级绕过缺失逻辑门禁。历史论文和成稿不由维护过程自动改写。
 
 最终 `publication_flat` 科学图的 Stage 外包络、反向回退 ≤12 pt、每线穿叉 ≤4 为硬上限；scene 只能设置更严阈值，不能关闭或放宽。打包必须重验当前规则、已签 canvas 及其依赖的真实回执/产物后才写入交付目录；多图 QA 分开保存，不能互相覆盖。
+
+
+## v3.8 稿件和实物核对
+
+草稿采用 144 DPI。正式审阅只接受完整 300 DPI 证据，`figure.png`、`geometry_audit.json` 和图形文件须来自同一渲染目录。场景文件可与证据目录分开。请在签名前运行 `verify-render`。图像资产变动、配色与排版引用不同原稿、缺少端点、同名旧 PPTX、重新计算哈希后仍与 PDF 像素不一致的 PNG 都须退回。已有审阅文件应保留，重新生成骨架请使用新路径。
+
+新计划模板列出绑定配色的 `color_profile.json` 和 PPTX。无绑定的独立作品或没有演示稿需求时，通过计划明确排除相应输出。打包会从已签收的独立机制报告取得原文清单。单图使用对应 QA 目录，多图按图号分区，多位机制审阅人分别写入 `review-N/`。新旧输出禁止混入同一轮交付。

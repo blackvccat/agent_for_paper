@@ -197,6 +197,9 @@ def validate_blueprint(path):
     for c in m["contributions"]:
         path_nodes = {n for p in m["required_paths"] if p["id"] in c["required_path_ids"] for n in p["node_ids"]}
         need(any(treatments[n]["mode"] != "text" for n in path_nodes), "Core contribution reduced to text-only boxes")
+    if "explanation" in b:
+        from .method_design import validate_explanation
+        validate_explanation(b, m, path)
     return b, m
 
 
@@ -208,7 +211,7 @@ def descendant(objects, child, parent):
     return False
 
 
-def validate_scene_contract(scene_path, final=False):
+def validate_scene_contract(scene_path, final=False, *, method_report=None):
     scene_path = Path(scene_path).resolve(strict=True); scene = read(scene_path)
     contract = scene.get("scientific_contract", {})
     need(contract.get("version") == 2, "Final figure needs the source-first v2 scientific contract")
@@ -223,6 +226,25 @@ def validate_scene_contract(scene_path, final=False):
              "Scientific publication backtrack limit may only tighten the 12 pt maximum")
         need(type(crossings) is int and 0 <= crossings <= 4,
              "Scientific publication crossing limit may only tighten the maximum of 4")
+    from .themes import load_theme
+    theme = load_theme(scene.get("theme", "acl_compact"))
+    ceilings = {"max_group_radius_pt": min(2.5, theme["max_group_radius_pt"]),
+                "max_box_radius_pt": min(3, theme["max_box_radius_pt"]),
+                "max_connector_bends": 2, "max_head_ratio": .35, "max_bidirectional_head_ratio": .48}
+    floors = {"min_parallel_gap_pt": 6, "min_bend_segment_pt": 8, "min_connector_length_pt": 12,
+              "min_staircase_offset_pt": 18, "min_arrowhead_pt": 2.5, "min_math_pt": 6, "min_text_pt": 8}
+    for key, bound in {**ceilings, **floors}.items():
+        value = scene.get(key, bound)
+        need(type(value) in {float, int} and math.isfinite(value)
+             and (key != "max_connector_bends" or type(value) is int)
+             and (0 <= value <= bound if key in ceilings else value >= bound),
+             f"Scientific publication cannot weaken {key} ({bound})")
+    for route in scene.get("connectors", []):
+        if "max_bends" in route:
+            need(type(route["max_bends"]) is int and 0 <= route["max_bends"] <= scene.get("max_connector_bends", 2),
+                 f"{route['id']} cannot relax the maximum bend count")
+    if final and "typography" in scene and any(o["type"] == "math" for o in nodes(scene).values()):
+        need(scene["typography"].get("engine") == "lualatex", "MathText is draft-only for bound scientific formulas")
     bp = checked_ref(contract.get("blueprint"), scene_path.parent); b,m = validate_blueprint(bp)
     mp = checked_ref(contract.get("mechanism"), scene_path.parent)
     need(mp == checked_ref(b["mechanism"], bp.parent), "Scene and blueprint use different mechanism graphs")
@@ -260,7 +282,11 @@ def validate_scene_contract(scene_path, final=False):
     need(used_directions == expected_directions, "Scientific connector direction has no source-derived dependency binding")
     for t in b["art_direction"]["visual_treatments"]:
         if t["mode"] == "native_schematic":
-            need(any(objects[v]["type"] in {"mini_plot","tensor_stack","encoder_block","operator","math","icon"} for v in nb[t["id"]]), "A plain text box is not a native mechanism schematic")
+            visuals = {"mini_plot","tensor_stack","encoder_block","operator","icon"}
+            if "explanation" not in b or b["explanation"]["purpose"] == "mathematical":
+                visuals.add("math")
+            need(any(objects[v]["type"] in visuals for v in nb[t["id"]]),
+                 "A plain text box is not a native mechanism schematic. Map an actual visual operation.")
     for slot in b["art_direction"]["asset_slots"]:
         need(slot["id"] in objects, "Reserved semantic artwork was omitted")
         obj=objects[slot["id"]]
@@ -273,12 +299,20 @@ def validate_scene_contract(scene_path, final=False):
         need(obj.get("asset_slot",{}).get("semantic_subject") == slot["semantic_subject"], "Artwork lost its reserved semantic purpose")
         need(obj.get("type") == "image" if final else obj.get("type") in {"image","icon","box"}, "Reserved generated artwork is still a placeholder")
         need(any(slot["id"] in nb[n] for n in slot["mechanism_node_ids"]), "Artwork is not bound to its actual scientific entity")
+    if "explanation" in b:
+        from .method_design import audit_method
+        assessment = audit_method(scene, scene_path, b, m)
+        if method_report is not None:
+            method_report.update(assessment)
     return scene, b, m
 
 
 def validate_final_completeness(scene_path, report_path, reviewer):
     scene,b,m=validate_scene_contract(scene_path, final=True)
     p=Path(report_path).resolve(strict=True);r=read(p)
+    if "explanation" in b:
+        from .method_design import review_explanation
+        review_explanation(r, "semantic")
     checked_ref(r.get("mechanism"),p.parent, checked_ref(scene["scientific_contract"]["mechanism"],Path(scene_path).parent))
     validate_obligations(r,p.parent,m,checked_ref(scene["scientific_contract"]["mechanism"],Path(scene_path).parent).parent,reviewer)
     for field, expected in (("mechanism_coverage",m["nodes"]),("dependency_coverage",m["dependencies"]),("path_readback",m["required_paths"])):
@@ -294,6 +328,9 @@ def validate_art_review(scene_path, report_path):
     scene,b,m=validate_scene_contract(scene_path, final=True)
     p=Path(report_path).resolve(strict=True);r=read(p)
     checked_ref(r.get("blueprint"),p.parent,checked_ref(scene["scientific_contract"]["blueprint"],Path(scene_path).parent))
+    if "explanation" in b:
+        from .method_design import review_explanation
+        review_explanation(r, "visual")
     rows=keyed(r.get("art_assessments"),"whole-figure art assessments")
     need(set(rows)=={"hierarchy","mechanism_visuals","composition","icon_integration","print_readability"}, "Art review must judge the whole figure, not just an icon count")
     for row in rows.values():

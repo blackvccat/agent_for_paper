@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 
 from .review_contracts import inventory_nodes, need, nodes, read, requires_connector_readback, sha
 
@@ -20,33 +19,18 @@ def _ref(target: Path, base: Path) -> dict:
 
 
 def measure_scene_typography(scene_path):
-    """Fast pre-render typography & box-fit diagnostic for text, math, and mini_plot primitives.
-
-    Catches MathText nested subscript floors (< min_math_pt), horizontal/vertical text/math overflows,
-    and rich_canvas group_bars height floors (< 26 pt) in milliseconds before full SVG/PDF export.
-    """
-    from matplotlib.font_manager import FontProperties
-    from matplotlib.mathtext import MathTextParser
+    """Use the renderer's exact object tree, constraints, font metrics and wrapping."""
+    from .canvas_engine import Scene, finite, inset, dimensions
 
     source = Path(scene_path).resolve(strict=True)
-    scene = read(source)
-    min_text = float(scene.get("min_text_pt", 8.0))
-    min_math = float(scene.get("min_math_pt", 6.0))
-    parser = MathTextParser("path")
-    issues = []
-    measured = []
-
-    all_nodes = nodes(scene)
-    typesetter=None
-    if 'typography' in scene:
-        from .scientific_typesetting import Typesetter, layout
-        from .canvas_engine import inset
-        typesetter=Typesetter(scene['typography'], all_nodes.values())
+    canvas = Scene(read(source), source.parent)
+    min_text, min_math = canvas.minima["text"], canvas.minima["math"]
+    issues, measured, labels = [], [], []
+    all_nodes = canvas.entries
+    typesetter = canvas.typesetter
     for oid, obj in all_nodes.items():
         kind = obj.get("type")
         box = obj.get("bbox")
-        if not (isinstance(box, list) and len(box) == 4):
-            continue
         bw, bh = float(box[2]) - float(box[0]), float(box[3]) - float(box[1])
         parent_id = obj.get("parent")
         if parent_id and parent_id in all_nodes:
@@ -58,19 +42,15 @@ def measure_scene_typography(scene_path):
                     "detail": f"bbox {box} exceeds parent {parent_id} {pb}",
                 })
         if kind == "math":
-            # Match Scene.math: text is the rendered expression when both fields exist.
-            latex = obj.get("text", obj.get("latex", ""))
-            sz = float(obj.get("font_size", 9.0))
-            expr = latex if (latex.startswith("$") and latex.endswith("$")) else f"${latex}$"
-            if typesetter:
-                inside=inset(box,float(obj.get('padding',0)))
-                bw,bh=inside[2]-inside[0],inside[3]-inside[1]
-            if typesetter and typesetter.style["engine"]=="lualatex":
-                _,_,_,width,height,min_glyph=layout(typesetter.records[oid],inside)
-                sz=float(obj.get('font_size',9.2))
+            inside = inset(box, finite(obj.get("padding", 0), "math padding"))
+            bw, bh = dimensions(inside)
+            if typesetter and typesetter.style["engine"] == "lualatex":
+                from .scientific_typesetting import layout
+                _, _, _, width, height, min_glyph = layout(typesetter.records[oid], inside, obj.get("align", "center"))
+                sz = float(obj.get("font_size", 9.2))
             else:
-                parsed = parser.parse(expr, dpi=72, prop=FontProperties(size=sz))
-                width,height=parsed.width,parsed.height
+                parsed, sz = canvas.mathtext_layout(obj)
+                width, height = parsed.width, parsed.height
                 min_glyph = min((float(g[1]) for g in parsed.glyphs), default=sz)
             rec = {"id": oid, "type": "math", "font_size": sz, "rendered_w": round(width, 2),
                    "rendered_h": round(height, 2), "box_w": round(bw, 2), "box_h": round(bh, 2),
@@ -80,7 +60,7 @@ def measure_scene_typography(scene_path):
                 issues.append({
                     "id": oid,
                     "code": "math_glyph_below_minimum",
-                    "detail": f"MathText min glyph {min_glyph:.2f} pt < {min_math:g} pt (check nested subscripts or raise font_size)",
+                    "detail": f"Math min glyph {min_glyph:.2f} pt < {min_math:g} pt (check nested subscripts or raise font_size)",
                 })
             if width > bw + 0.5 or height > bh + 0.5:
                 issues.append({
@@ -89,13 +69,15 @@ def measure_scene_typography(scene_path):
                     "detail": f"Formula ({width:.1f}x{height:.1f} pt) exceeds bbox ({bw:.1f}x{bh:.1f} pt)",
                 })
         elif kind == "text":
-            sz = float(obj.get("font_size", 9.0))
-            if typesetter:
-                font=typesetter.lettering(obj)
-                inside=inset(box,float(obj.get("padding",0)))
-                width=max(font.width(t,sz) for t in obj['text'].splitlines())
-                if not obj.get("wrap",True) and width>inside[2]-inside[0]+.05:
-                    issues.append({"id":oid,"code":"text_overflow_predicted","detail":f"Text needs {width:.2f} pt"})
+            rect, sz, _, _, lines, width_of, spacing, _, _, _ = canvas.text_layout(obj)
+            bw, bh = dimensions(rect)
+            width = max(width_of(line) for line in lines)
+            height = sz + (len(lines) - 1) * spacing
+            labels.append(dict(id=oid, font_size=sz, lines=len(lines), rendered_w=round(width, 2),
+                               line_block_h=round(height, 2), box_w=round(bw, 2), box_h=round(bh, 2)))
+            if width > bw + .05 or height > bh + .5:
+                issues.append({"id": oid, "code": "text_overflow_predicted",
+                               "detail": f"{len(lines)} lines need {width:.2f}x{height:.2f} pt in {bw:.2f}x{bh:.2f} pt"})
             if sz + 0.015 < min_text:
                 issues.append({
                     "id": oid,
@@ -113,7 +95,7 @@ def measure_scene_typography(scene_path):
     return {
         "status": "pass" if not issues else "fail",
         "scene": str(source),
-        "measured_math": len(measured),
+        "measured_math": len(measured), "measured_text": len(labels), "labels": labels,
         **({"typography":typesetter.info} if typesetter else {}),
         "issues": issues,
         "details": measured,
@@ -132,6 +114,8 @@ def init_review_scaffold(plan_path, step_id, role, out_path, kind="self-check", 
     matches = [s for s in plan.get("steps", []) if s.get("id") == step_id]
     need(len(matches) == 1, f"Unknown or duplicate step_id: {step_id}")
     step = matches[0]
+    need(not Path(out_path).is_symlink() and not Path(out_path).exists(),
+         "Review output already exists. Use a new path to preserve completed observations.")
     out_file = Path(out_path).resolve()
     out_dir = out_file.parent
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -334,10 +318,14 @@ def init_review_scaffold(plan_path, step_id, role, out_path, kind="self-check", 
                     {"id": n["id"], "observation": "", "adequate": False}
                     for n in mech.get("nodes", [])
                 ]
+        if contract.get("blueprint") and "explanation" in read(plan_dir / contract["blueprint"]):
+            from .method_design import REVIEW
+            payload["explanation_review"] = {**{key: "" for key in REVIEW[kind]}, "acceptable": False}
     else:
         raise ValueError(f"Unsupported review scaffold kind: {kind!r}")
 
-    out_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with out_file.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return {"status": "pass", "kind": kind, "out": str(out_file), "sha256": sha(out_file)}
 
 
@@ -357,7 +345,7 @@ def package_deliverables(plan_path, placements_out):
         gate.validate()
         canvas = [s for s in gate.steps.values() if s.get("figure_reviews")]
         need(canvas, "Plan has no figure_reviews step to package")
-        verified, approved_artifacts = set(), {}
+        verified, approved_artifacts, science_records = set(), {}, {}
         def verify(step):
             if step["id"] in verified:
                 return
@@ -365,13 +353,22 @@ def package_deliverables(plan_path, placements_out):
                 verify(gate.steps[dependency])
             checked = gate.verify_passed(step)
             approved_artifacts.update(checked.get("artifact_hashes", {}))
+            if step.get("mechanism_reviews"):
+                # Only the independently signed source inventory belongs in QA.
+                from .review_contracts import checked_ref
+                for report in checked.get("reviews", {}).values():
+                    outer = read(checked_ref(report, gate.base))
+                    for row in outer["mechanism_reviews"]:
+                        proof = gate.path(row["review"]).resolve(strict=True)
+                        inventory = checked_ref(read(proof)["source_inventory"], proof.parent)
+                        science_records.setdefault(gate.key(row["mechanism"]), []).append((proof, inventory))
             verified.add(step["id"])
         for step in canvas:
             verify(step)
-        return _package_approved(gate, canvas, placements_out, approved_artifacts)
+        return _package_approved(gate, canvas, placements_out, approved_artifacts, science_records)
 
 
-def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
+def _package_approved(gate, canvas_steps, placements_out, approved_artifacts, science_records=None):
     from .mechanism_contracts import validate_scene_contract
 
     plan_file, plan_dir, plan = gate.plan_path, gate.base, gate.plan
@@ -418,6 +415,13 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
         fig_png_src = (plan_dir / contract["figure"]).resolve(strict=True)
         work_dir = scene_src.parent
         scene_data = read(scene_src)
+        scientific = scene_data.get("scientific_contract", {}).get("version") == 2
+        if scientific:
+            from .workflow_quality import verify_render
+            need(fig_png_src.name == "figure.png", "Package must use the verified figure.png")
+            verify_render(scene_src, fig_png_src.parent, source_pdf)
+            for name in ("geometry_audit.json", "svg_validation.json"):
+                need(signed(fig_png_src.parent / name), f"Missing signed render evidence: {name}")
         for ext in (".svg", ".pdf", ".png"):
             source = fig_png_src.with_suffix(ext)
             need(source.is_file(), f"Missing formal {ext} for {fid}")
@@ -428,7 +432,7 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
         pptx_src = fig_png_src.with_suffix(".pptx")
         if pptx_src.is_file() and signed(pptx_src):
             schedule(pptx_src, source_tree / f"{slug}.pptx")
-        for obj in scene_data.get("objects", []):
+        for obj in nodes(scene_data).values():
             raw = obj.get("path", obj.get("src"))
             if obj.get("type") == "image" and isinstance(raw, str):
                 schedule((work_dir / raw).resolve(strict=True), safe(source_tree, source_tree / raw))
@@ -436,6 +440,11 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
             mech_src = (plan_dir / contract["mechanism"]).resolve(strict=True)
             mech_dst = safe(source_tree, source_tree / scene_data["scientific_contract"]["mechanism"]["path"])
             schedule(mech_src, mech_dst)
+            reviews = (science_records or {}).get(str(mech_src), [])
+            for index, (proof, inventory) in enumerate(reviews, start=1):
+                destination = qa_tree if len(reviews) == 1 else qa_tree / f"review-{index}"
+                schedule(proof, destination / "mechanism_review.json")
+                schedule(inventory, destination / "source_inventory.json")
             for source in read(mech_src).get("sources", []):
                 schedule((mech_src.parent / source["path"]).resolve(strict=True),
                          safe(source_tree, mech_dst.parent / source["path"]))
@@ -448,14 +457,17 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
         if "color_profile" in scene_data:
             from .scientific_color import validate as validate_color
             validate_color(scene_data)
-            color_file = work_dir / "color_profile.json"
+            color_file = fig_png_src.parent / "color_profile.json"
             need(not source_pdf or scene_data["color_profile"]["evidence"]["source_sha256"] == sha(source_pdf),
                  "Palette evidence does not match original PDF")
             need(color_file.is_file() and signed(color_file) and read(color_file) == scene_data["color_profile"],
                  "Missing or mismatched signed color_profile.json")
         for name in ("color_profile.json", "geometry_audit.json", "svg_validation.json", "semantic_review.json",
                      "visual_review.json", "before_after.png"):
-            source = work_dir / name
+            if name == "color_profile.json" and "color_profile" not in scene_data:
+                continue
+            source = (fig_png_src.parent if name in {"geometry_audit.json", "svg_validation.json",
+                                                    "color_profile.json"} else work_dir) / name
             if source.is_file() and signed(source):
                 schedule(source, qa_tree / name)
         meta = figures_by_id.get(fid)
@@ -468,16 +480,25 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts):
     protected = {source_pdf, *operations.values()}
     need(placements_path not in protected and placements_path not in operations,
          "Placement manifest aliases a source or packaged artifact")
+    from .workflow_quality import replace_file
+    need(not protected.intersection(operations), "Package target aliases a different source")
+    for path in [*operations, placements_path]:
+        need(not path.exists() or (path.is_file() and path.stat().st_nlink == 1),
+             f"Refusing to overwrite a linked or non-regular package target: {path}")
     for target, source in operations.items():
         need(sha(source) == digests[target], f"Approved input changed while packaging: {source}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        replace_file(source, target)
         need(sha(target) == digests[target], f"Packaged bytes differ: {target}")
     for scene in copied_scenes:
         validate_scene_contract(scene, final=True)
     placements_path.parent.mkdir(parents=True, exist_ok=True)
     manifest = {"source_sha256":sha(source_pdf) if source_pdf else None,
                 "coordinates":"Visible-page upper-left origin and points","placements":placements}
-    placements_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=placements_path.parent) as tmp:
+        prepared = Path(tmp) / "placements.json"
+        prepared.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        replace_file(prepared, placements_path)
     return {"status":"pass","copied_count":len(operations),"placements":str(placements_path),
             "placements_sha256":sha(placements_path),"figures":[p["figure_id"] for p in placements]}

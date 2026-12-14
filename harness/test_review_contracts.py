@@ -614,5 +614,17 @@ class ReviewContractsTests(unittest.TestCase):
             g.verify_passed(g.steps["canvas"])
 
 
+class NestedObjects(unittest.TestCase):
+    def test_implicit_parents_and_duplicates(self):
+        from harness.review_contracts import nodes
+        sample = {"groups":[{"id":"panel","objects":[{"id":"card","type":"box",
+                  "objects":[{"id":"label","type":"text"}]}]}]}
+        self.assertEqual(nodes(sample)["label"]["parent"], "card")
+        self.assertEqual(nodes(sample)["card"]["parent"], "panel")
+        self.assertNotIn("parent", sample["groups"][0]["objects"][0])
+        with self.assertRaisesRegex(ValueError,"Duplicate"):
+            nodes(dict(sample,objects=[{"type":"text","id":"label"}]))
+
+
 if __name__ == "__main__":
     unittest.main()

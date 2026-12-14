@@ -214,6 +214,21 @@ class GateTests(unittest.TestCase):
         g.begin('canvas','artist',[],[])
         self.assertEqual(guard.load_json(self.plan_path)['steps'][-1]['status'],'in_progress')
 
+    def test_current_rules_cannot_omit_explanation(self):
+        root = Path(__file__).resolve().parents[2]
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from harness.test_mechanism_contracts import fixture
+        self.v2_plan()
+        fixture(self.outdir)
+        self.flow.write_text("---\nmetadata:\n  figure_review_contract_version: 2\n  explanation_contract: 1\n---\n")
+        self.plan["workflow"]["sha256"] = guard.digest(self.flow)
+        self.save()
+        gate = self.gate()
+        gate.validate()
+        with self.assertRaisesRegex(guard.GateError, "explanation design"):
+            gate.planning_reports(self.step("blueprint"), {"checks":[]}, "designer")
+
     def test_v2_canvas_cannot_skip_art_blueprint(self):
         self.v2_plan();self.step("canvas")["depends_on"]=["mechanism"];self.save()
         with self.assertRaisesRegex(guard.GateError,"blueprint must precede canvas"):
@@ -331,6 +346,39 @@ class GateTests(unittest.TestCase):
         r = guard.load_json(self.release_file)
         self.assertEqual(r["status"], "pass")
         self.assertEqual({s["step_id"] for s in r["checked_steps"]}, {"inventory", "draw"})
+
+    def test_released_state_is_verified_without_rewriting_receipts(self):
+        self.reviewed()
+        result = self.gate().release("release", "coordinator", str(self.release_file))
+        frozen = self.release_file.stat().st_mtime_ns
+        self.assertEqual(self.gate().verify_release()["sha256"], result["sha256"])
+        self.assertEqual(frozen, self.release_file.stat().st_mtime_ns)
+        stale = guard.load_json(self.release_file)
+        stale["checked_steps"] = []
+        guard.save_json(self.release_file, stale)
+        with self.assertRaisesRegex(guard.GateError, "no longer matches"):
+            self.gate().verify_release()
+
+    def test_historical_verification_requires_exact_rules(self):
+        self.reviewed()
+        self.gate().release("release", "coordinator", str(self.release_file))
+        gate = self.gate()
+        rules = gate.path(gate.plan["workflow"]["path"])
+        archive = self.release_file.with_suffix(".archived")
+        archive.write_bytes(rules.read_bytes())
+        rules.write_text("a newer workflow")
+        with self.assertRaisesRegex(guard.GateError, "Workflow changed"):
+            gate.verify_release()
+        with self.assertRaisesRegex(guard.GateError, "Archived rules"):
+            gate.verify_release(workflow_snapshot=rules)
+        self.assertEqual(gate.verify_release(workflow_snapshot=archive)["workflow_evidence"], "pinned_snapshot")
+
+    def test_verify_release_checks_actual_output_bytes(self):
+        self.reviewed()
+        self.gate().release("release", "coordinator", str(self.release_file))
+        self.gate().path(self.step("draw")["outputs"][0]).write_bytes(b"after release")
+        with self.assertRaisesRegex(guard.GateError, "Stale artifact"):
+            self.gate().verify_release()
 
     def test_dependency_not_passed_rejected(self):
         self.step("inventory")["status"] = "in_progress"

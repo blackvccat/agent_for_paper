@@ -1,0 +1,153 @@
+"""Typeset short native figure labels at the intended publication width."""
+import hashlib
+import json
+import math
+import re
+import tempfile
+from collections import Counter
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from .review_contracts import need
+from .scientific_typesetting import Lettering, face, font_path, match, sha
+from .svg_validator import validate_svg_bytes
+
+
+def review_labels(lines):
+    """Advisories for editorial judgement. Quoted examples and units may be needed."""
+    long, repeated, words = [], [], 0
+    seen = Counter()
+    for key, text in lines.items():
+        text = " ".join(text.split())
+        count = len(text.split())
+        words += count
+        if count > 5 or len(re.findall(r"[\u3400-\u9fff]", text)) > 12 or re.search(r"[。！？]|[.!?]\s+[A-Z]",text):
+            long.append(key)
+        if count >= 2:
+            seen[text.casefold()] += 1
+            if seen[text.casefold()] > 1:
+                repeated.append(key)
+    return dict(labels=len(lines),space_delimited_words=words,review_for_caption=long,
+                review_repeated_phrases=repeated)
+
+
+def scale_policy(body_pt, minimum, size):
+    # Project defaults only, not a claim about publishers' house rules.
+    body_pt = body_pt or 10.0
+    floor = min(8.5,max(6.5,body_pt*.72)) if minimum is None else minimum
+    target = max(floor,min(10,max(7,body_pt*.85))) if size is None else size
+    need(all(math.isfinite(x) and x>0 for x in (target,floor)) and target>=floor,
+         "Label size below the selected publication minimum")
+    return floor,target
+
+
+def compile_labels(data, style, width, minimum=None, size=None, family="label"):
+    need(validate_svg_bytes(data)["status"]=="pass", "Static native SVG required")
+    tree=ET.fromstring(data)
+    need(math.isfinite(width) and 20<=width<=1600, "Specify the final width in pt")
+    view=[float(t) for t in tree.get("viewBox","").replace(","," ").split()]
+    need(len(view)==4 and all(math.isfinite(x) for x in view) and min(view[2:])>0,
+         "Missing valid viewBox")
+    x0,y0,w,h=view
+    factor=width/w
+    need(20<=h*factor<=1600,"Check the final figure height")
+    floor,target=scale_policy(style["body_pt"],minimum,size)
+    unit=target/factor
+    need(family in ("label","title"),"Select the matched label or title family")
+    key=face(style[family])
+    font=Lettering(key)
+    tree.set("width",f"{width:.7f}pt")
+    tree.set("height",f"{h*factor:.7f}pt")
+    namespace=tree.tag.split("}")[0]+"}" if "}" in tree.tag else ""
+    if namespace:
+        ET.register_namespace("",namespace[1:-1])
+    lines, boxes, paths = {}, {}, {}
+    parents={child:p for p in tree.iter() for child in p}
+
+    class Collector:
+        def shape(self, node, owner, tag, **kw):
+            box=kw["reference_bbox"]
+            bounds.append(box)
+            commands.append(kw["d"])
+
+    for el in tree.iter(namespace+"text"):
+        name=el.get("id","")
+        need(name.startswith("label-") and len(name)>6 and name not in lines,
+             "Use distinct label-* IDs for all text")
+        ancestor=el
+        while ancestor is not None:
+            need(ancestor.tag in {namespace+t for t in ("svg","g","text")}
+                 and not ({"style","transform","clip-path","mask","opacity","display","visibility",
+                           "fill-opacity","filter"} & set(ancestor.attrib))
+                 and (ancestor is tree or ancestor.tag!=namespace+"svg"),
+                 "Use direct, untransformed labels in canvas coordinates")
+            ancestor=parents.get(ancestor)
+        allowed={"id","x","y","fill","text-anchor","font-family","font-size","font-weight",
+                 "textLength","lengthAdjust"}
+        need(not len(el) and set(el.attrib)<=allowed and el.get("text-anchor","start") in {"start","middle","end"},
+             "Use a plain, single-line text element")
+        ink=el.get("fill","#202428")
+        need(re.fullmatch(r"#[0-9a-fA-F]{6}",ink) and ink.lower()!="#ffffff",
+             "Use a visible solid label colour")
+        line=(el.text or "").strip()
+        need(line and "\n" not in line and not re.search(r"[$=≈∑∏∫]|\\(?:frac|sum|sqrt)\b",line),
+             "Use native math for equations; avoid empty or multiline labels")
+        x,y=float(el.attrib["x"]),float(el.attrib["y"])
+        need(math.isfinite(x) and math.isfinite(y),"Nonfinite label location")
+        bounds,commands=[],[]
+        font.paint(Collector(),None,name,line,unit,x,y,el.get("text-anchor","start"),ink)
+        left,top,right,bottom=[(min if i<2 else max)(b[i] for b in bounds) for i in range(4)]
+        need(left>=x0 and top>=y0 and right<=x0+w and bottom<=y0+h,
+             "Label outside publication frame: "+name)
+        for other,(a,b,c,d) in boxes.items():
+            need(min(right,c)<=max(left,a) or min(bottom,d)<=max(top,b),
+                 "Overlapping labels: "+other+" / "+name)
+        boxes[name]=[left,top,right,bottom]
+        lines[name]=line
+        paths[name]=" ".join(commands)
+        el.text=line
+        el.attrib.update({"font-family":font.name,"font-size":str(unit),"font-weight":"normal",
+                          "textLength":str(font.width(line,unit)),"lengthAdjust":"spacingAndGlyphs","fill":ink})
+    need(lines,"No editable labels to measure")
+    editable=ET.tostring(tree,encoding="utf-8")
+    for el in list(tree.iter(namespace+"text")):
+        name,ink=el.get("id"),el.get("fill")
+        el.clear()
+        el.tag=namespace+"path"
+        el.attrib.update(id=name,fill=ink,d=paths[name])
+    svg=ET.tostring(tree,encoding="utf-8")
+    need(validate_svg_bytes(svg)["status"]=="pass","Invalid outlined SVG")
+    result=dict(version=1,source_sha256=style["source_sha256"],profile=style["profile"],
+                fallback=style["fallback"],body_pt=style["body_pt"],width_pt=width,
+                height_pt=h*factor,family=family,font=font.name,font_sha256=sha(font_path(key)),
+                minimum_pt=floor,label_pt=target,**review_labels(lines),
+                editable_sha256=hashlib.sha256(editable).hexdigest(),svg_sha256=hashlib.sha256(svg).hexdigest())
+    return editable,svg,result
+
+
+def run(args):
+    out=args.out_dir
+    need(not out.exists(),"Use a fresh lettering directory")
+    editable,svg,report=compile_labels(args.svg.read_bytes(),match(args.source),args.width_pt,
+                                       args.minimum_pt,args.label_pt,args.family)
+    out.parent.mkdir(exist_ok=True,parents=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        folder=Path(tmp)/"labels"
+        folder.mkdir()
+        (folder/"editable.svg").write_bytes(editable)
+        (folder/"method.svg").write_bytes(svg)
+        (folder/"lettering.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
+        folder.rename(out)
+    return dict(status="pass",**{k:report[k] for k in ("labels","font","label_pt","width_pt",
+               "review_for_caption","review_repeated_phrases","fallback")})
+
+
+def replay(source, path, svg):
+    need(path.name=="lettering.json","Use the original lettering.json report")
+    report=json.loads(path.read_text(encoding="utf8"))
+    editable=path.with_name("editable.svg").read_bytes()
+    _,rebuild,verified=compile_labels(editable,match(source),report["width_pt"],report["minimum_pt"],
+                                     report["label_pt"],report["family"])
+    need(report==verified and svg==rebuild and hashlib.sha256(editable).hexdigest()==report["editable_sha256"],
+         "Label proof does not match manuscript, measured text or final SVG")
+    return verified

@@ -80,7 +80,192 @@ class ColorTests(unittest.TestCase):
         scene = dict(data_scene("bar"),theme="ieee_systems")
         self.assertEqual(sc.validate(sc.bind(scene,self.evidence))["mode"],"mono")
 
-    def test_topology_takes_precedence_and_roles_propagate(self):
+    def test_link_underlines_and_image_mask_on_rotated_pages(self):
+        for rotation in (0, 90, 180, 270):
+            with self.subTest(rotation=rotation):
+                pdf = self.root / f"link-{rotation}.pdf"
+                with fitz.open() as doc:
+                    page = doc.new_page(width=320, height=200)
+                    for y in (30, 60, 90):
+                        page.insert_text((20, y), "reference", color=(0, 0, 1))
+                        page.draw_line((20, y+1), (75, y+1), color=(0, 0, 1))
+                        page.insert_link({"kind": fitz.LINK_URI, "uri": "https://example.org",
+                                          "from": fitz.Rect(19, y-12, 76, y+3)})
+                    logo = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 5, 5), False)
+                    logo.clear_with(100)
+                    page.insert_image(fitz.Rect(220, 50, 280, 110), pixmap=logo)
+                    page.set_rotation(rotation)
+                    doc.save(pdf)
+                evidence = sc.inspect_pdf(pdf)
+                self.assertEqual(evidence["excluded"], {"linked_text": 3, "linked_vector": 3})
+                self.assertEqual(evidence["candidates"], [])
+                self.assertEqual(sc.validate(sc.bind(data_scene("line"), evidence))["mode"], "mono")
+
+    def test_large_rotated_page_excludes_link_colors(self):
+        link_pdf = self.root / "links.pdf"
+        manuscript(link_pdf, [], linked=True)
+        for rotation in [90,180,270]:
+            with fitz.open(link_pdf) as doc:
+                page = doc[0]
+                page.set_rotation(rotation)
+                doc.xref_set_key(page.xref, "UserUnit", "2")
+                file = self.root / f"links-{rotation}.pdf"
+                doc.save(file)
+            self.assertTrue(sc.inspect_pdf(file)["weak"])
+
+    def test_no_disappearing_series_or_unrendered_plot_data(self):
+        for kind in ("encoder_block", "tensor_stack", "group_bars", "basic"):
+            scene = data_scene("line")
+            scene["objects"][0]["plot_type"] = kind
+            scene["color_intent"] = dict(roles={"panel":"preserve"})
+            if kind == "basic":
+                scene["objects"][0]["groups"] = [{"value": 1}]
+            with self.assertRaisesRegex(ValueError, "ignore declared marks"):
+                sc.bind(scene, self.evidence)
+        for points in [[[1,1]], [[1,1],[1,1]]]:
+            scene = data_scene("line")
+            scene["objects"][0]["series"][1]["points"] = points
+            with self.assertRaisesRegex(ValueError, "distinct points"):
+                sc.bind(scene, self.evidence)
+
+    def test_raster_votes_and_single_filled_object_are_weak(self):
+        path = self.root / "raster.pdf"
+        with fitz.open() as doc:
+            page = doc.new_page(width=320, height=200)
+            pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 4, 4), False)
+            pix.set_rect(pix.irect, (0, 0, 255))
+            page.insert_image(fitz.Rect(10, 10, 180, 180), pixmap=pix)
+            page.draw_rect((220, 70, 280, 135), color=(1, 0, 0), fill=(1, 0, 0))
+            doc.save(path)
+        evidence = sc.inspect_pdf(path)
+        self.assertTrue(evidence["weak"])
+        self.assertEqual(max(c["direct_weight"] for c in evidence["candidates"]), 1)
+        self.assertTrue(evidence["sources"]["raster_page"])
+        self.assertEqual(sc.validate(sc.bind(data_scene("bar"), evidence))["mode"], "mono")
+        forced = sc.bind(data_scene("bar"), evidence, mode="color")
+        self.assertEqual(forced["color_profile"]["selection"]["reason"], "theme_fallback")
+
+    def test_nested_containers_and_panel_background(self):
+        scene = data_scene("line")
+        group = dict(id="stage", bbox=[7, 7, 212, 102], objects=scene.pop("objects"))
+        scene.update(groups=[group], color_intent=dict(roles={"stage": "focus_panel"}))
+        result = sc.bind(scene, self.evidence)
+        self.assertEqual(sc.validate(result)["type"], "line")
+        self.assertNotIn("parent", group["objects"][0])
+        self.assertEqual(result["groups"][0]["objects"][0]["parent"], "stage")
+        path = self.root / "nested.json"
+        path.write_text(json.dumps(result))
+        report = render_scene(path, self.root / "nested", fast=True)
+        self.assertEqual(report["status"], "pass", report["violations"])
+        svg = (self.root / "nested/figure.svg").read_text().upper()
+        for color in result["color_profile"]["series"].values():
+            self.assertIn(color, svg)
+        group.update(fill="#111", stroke="none")
+        scene["color_intent"]["roles"]["stage"] = "preserve"
+        with self.assertRaisesRegex(ValueError, "contrast"):
+            sc.bind(scene, self.evidence)
+        with self.assertRaisesRegex(ValueError, "contrast"):
+            sc.bind(dict(objects=[dict(id="a", type="panel_label", fill="black")]), self.evidence)
+
+    def test_cross_chart_identity_and_mixed_positional_marks(self):
+        for mode in ("mono", "color"):
+            intent = dict(series_order=["B", "A", "C"])
+            line = sc.bind(dict(data_scene("line"), color_intent=intent), self.evidence, mode=mode)
+            bar = sc.bind(dict(data_scene("bar"), color_intent=intent), self.evidence, mode=mode)
+            self.assertEqual(line["color_profile"]["series"], bar["color_profile"]["series"])
+            self.assertGreaterEqual(line["color_profile"]["grayscale"][0]["delta_lstar"], 10)
+        scene = data_scene("line")
+        plot = scene["objects"][0]
+        plot["bars"] = data_scene("bar")["objects"][0]["bars"][:1]
+        for mark in plot["bars"] + plot["series"]:
+            mark.pop("series_id")
+        result = sc.bind(scene, self.evidence)
+        self.assertEqual(len(result["color_profile"]["series"]), 3)
+        plot["series"][1]["series_id"] = "index-0"
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            sc.bind(scene, self.evidence)
+
+    def test_actual_colors_after_overrides_and_grayscale_warning(self):
+        scene = data_scene("line")
+        first, second = scene["objects"][0]["series"]
+        for item in [first, second]:
+            item.pop("series_id")
+            item["color_role"] = "preserve"
+        first["color"], second["color"] = "#234", "#223344"
+        with self.assertRaisesRegex(ValueError, "Indistinguishable mark colors"):
+            sc.bind(scene, self.evidence)
+        second["color"] = "#253A4A"
+        result = sc.bind(scene, self.evidence)
+        self.assertTrue(result["color_profile"]["grayscale"][0]["review"])
+        self.assertIn("panel/series/1", sc.validate(result)["warnings"][-1])
+        second.pop("color")
+        with self.assertRaisesRegex(ValueError, "explicit color"):
+            sc.bind(scene, self.evidence)
+        first.clear()
+        first.update(series_id="A", points=[[0, 0], [1, 1]])
+        second["color"] = sc.bind(data_scene("line"), self.evidence)["color_profile"]["series"]["A"]
+        with self.assertRaisesRegex(ValueError, "Indistinguishable mark colors"):
+            sc.bind(scene, self.evidence)
+
+    def test_grouped_band_uses_rendered_opacity(self):
+        scene = data_scene("bar")
+        plot = scene["objects"][0]
+        plot.pop("bars")
+        plot.update(plot_type="group_bars", threshold=1.0,
+                    groups=[dict(value=1, series_id=s, label=s) for s in ["A", "B"]])
+        result = sc.bind(scene, self.evidence)
+        self.assertEqual(sc.validate(result)["checks"], 2)
+        profile = result["color_profile"]
+        for row, s, opacity in zip(profile["checks"], "AB", [.56, .16]):
+            fg = sc.rgb(profile["series"][s])
+            self.assertEqual(row["bg"], sc.hexcolor(1 - opacity + opacity * x for x in fg))
+        plot["bars"] = data_scene("bar")["objects"][0]["bars"]
+        with self.assertRaisesRegex(ValueError, "ignore declared marks"):
+            sc.bind(scene, self.evidence)
+
+    def test_retained_series_must_match_other_panels(self):
+        scene = data_scene("line")
+        other = dict(copy.deepcopy(scene["objects"][0]), id="other")
+        scene["objects"].append(other)
+        scene["color_intent"] = {"roles": {"other": "preserve"}}
+        other["series"][0]["color"] = "#443322"
+        other["series"][1]["color"] = "#112233"
+        with self.assertRaisesRegex(ValueError, "conflicting paint for series A"):
+            sc.bind(scene, self.evidence)
+
+    def test_grayscale_includes_implicit_schematic_colors_and_resists_drift(self):
+        scene = data_scene("line")
+        scene["color_intent"] = {"type": "architecture"}
+        scene["objects"][0]["plot_type"] = "dual_curve"
+        for item in scene["objects"][0]["series"]:
+            item.pop("series_id")
+        bound = sc.bind(scene, self.evidence)
+        profile = bound["color_profile"]
+        self.assertEqual(len(profile["grayscale"]), 1)
+        palette = sc.load_theme("acl_compact")["palette"]
+        self.assertEqual(profile["grayscale"][0]["colors"],
+                         sorted([palette["series_1"], palette["series_2"]], key=sc.luminance))
+        profile["grayscale"].clear()
+        profile.pop("binding_sha256")
+        profile["binding_sha256"] = sc.digest(bound)
+        with self.assertRaisesRegex(ValueError, "does not reproduce"):
+            sc.validate(bound)
+
+    def test_frozen_v37_binding_and_schema_rejection(self):
+        # Independently captured before changing the binder, from manuscript() above.
+        evidence = dict(source_sha256="2315a8aea8a48d47eb1414f402ea5db70b734a17479a66e49cd5e1be84c7cff2",
+                        pages=1, sources={"vector": 2}, weak=False, candidates=[
+                            dict(rgb="#266ECF", hue=214.44, weight=4, pages=[1]),
+                            dict(rgb="#D66B1F", hue=24.92, weight=4, pages=[1])])
+        frozen = sc._bind(data_scene("line"), evidence, schema=1)
+        self.assertEqual(frozen["color_profile"]["binding_sha256"],
+                         "b5a24971f1b998e597f1b93cc6a1d78bdfe70941d796a1067db0c29c1a0b5ae1")
+        self.assertEqual(sc.validate(frozen)["min_ratio"], 5.8721)
+        for invalid in (None, {"schema": True}, {"schema": 99}):
+            with self.assertRaisesRegex(ValueError, "schema"):
+                sc.validate(dict(frozen, color_profile=invalid))
+
+    def test_topology_takes_precedence_without_recoloring_independent_signals(self):
         scene = data_scene("line")
         for mark in scene["objects"][0]["series"]:
             del mark["series_id"]
@@ -90,7 +275,10 @@ class ColorTests(unittest.TestCase):
         scene["color_intent"] = dict(roles={"module":"focus_panel","A":"focus"})
         out = sc.bind(scene,self.evidence)
         self.assertEqual(sc.validate(out)["type"],"architecture")
-        self.assertEqual(out["connectors"][0]["color"], out["color_profile"]["colors"]["focus"])
+        old = sc._bind(scene, self.evidence, schema=2)
+        self.assertEqual(old["connectors"][0]["color"], old["color_profile"]["colors"]["focus"])
+        self.assertEqual(out["connectors"][0]["color"], out["color_profile"]["colors"]["ink"])
+        sc.validate(old)
         self.assertEqual(out["objects"][0]["series"], scene["objects"][0]["series"])
 
     def test_series_keys_stable_across_panels_and_reordering(self):
@@ -219,7 +407,9 @@ class ColorTests(unittest.TestCase):
         path = self.root/"warm.pdf"
         manuscript(path,[(.8,.3,.12)])
         result = sc.bind(data_scene("bar"), sc.inspect_pdf(path))
-        self.assertEqual(result["color_profile"]["selection"]["reason"], "derived_complement")
+        previous = sc._bind(data_scene("bar"), sc.inspect_pdf(path), schema=2)
+        self.assertEqual(previous["color_profile"]["selection"]["reason"], "derived_complement")
+        self.assertEqual(result["color_profile"]["selection"]["reason"], "source_anchor")
 
     def test_cli_equivalence_and_exclusive_write(self):
         scene = self.root/"source.json"

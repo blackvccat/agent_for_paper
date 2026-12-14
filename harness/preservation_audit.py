@@ -17,7 +17,7 @@ from PIL import Image, ImageChops
 
 from .pdf_patcher import (
     POINT_TOLERANCE, _pdf_parse, _trailer, annotation_overlaps, content_rect, digest, inherited_key,
-    pdf_to_visible, source_and_placements, visible_rotation,
+    pdf_to_visible, source_and_placements, verify_input_snapshot, verify_static_figure, visible_rotation,
 )
 
 
@@ -274,6 +274,9 @@ def _verify_form(page, figure_page, placement, wrapper):
     candidate = {"figure_id": placement.figure_id, "page": placement.page,
                  "roi_pt": list(placement.roi), "wrapper_form_xref": wrapper}
     try:
+        # Re-opened, hash-pinned figure input is the authority. Its content
+        # streams alone cannot reveal an annotation lost in a legacy patch.
+        verify_static_figure(figure_page)
         if doc.xref_get_key(wrapper, "Subtype") != ("name", "/Form"):
             raise ValueError("Appended invocation is not a native Form XObject")
         if (doc.xref_stream(wrapper) or b"").strip() != b"/fullpage Do":
@@ -409,6 +412,9 @@ def audit_preservation(source, patched, placements_path, out_dir, task_id, revie
               "outputs": [{"path": str(patched), "sha256": digest(patched_bytes),
                            "figure_ids": [row["figure_id"] for row in checks[FIGURES]["pages"] if row["pass"]],
                            "checks": evidence}]}
+    verify_input_snapshot(source, report["source_sha256"], placements_path, placement_manifest_sha, figure_bytes)
+    if patched.read_bytes() != patched_bytes:
+        raise ValueError("Candidate PDF changed during the preservation audit")
     _write_json(out / "preservation.json", report)
     return report
 
@@ -538,18 +544,28 @@ def _compare_page_pixels(before, after, entries, dpi, out, protected, checks, vi
     if base.size != candidate.size or old_origin != new_origin:
         checks[PIXELS]["failures"].append(f"Page {number} at {dpi} DPI: raster frame or origin changed.")
         return
-    delta = _delta(base, candidate)
-    outside = delta.copy()
+    # A long manuscript usually has only a handful of altered pages. Still
+    # compare every pixel at each resolution, but avoid several full-size PIL
+    # allocations on unchanged pages without any masked region.
+    if not entries and base == candidate:
+        checked.update(outside_changed_pixels=0, outside_max_channel_diff=0,
+                       outside_diff_bbox_px=None,
+                       outside_diff_sha256=sha256(bytes(base.width * base.height)).hexdigest())
+        return
+    outside = _delta(base, candidate)
     for placement in entries:
         box = _inside_box(placement.roi, dpi, old_origin, base.size)
         if box[2] <= box[0] or box[3] <= box[1]:
             continue
-        blank = all(lo == hi for lo, hi in base.crop(box).getextrema())
+        extrema = base.crop(box).getextrema()
+        uniform = all(lo == hi for lo, hi in extrema)
+        white = all(lo == 255 for lo, _ in extrema)
         annotation_overlap = annotation_overlaps(before, placement.roi)
-        changed = _nonzero(delta.crop(box))
+        changed = _nonzero(outside.crop(box))
         observation = {"figure_id": placement.figure_id, "box_px": box,
-                       "original_visually_uniform": blank, "original_annotation_overlap": annotation_overlap,
-                       "original_blank": blank and not annotation_overlap, "changed_pixels": changed}
+                       "original_visually_uniform": uniform, "original_pure_white": white,
+                       "original_annotation_overlap": annotation_overlap,
+                       "original_blank": white and not annotation_overlap, "changed_pixels": changed}
         visible_counts.setdefault(placement.figure_id, {})[str(dpi)] = observation
         checked["rois"].append(observation)
         outside.paste(0, box)
