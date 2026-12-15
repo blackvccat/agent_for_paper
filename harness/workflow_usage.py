@@ -72,7 +72,7 @@ def _events(path, index):
         raise ValueError(f"input {index}: expected readable local JSONL file") from None
 
 
-def summarize_usage(paths, root_turn_id, since=None, until=None):
+def summarize_usage(paths, root_turn_id, since=None, until=None, phase_plan=None, author_thread=None):
     """Count each observed response once. Bounds are Unix seconds, end exclusive."""
     _identifier(root_turn_id, "root_turn_id")
     for bound in (since, until):
@@ -84,6 +84,9 @@ def summarize_usage(paths, root_turn_id, since=None, until=None):
     if not paths:
         raise ValueError("at least one local JSONL file is required")
 
+    if (phase_plan is None) != (author_thread is None):
+        raise ValueError("Provide phase_plan and author_thread together")
+    author_rows = []
     seen, threads, totals = {}, {}, {}
     duplicates = unattributed = 0
     for index, path in enumerate(paths, 1):
@@ -109,13 +112,65 @@ def summarize_usage(paths, root_turn_id, since=None, until=None):
                 duplicates += 1
                 continue
             seen[response] = thread, counts
+            if thread == author_thread:
+                author_rows.append((stamp,counts))
             row = threads.setdefault(thread, {"responses": 0})
             row["responses"] += 1
             for name, count in counts.items():
                 row[name] = row.get(name, 0) + count
                 totals[name] = totals.get(name, 0) + count
 
-    return dict(status="available" if seen else "unavailable", root_turn_id=root_turn_id,
+    phases = {}
+    if phase_plan is not None:
+        if not author_rows:
+            raise ValueError("No author records in this window")
+        phases = dict(author_thread=author_thread,author_phases=stage_profile(author_rows,_phase_receipts(phase_plan)),
+                      allocation="Response timestamps, latest begin. Canvas finish splits follow-up, including coordination.")
+    return dict(**phases,status="available" if seen else "unavailable", root_turn_id=root_turn_id,
                 since=since, until=until, files=len(paths), responses=len(seen), duplicates=duplicates,
                 unattributed_records_in_files=unattributed, totals=totals or None,
                 threads=dict(sorted(threads.items())), scope=_SCOPE)
+
+def stage_profile(rows, receipts):
+    """Aggregate one author's deduplicated model responses at receipt time, never elapsed time."""
+    boundaries = []
+    for event in receipts:
+        if event["event"] == "begin" or (event["event"]=="finish" and event["step_id"]=="canvas"):
+            stage = event["step_id"] if event["event"]=="begin" else "canvas_followup"
+            boundaries.append((_timestamp(event["recorded_at"]), stage))
+    boundaries.sort()
+    if not boundaries:
+        raise ValueError("No phase boundaries")
+    stages = {}
+    for stamp, counts in sorted(rows, key=lambda pair: pair[0]):
+        phase = next((stage for t,stage in reversed(boundaries) if stamp>=t), "preparation")
+        row = stages.setdefault(phase, dict(responses=0, first_input=counts["input_tokens"],
+                                            peak_input=0, peak_uncached=0))
+        row["responses"] += 1
+        row["peak_input"] = max(row["peak_input"], counts["input_tokens"])
+        row["peak_uncached"] = max(row["peak_uncached"], counts["uncached_input_tokens"])
+        for name, count in counts.items():
+            row[name] = row.get(name, 0) + count
+    return stages
+
+
+def _phase_receipts(plan):
+    import hashlib
+    path = Path(plan).resolve(strict=True)
+    data = json.loads(path.read_text(encoding="utf8"),object_pairs_hook=_unique_keys)
+    for step in data["steps"]:
+        for attempt in [*step.get("attempt_history",[]),step]:
+            for event in ("begin","finish"):
+                if event not in attempt:
+                    continue
+                record = attempt[event]
+                ref = (path.parent/record["path"]).resolve(strict=True)
+                if ref.parent != (path.parent/"receipts").resolve():
+                    raise ValueError("Receipt outside plan receipt directory")
+                raw = ref.read_bytes()
+                if hashlib.sha256(raw).hexdigest()!=record["sha256"]:
+                    raise ValueError("Changed phase receipt")
+                item = json.loads(raw,object_pairs_hook=_unique_keys)
+                if (item["step_id"],item["task_id"],item["event"])!=(step["id"],data["task_id"],event):
+                    raise ValueError("Unrelated phase receipt")
+                yield item

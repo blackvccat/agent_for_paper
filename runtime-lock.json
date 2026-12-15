@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "module_id": "paper-figure-in-place-patcher",
-  "module_version": "3.14.1-harness",
+  "module_version": "3.24.0-harness",
   "python": {
     "minimum": "3.9",
     "tested": "3.9.6",
@@ -76,9 +76,10 @@
       ],
       "tested": "LuaHBTeX 1.24.0 TeX Live 2026",
       "catalog": "fonts/manifest.json",
-      "environment_override": "PAPER_FIGURE_LUALATEX"
+      "environment_override": "PAPER_FIGURE_LUALATEX",
+      "private_tree_override": "PAPER_FIGURE_TEXLIVE"
     }
   },
   "integrity_index": "入口核验.json",
-  "environment_changes": "none"
+  "environment_changes": "Only explicit paper.py setup creates a Python environment. No automatic bootstrap."
 }

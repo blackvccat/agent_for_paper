@@ -45,7 +45,7 @@ class TestLettering(unittest.TestCase):
         svg=(out/"method.svg").read_bytes()
         self.assertNotIn(b"<text",svg)
         self.assertIn(b"<path",svg)
-        self.assertEqual(replay(self.args.source,out/"lettering.json",svg)["label_pt"],8.5)
+        self.assertEqual(replay(self.args.source,out/"lettering.json",svg)["label_pt"],10.0)
         with self.assertRaisesRegex(ValueError,"fresh"):
             run(self.args)
 
@@ -53,10 +53,19 @@ class TestLettering(unittest.TestCase):
         for width in (100,200,380):
             live,svg,report=compile_labels(art(label()),self.style,width,family="title")
             label_size=float(ET.fromstring(live)[0].get("font-size"))
-            self.assertAlmostEqual(label_size*width/200,8.5)
+            self.assertAlmostEqual(label_size*width/200,10.0)
             self.assertEqual(report["font"],"TeX Gyre Termes")
             with fitz.open(stream=svg,filetype="svg") as d:
                 self.assertAlmostEqual(d[0].rect.width,width,places=2)
+
+    def test_match_body_and_explicit_journal_size(self):
+        from harness.lettering import scale_policy
+        self.assertEqual(scale_policy(None,None,None),(9,10))
+        self.assertEqual(scale_policy(11,None,None),(9,11))
+        self.assertEqual(scale_policy(16,None,None),(9,12))
+        self.assertEqual(scale_policy(10,7,8),(7,8))
+        with self.assertRaisesRegex(ValueError,'minimum'):
+            scale_policy(10,None,8)
 
     def test_below_final_size(self):
         with self.assertRaisesRegex(ValueError,"minimum"):

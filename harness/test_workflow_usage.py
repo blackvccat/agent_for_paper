@@ -28,6 +28,18 @@ class WorkflowUsageTests(unittest.TestCase):
         path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         return path
 
+    def test_phase_followup_and_boundary(self):
+        from harness.workflow_usage import stage_profile, _counts
+        counts = _counts(dict(input_tokens=100,cached_input_tokens=80,output_tokens=2,total_tokens=102))
+        stages = stage_profile([(t,counts) for t in [2,1,0,3]],[
+            dict(event=event,step_id="canvas",recorded_at=f"1970-01-01T00:00:0{t}Z")
+            for event,t in [("finish",2),("begin",1)]])
+        self.assertEqual(stages["canvas_followup"]["responses"],2)
+        self.assertEqual(stages["canvas_followup"]["peak_uncached"],20)
+        self.assertEqual(stages["canvas"]["total_tokens"],102)
+        self.assertEqual(stages["preparation"]["noncached_plus_output"],22)
+        self.assertRaises(ValueError,stage_profile,[],[])
+
     def test_parallel_threads_overlapping_logs_and_root_filter(self):
         first = self.log("first", record(), record("r2"), record("r1", root="other"),
                          dict(type="event_msg", payload={"text": "PRIVATE text", "total_tokens": 555}))

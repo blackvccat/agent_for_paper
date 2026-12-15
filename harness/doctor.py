@@ -17,6 +17,26 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "paper.py", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json", "paper-figure-workflow/references/hosts.md",
+    "harness/test_portable.py",
+    "harness/logic_layout.py","harness/test_logic_layout.py",
+    "harness/art_proof.py","harness/test_art_proof.py","paper-figure-workflow/references/art-proof.md",
+    "harness/composition.py","harness/test_composition.py","paper-figure-workflow/references/composition.md",
+    "harness/narrative.py","harness/test_narrative.py","paper-figure-workflow/references/narrative.md",
+    "harness/flow.py","harness/test_flow.py","paper-figure-workflow/references/flow.md",
+    "harness/studio.py","harness/studio_data.py","harness/test_studio.py",
+    "paper-figure-workflow/references/studio.md",
+    "harness/production.py","harness/test_production.py","harness/revision.py",
+    "harness/test_revision.py","harness/press.py","harness/test_press.py",
+    "paper-figure-workflow/references/budget.md",
+    "harness/communication.py", "harness/test_communication.py",
+    "paper-figure-workflow/references/communication.md",
+    "harness/relay.py", "harness/test_relay.py", "paper-figure-workflow/references/relay.md",
+    "harness/session_usage.py", "harness/test_session_usage.py", "harness/concept_batch.py",
+    "harness/test_concept_batch.py",
+    "harness/compact.py", "harness/test_compact.py", "harness/test_pack_story.py",
+    "harness/test_label_policy.py", "paper-figure-workflow/references/compact.md",
     "harness/delivery_page.py", "harness/test_delivery_page.py",
     "paper-figure-workflow/scripts/workflow_guard.py",
     "harness/lettering.py", "harness/test_lettering.py",
@@ -227,6 +247,24 @@ def doctor(root=None, *, probe_live_chrome=False):
     if any(val != IDENTITY for val in (module.get("module_id"), lock.get("module_id"),
                                        snapshot.get("package"), plugin.get("name"))):
         errors.append("Module, snapshot, lock and plugin identities must agree")
+    try:
+        claude = _read_object(root, ".claude-plugin/plugin.json")
+        if claude.get("version") != version or claude.get("name") != IDENTITY:
+            errors.append("Claude plugin identity or version mismatch")
+        for host, manifest, folder in (("Codex", plugin, ".agents/plugins"),
+                                       ("Claude", claude, ".claude-plugin")):
+            if manifest.get("skills") != "./paper-figure-workflow":
+                errors.append(f"{host} must point directly to the workflow skill")
+            market = _read_object(root, folder + "/marketplace.json")
+            entries = market.get("plugins")
+            if not (market.get("name") == "agent-for-paper" and isinstance(entries, list)
+                    and len(entries) == 1 and isinstance(entries[0], dict)
+                    and entries[0].get("name") == IDENTITY
+                    and entries[0].get("source") == ("./" if host == "Claude" else
+                                                       {"source": "local", "path": "./"})):
+                errors.append(f"Invalid {host} marketplace entry")
+    except (OSError, ValueError) as exc:
+        errors.append(f"Distribution metadata: {exc}")
     if lock.get("schema_version") != 1:
         errors.append("Unsupported runtime-lock schema_version")
 

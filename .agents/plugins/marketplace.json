@@ -1,0 +1,11 @@
+{
+  "name": "agent-for-paper",
+  "plugins": [
+    {
+      "name": "paper-figure-in-place-patcher",
+      "source": {"source": "local", "path": "./"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Productivity"
+    }
+  ]
+}

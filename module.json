@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.14.1-harness",
+  "version": "3.24.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -39,6 +39,7 @@
       "audit-palette",
       "prepare-proof",
       "usage",
+      "compact",
       "design-options",
       "audit-method",
       "explore-method",
@@ -48,7 +49,18 @@
       "letter-method",
       "compose-method",
       "compose-page",
-      "audit-page"
+      "audit-page",
+      "relay",
+      "production",
+      "studio",
+      "plan-layout",
+      "study-contrast",
+      "art-proof",
+      "logic-proof",
+      "story-method",
+      "trace-method",
+      "ink-proof",
+      "session-usage"
     ],
     "exit_codes": {
       "0": "command completed or required checks passed",
@@ -77,6 +89,15 @@
     }
   },
   "capabilities": [
+    "Shared print-size diagnostics and independent per-outcome attribution. Native marketplaces and a portable skill bundle use one validated runtime. No host or model may approve on the basis of diagnostics.",
+    "trace-method verifies declared scopes and surfaces junctions and close routes. logic-proof isolates optional scene illustrations and checks asset identities without relaxing evidence controls.",
+    "art-proof compares non-text structure, rendered palette, focal marks in reduced grey and magnified details. Each reader must resolve the visual risks independently.",
+    "plan-layout measures body edges before main figure design. study-contrast checks reference differences, bounds and grayscale risks. Both readers assess artwork at print scale.",
+    "Fresh production roots, physically separate development ledger, guarded independent native redraws in approved layouts",
+    "story-method checks source coverage, builds image-only trials and binds independent recalls to drawings",
+    "trace-method for anchored input/output paths, conditional forks and feedback verification",
+    "studio profile/render/verify/view for source-linked figure design, quantitative marks, proof scales and independent art veto",
+    "ink-proof, independent label-free and counterfactual reads, native redraws and manuscript format checks",
     "non-mutating runtime doctor and module SHA-256 integrity verification (passive browser detection)",
     "source SHA-256, caption survey, verified blank ROI and annotated previews",
     "v3 publication-grade declarative vector canvas: four top-venue flat-editorial masters (nature_editorial, neurips_ml, acl_compact, ieee_systems), first-class primitives (bidirectional arrows, operator junction nodes, multi-panel labels), deterministic publication_flat anti-AI & anti-loophole audits (zero decorative gradients, zero transparent shadows, restrained corner radii, minimal connector bends, zero micro-jogs/staircases/toothpicks/parallel crowding/invisible anchor boxes/dangling bus dividers), automatic 250% micro-detail zoom inspection sheets, native PDF/SVG/PPTX dashed strokes, and explicit scientific PDF axial shading when needed",
@@ -105,7 +126,9 @@
     "Agent-authored method figures with page and passage provenance, native vector expression, optional blueprint realization and mandatory independent review",
     "Divergent method design with 6–10 evidence-anchored concepts, 3–4 native sketches, a blind board critique and replayable proof of selected features",
     "Publication-width manuscript-matched lettering, independent label/prose review and reproducible OpenType outlines for short native labels",
-    "Full-page comparison of assembled figure sheets with their pinned source panels and two independent final-page reviews"
+    "Full-page comparison of assembled figure sheets with their pinned source panels and two independent final-page reviews",
+    "Bounded single-figure batches, replay of packaged studies, and receipt-based usage analysis for a specified author thread",
+    "Cold worker handoffs for standalone figures, original sketch batching and separate production thread accounting."
   ],
   "input_contract": {
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
@@ -134,6 +157,8 @@
     "mechanism": "Coordinate-free source-derived nodes, dependencies, contribution paths and independent source inventory",
     "blueprint": "Scientific bindings, art_direction, and explanation v1 (paths, alternatives, language, formulae, legend). Empty asset_slots allowed.",
     "object_search": "PDF with selectable text and optional figure selector, or source-bound mechanism. Add both before using the planning study with design-options.",
+    "flow": "For methods, bind visible input and output labels, typed arrows, conditions, join semantics and complete original dependencies. Require independent end-to-end readback.",
+    "studio": "Evidence-led visual question, authored SVG and optional pinned data with declared units, scales, provenance and missingness. Both reviewers evaluate actual thumbnail and grayscale proof.",
     "agent_story": "Source PDF, indexed body passages, free agent-authored story and SVG. No carrier or layout vocabulary required.",
     "delivery_pages": "Declare page.json in delivery_pages for each figure sheet. Require whole_page for both readers."
   },
@@ -210,6 +235,10 @@
   },
   "hard_blockers": [
     {
+      "id": "unresolved_art_direction",
+      "action": "Keep the plate out of production until distinct alternatives, visible evidence and the independent colour, reduction and detail reads agree on acceptance."
+    },
+    {
       "id": "requires_manuscript_change",
       "action": "Hold the affected plate and report the exact scope change"
     },
@@ -242,8 +271,16 @@
       "action": "For new nontrivial method designs, reopen selection if a comparison, independent read, retained feature or matching v2 story is missing. Drafts cannot replace final reviews."
     },
     {
+      "id": "unresolved_studio_read",
+      "action": "Hold a stale visual read, unsupported distribution, missing source or unsuccessful design. Preserve alternatives and return the specific defect."
+    },
+    {
       "id": "unreviewed_figure_sheet",
       "action": "Reject new prose outside the approved artwork, modified output pages, and reviews without the delivered PDF and HTML. Leave original manuscript text untouched."
+    },
+    {
+      "id": "missing_independent_readers",
+      "action": "Keep the design as an unapproved draft until two isolated readers can inspect the same image, seal their readings, and reconcile with evidence. Never impersonate reviewers."
     }
   ],
   "boundaries": {
@@ -260,5 +297,13 @@
     "gate": "Source-first stage order, original-evidence identities, figure IDs, mechanism/dependency/path realization, reserved artwork, review coverage and released-copy hashes are deterministic; independent reviewers judge source completeness, semantic clarity and whole-figure artistic quality.",
     "network": "Local offline operation; no external original-paper retrieval from this module.",
     "dependencies": "Headless Python toolchain with zero desktop PowerPoint or LibreOffice dependency."
+  },
+  "distribution": {
+    "launcher": "paper.py",
+    "codex": ".agents/plugins/marketplace.json",
+    "claude_code": ".claude-plugin/marketplace.json",
+    "portable_skill": "paper-figure-workflow/SKILL.md",
+    "host_guide": "paper-figure-workflow/references/hosts.md",
+    "print_read_contract": 1
   }
 }

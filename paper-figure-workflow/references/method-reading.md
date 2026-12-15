@@ -1,5 +1,9 @@
 # 先读方法，再决定怎样画
 
+3.21 新稿须先执行[自主叙事和匿名复述](narrative.md)。先封存图内理解，再查看作者归纳或正文。重绘由 read_trace 的 recall 参数记录，旧版回查按原来的契约。
+
+新稿同步执行[读图与分支复述](flow.md)。先依据论文区分方法、混合和纯比较图。重绘读者在 brief 前记录 read_trace，复核原文后提交逐支解读。
+
 这是新方法图的默认路线。由 Agent 读原文、提出问题、设计画面。命令行负责定位、核查和渲染。运行命令本身不会调用大模型，单独给程序一个 PDF 无法得到已经理解和核验的图稿。
 
 ## 读取
@@ -40,3 +44,6 @@ python3 -B harness/cli.py compose-method --source paper.pdf --reading reading.js
 原有机制独立防漏、图例、素材、场景和连线验收继续生效。用比较板上全部入围项的 ID 并沿用主稿 selected，填写 explanation.candidates 的完整机制分组，保留每条依赖与路径。用 explanation.agent_story 关联上述设计，source、reading、story、svg、report 各是相对蓝图的 path 与 sha256。realization 按 claim ID 索引，每项给出 node_id 及对应 scene_ids 列表。检查会重放引文、图元和实物身份，确认每条主张都有场景落点。此路线无需运行旧版画法选择器。历史候选若另带 search_sha256，原 layout_choice 仍需核验。
 
 科学审查和视觉审查先独立看无提示图，再分头核对证据。每次只传当前图、必要章节和变更范围。不能将构图研究的结论直接用于原位回填，也不能把输出字节数当作实际 token。
+
+
+研究稿和正式场景都检查标题周围的解释性小字，优先合并为一个明确主标签。绑定脚本所需文件必须列入已审核步骤输出。

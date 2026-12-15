@@ -291,6 +291,23 @@ class Gate:
                 need(len(reviewers)>=2 and not stage.get("deterministic_gate")
                      and all("whole_page" in stage.get("reviewer_checks",{}).get(a,self.required(stage))
                              for a in reviewers), "Whole-page check requires two independent readers")
+        self.print_read = bool(re.search(r"^\s+print_read_contract:\s*1\s*$", header, re.M))
+        self.art_proof = bool(re.search(r"^\s+art_proof_contract:\s*1\s*$", header, re.M))
+        self.composition = bool(re.search(r"^\s+composition_contract:\s*1\s*$", header, re.M))
+        self.narrative = bool(re.search(r"^\s+narrative_contract:\s*1\s*$", header, re.M))
+        self.flow = bool(re.search(r"^\s+flow_contract:\s*1\s*$", header, re.M))
+        self.studio = bool(re.search(r"^\s+studio_contract:\s*1\s*$", header, re.M))
+        self.communicate = bool(re.search(r"^\s+communication_contract:\s*1\s*$", header, re.M))
+        self.publications = {}
+        if self.communicate:
+            root = str(Path(__file__).resolve().parents[2])
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            try:
+                from harness.communication import declared
+                self.publications = declared(self)
+            except (ImportError, KeyError, TypeError, ValueError, OSError, AttributeError) as error:
+                raise GateError(f"Communication plan failed: {error}") from error
         self.require_explanation = bool(re.search(r"^\s+explanation_contract:\s*1\s*$", header, re.M))
         mandated = re.search(r"^\s+figure_review_contract_version:\s*([12])\s*$", header, re.M)
         if mandated and self.mode() in {"figures_only", "standalone_figures", "manuscript_revision"}:
@@ -460,6 +477,12 @@ class Gate:
             if c["status"] == "not_applicable":
                 need(c["id"] in step.get("allow_not_applicable", []) and str(c.get("reason", "")).strip(), "N/A needs an explicit Plan allowance and reason")
             self.evidence(c)
+        if self.communicate and step.get("publications"):
+            try:
+                from harness.communication import verify_stage
+                verify_stage(self, step, r, agent, independent)
+            except (KeyError, ValueError, TypeError, OSError, AttributeError, IndexError, RuntimeError, StopIteration) as error:
+                raise GateError(f"Publication proof failed: {error}") from error
         self.scene_output_coverage(step)
         self.delivery_page_reports(step,checks)
         self.planning_reports(step, r, agent)
@@ -560,6 +583,14 @@ class Gate:
                      f"Structured {field} must be hash-bound in check evidence")
             try:
                 if self.plan.get("figure_review_contract_version") == 2:
+                    if self.communicate and reviewer != s["owner"]:
+                        from harness.communication import verify_canvas
+                        try:
+                            need(len(proof_fields)==1, "Separate scientific and visual readers required")
+                            role = "science" if proof_fields[0]=="semantic_review" else "visual"
+                            verify_canvas(self, contract, report, reviewer, role, s["owner"])
+                        except (KeyError, ValueError, TypeError, OSError, AttributeError) as error:
+                            raise GateError(f"Independent ink read failed: {error}") from error
                     scene,_,mechanism=validate_scene_contract(self.path(contract["scene"]),final=True)
                     need(mechanism["figure_id"] == contract["figure_id"], "Final scene targets another Plan figure")
                     for key in ("mechanism","blueprint"):
@@ -803,6 +834,8 @@ class Gate:
         return {**data, "receipt": record}
 
     def verify_passed(self, s):
+        if not hasattr(self, "communicate"):
+            self.validate()
         need(s["status"] == "passed", f"Required step not passed: {s['id']}")
         # Narrow installation-only bootstrap: read-only, artifact-free inventory.
         if (self.mode() == "workflow_maintenance" and self.plan.get("bootstrap") and s["id"] == "inventory" and not s.get("depends_on") and not s.get("outputs") and not s.get("deletes") and not s.get("review") and not s.get("reviews")):
@@ -830,9 +863,12 @@ class Gate:
         return {"step_id": s["id"], "artifact_hashes": artifacts, "reviewer": rev["agent"], "review": rev["report"]}
 
     def deliverables(self, checked, release_path):
+        publications = {item["id"]: item for step in self.steps.values()
+                        for item in step.get("publications", [])}
         root_value = self.plan["scope"].get("deliverables_root")
         root = self.path(root_value) if root_value else self.base.parent / "deliverables"
         if not root_value and not root.exists():
+            need(not publications, "Missing manuscript delivery directory")
             return None
         need(not root.is_symlink() and (not root.exists() or root.is_dir()), "Deliverables root must be a real directory")
         root = root.resolve()
@@ -862,6 +898,9 @@ class Gate:
                  and len(final_receipt.relative_to(root).parts) > 1, "Release receipt belongs in qa_and_advisory")
             official.add(final_receipt)
         patched = {path for path in official if path.relative_to(root).parts[0] == "patched_paper"}
+        if publications:
+            expected = {Path(self.key(p["final"])) for p in publications.values()}
+            need(patched == expected, "Deliver only the reviewed manuscript destinations")
         if self.plan.get("figure_review_contract_version") in {1,2}:
             approved = {suffix: set() for suffix in (".json", ".png", ".pdf", ".svg", ".pptx")}
             planning = {"mechanism":set(), "blueprint":set()}
@@ -874,6 +913,11 @@ class Gate:
                     planning["blueprint"].add(digest(self.path(row["blueprint"])))
                 declared = {self.key(v) for v in s.get("outputs", [])}
                 for row in s.get("figure_reviews", []):
+                    if row.get("figure_id") in publications:
+                        proof = self.path(publications[row["figure_id"]]["study"]) / "proof"
+                        for name in ("figure.pdf", "figure.png", "method.svg"):
+                            approved[Path(name).suffix].add(digest(proof / name))
+                        continue
                     approved[".json"].add(digest(self.path(row["scene"])))
                     for suffix in (".png", ".pdf", ".svg", ".pptx"):
                         sibling = self.path(row["figure"]).with_suffix(suffix)
@@ -910,7 +954,8 @@ class Gate:
 
     def preservation(self, record, official=None):
         scope = self.plan["scope"]
-        if self.mode() != "figures_only":
+        revised = self.mode()=="manuscript_revision" and bool(getattr(self, "publications", {}))
+        if self.mode() != "figures_only" and not revised:
             return []
         profile = scope.get("preservation", {})
         source = self.path(profile.get("source", ""))
@@ -928,6 +973,18 @@ class Gate:
         need(source.resolve() in protected, "Manuscript source must be a protected input")
         r = load_json(self.path(record))
         need(r.get("task_id") == self.plan["task_id"] and r.get("status") == "pass", "Preservation report task/status mismatch")
+        if revised:
+            # A reflow has two independent comparisons: original to manuscript and
+            # the blank reviewed page to the final placement. Bind both byte chains.
+            inputs = {self.key(v) for stage in self.steps.values() if stage.get("publications")
+                      for v in stage["outputs"]}
+            bases = {self.path(p["preview"]).with_name("blank.pdf").resolve()
+                     for p in self.publications.values()}
+            need(len(bases)==1, "Audit each reflow base in a separate plan")
+            base = bases.pop()
+            need(str(base) in inputs and base.read_bytes().startswith(source.read_bytes()),
+                 "Audited blank must preserve the protected source prefix")
+            source = base
         need(r.get("source_sha256") == digest(source), "Preservation source hash mismatch")
         rows = r.get("outputs", [])
         expected = {self.key(v) for v in outputs}
@@ -968,9 +1025,19 @@ class Gate:
     def _release_payload(self, sid, agent, out, preservation_report):
         # Never allow a release node to bypass an unrelated required work branch.
         checked = [self.verify_passed(v) for k, v in self.steps.items() if k != sid and v.get("required", True)]
+        for pub in self.publications.values():
+            if pub.get("final"):
+                need(digest(self.path(pub["preview"]))==digest(self.path(pub["final"])),
+                     "Published PDF differs from the reviewed manuscript")
         official = self.deliverables(checked, out)
         preservation = self.preservation(preservation_report, official)
         obj = {"status": "pass", "task_id": self.plan["task_id"], "released_by": agent, "workflow": self.plan["workflow"], "plan_revision": self.plan.get("revision"), "checked_steps": checked, "preservation": preservation, "claim_boundary": "Receipt/identity/evidence gate, not OS sandbox or independent proof of scientific truth."}
+        if self.communicate and self.plan.get("authorization",{}).get("batch"):
+            try:
+                from harness.production import release_binding
+                obj["production"] = release_binding(self)
+            except (OSError,KeyError,TypeError,ValueError) as error:
+                raise GateError(f"Production identity check failed: {error}") from error
         obj["blocked_figures"] = self.blocked_figures()
         if official is not None:
             obj["deliverables"] = official["paths"]
@@ -990,7 +1057,17 @@ class Gate:
         receipt = load_json(self.path(out))
         need(isinstance(receipt, dict), "Invalid release receipt")
         proof = receipt.get("preservation_report", {}).get("path")
-        expected = self._release_payload(sid, self.plan["plan_owner"], out, proof)
+        # Only read-only replay of byte-pinned pre-3.15 rules has the old label contract.
+        archived = Path(workflow_snapshot).read_text(encoding="utf8") if workflow_snapshot else ""
+        if re.search(r'(?m)^  version: "3\.(?:[0-9]|1[0-4])\.\d+-harness"$', archived):
+            root = Path(__file__).resolve().parents[2]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from harness.lettering import historical_label_replay
+            with historical_label_replay():
+                expected = self._release_payload(sid, self.plan["plan_owner"], out, proof)
+        else:
+            expected = self._release_payload(sid, self.plan["plan_owner"], out, proof)
         need(expected == receipt, "Release receipt no longer matches the current Plan and evidence")
         return {"task_id": self.plan["task_id"], "revision": self.plan.get("revision", 1),
                 "workflow_evidence": "pinned_snapshot" if workflow_snapshot else "current",

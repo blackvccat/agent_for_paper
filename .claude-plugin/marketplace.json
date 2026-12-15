@@ -1,0 +1,16 @@
+{
+  "name": "agent-for-paper",
+  "owner": {
+    "name": "blackvccat"
+  },
+  "plugins": [
+    {
+      "name": "paper-figure-in-place-patcher",
+      "source": "./",
+      "description": "Scientific figure design, independent review and PDF placement."
+    }
+  ],
+  "metadata": {
+    "description": "Publication figure design and evidence review."
+  }
+}

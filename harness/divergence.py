@@ -214,6 +214,9 @@ def selection(design, story):
              "Assess each drawing individually")
     links = choice.get("transfers")
     need(isinstance(links,list) and links and choice["primary"] in images,"Select a drawn concept")
+    if critique.get("preference")=="none" or any("verdict" in v for v in reads.values()):
+        from .communication import require_choice
+        require_choice(design)
     kept = {t["from"] for t in links}
     need(choice["primary"] in kept and len(kept)<=2 and len({t["to"] for t in links})==len(links),
          "Retain distinct features from the primary and at most one other drawing")

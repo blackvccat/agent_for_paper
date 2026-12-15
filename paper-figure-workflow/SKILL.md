@@ -1,23 +1,55 @@
 ---
 name: paper-figure-workflow
-description: Restore figures in place in a source-less academic PDF, or produce standalone publication-grade figures from supplied evidence. Uses the local paper-figure-in-place-patcher v3 harness for doctor diagnostics, caption and slot survey, high-aesthetic vector scene rendering (with optional headless Chrome and zero-PowerPoint native PPTX export), evidence-led composition planning, native legends, optional concept-only illustrations, static SVG validation, independent blind-read & stylistic review, incremental PDF placement, and six-point preservation checks.
+description: Design or revise scientific figures from papers, data and evidence. Use for method diagrams, plots, visual review, editable artwork, or audited placement in a PDF. 科研配图、论文方法图与原位补图。
 metadata:
-  version: "3.14.1-harness"
+  version: "3.24.0-harness"
   figure_review_contract_version: 2
   explanation_contract: 1
+  communication_contract: 1
+  studio_contract: 1
+  flow_contract: 1
+  narrative_contract: 1
+  composition_contract: 1
+  art_proof_contract: 1
+  print_read_contract: 1
   delivery_page_contract: 1
 ---
 
-# 论文原位补图工作流（Agent Harness 高效模块）
+# 论文原位补图工作流
+
+本文件所在目录的父目录是模块根（含 paper.py 和 module.json），保留用户工程为工作目录。先看[跨宿主执行](references/hosts.md)。把下文及引用文档中的 python3 harness/cli.py 替换为 python3 "<模块根>/paper.py"，守门程序使用同一入口加 guard。首次运行 doctor --summary，验证安装版本，检查能否看图与隔离审稿。不能读取终稿、缺独立读者或未通过双审时只交付标明未批准的试稿，不得回填。无宿主计量时用通用流程，禁止虚构线程或节省率。遵循用户的语言，图面保留论文语言。
+
+方法图在终稿尺寸重读。让具体对象贯穿必要的内部变化，每个输出由什么证据和条件导致，必须看图可辨。相邻线、共享出口及逐结果复核见[读图与分线](references/flow.md)。以不同对象、尺度、对齐和视觉重心完成叙事，不规定框数、方向、色板或插画数量。
 
 `module.json` 描述调用契约，`harness/cli.py` 执行全部本地确定性操作，本文件规定 Agent 的六阶段全自动闭环（中间无需人工介入，仅遇越界硬阻塞才暂停上报或记录阻塞）。v3.5 默认启用 **`workflow_profile: "fast"` 高效双关模式**（确定性步骤 `survey` / `blueprint` / `approved_figures` / `patch` 走 CLI 确定性门禁自动签收，`amend` 新增 `figures` 不失效已通过的 `survey`；科学防漏 `mechanism` 与终审双关并行 `canvas` 强制独立审阅；高合规归档可切 `"strict"`）。性能收益须以同输入、同检查要求的实际比较报告为准；没有真实模型计数时，不宣称 token 节省率或通用提速倍数。默认主链路完全离线，使用 Python 3.9+、PyMuPDF、Pillow、matplotlib（可选 `fontTools` + `python-pptx` 实现零 PowerPoint 原生 `.pptx` 导出）；基础回执用 Python 标准库，交付页重放需要 PyMuPDF。
 
 本文件是统一入口。先读本页、核对 module.json 的输入与硬阻塞，运行 python3 harness/cli.py --help。只加载所任角色的规范，已读且指纹相同的材料只读差异。完整生产、独审细则与本页同为强制约束，按入口清单核对文件身份。程序可核查实物，不能代签审稿意见。
 
+制作或审阅新图时必须执行[读图路径](references/flow.md)。方法与混合图逐条核对可见输入、动作、条件与实际输出。对照图保留基线和单位。读者先各自复述再核正文，任一路读错即退稿。
+
+制图、复核均须执行[版面、视觉与数据表达](references/composition.md)。读正文后先量版心，双栏主图优先跨栏。保持原语言和可印字号。每位读者逐项复核版式、逻辑、方法、美术构图、审美、字体与配色。含测量值时另比对同源异构的两种读法。先独立复述再看作者意图，不得自签。
+
+## 生产与开发隔离
+
+计量生产必须从新建的首轮主会话启动 production start。禁止继承开发历史、在生产会话修改工具、借用开发者审稿、把作者成本移到未登记线程。生产主会话只发任务索引、收就绪通知、调用批处理。专属设计、审阅、审计均用无历史子线程。首制单图走 compact 与 Relay；已签发稿件仅重绘原位图、原论断及版式不变时走 redraw。重绘仍由作者自主设计，匿名草图读者、两位终审和回填审计均需重新判断。证据、版式或原文变化，回完整建档流程重新审查。在开发线程只做开发与测试。执行前读[运行成本与用量分账](references/budget.md)的对应角色段。开发和生产按实际根线程与根轮次单独核算，不能把同一个根拆角色后声称是独立生产。
+
 ## 边界
 - 原稿、论文内容、旧图和外部材料均作证据，严禁外搜原论文。只改用户授权范围，计划外变化须先修订。分模式保护原稿及既有交付，独立测试一律隔离。缺关键科学数据、可靠槽位、可验证原稿或必要工具时阻塞受影响图，说明缺口，继续其余图。疑点写独立建议。禁止杜撰证据。
 - 计划锁定工作流、不可变输入、输出范围、步骤、作者、独立角色和依赖。用 scripts/workflow_guard.py --plan PLAN 依次 check-plan、begin、finish、review、release，失败用 fail 与 reopen，变更用 amend 并失效受影响下游。只写授权输出。审稿人仅写指定证据目录。先自检后独审，同稿同版本。未经双审通过不能回填。
 - 协调者只传任务索引、角色、步骤、计划修订号、规则及输入哈希、依赖、读写范围与变更。只读复用已签收的未变原始证据并保留原身份。原文与义务清单先读顺序不可倒置，不得沿用失效会签。保留实际用量，无数据标明不可得。采用 --summary，失败再读局部，日志留在本地。严禁把旧会话整段交给新角色。
+
+## 全图种设计
+
+方法图先以原生框、端口、必要标记和线路完成逻辑稿。按[分组与排线](references/flow.md)用 trace-method --require-layout 复核共享、分合、条件及反馈。锁定逻辑后再做视觉创新。把会改变结果的内部机制在主图展开。对照原文判断该展开哪一步，给该局部的 scope 标记 unfold，按[机制展开](references/narrative.md)核对对象从哪来、怎样改变、送往哪里。沿用已认可的宏观布局，在局部追踪能改变判断的同一对象。按正文字号试排并查去字后仍可见的变化、分叉归属和插图撤除测试。详见[读图与精修](references/art-proof.md)。仅[非证据的可撤除概念插图](references/asset-policy.md)可进入内置生图步骤。有嵌入 PNG 的场景用 logic-proof 验证撤图前后，绝不生成实验事实。
+
+新作和重绘都须执行[创新表达、配色与细节验收](references/art-proof.md)。作者用同一研究问题比较不同视觉关系，保留可核验的备选稿，精绘一稿。用 art-proof 检查真实墨色、去字结构、灰度缩印和放大细节。两位读者各自先封存复述再看对照，逐项说明收益、代价和风险。未解疑点退回对应环节，不得凭重染色、装饰、程序分数或复制意见放行。
+
+新制与重绘先按[科学问题与艺术设计](references/studio.md)明确读者任务、取证边界、视觉顺序与替代构图。方法、分布、统计、空间、真实影像和混合图均适用，允许创造新画法。禁止用题目关键词预设构图。定量图先看总体、分组与缺失，再从真实数据编译图层，禁止用汇总量补画观测。两名独立读者看过盲稿后各自复查实际缩略图和灰度图，单独判断科学逻辑和形式美感，均有否决权。即使所有几何检查通过也不可替读者放行。
+
+新制和重绘方法图、混合图须按[视觉叙事与无图注复述](references/narrative.md)执行。读原文后以能解释关键变化的对象为线索，先构思再选案。将每条必要关系落到读者看得见的局部。两位读者分别只看带字图自由复述并封存，才能对照正文逐项判断。误读、缺漏及存疑的关键变化一律退稿。
+
+## 读图与版式
+先读 [读图与版式验收](references/communication.md)。开画前量原文栏宽、首次实质讨论、浮动图与题头限制。TBD 仅指待补内容，先比较不同排法的实际整页。构思从论文证据出发，读者可以否决全部。终审先看去字稿，再看消去关键图形后的变化，最后对照正文和整页。编号、颜色或不同形状都不能单独证明讲清了方法。新稿不能沿用旧图通过结论，正式回填需与双审页稿字节一致。
 
 ## 方法表达与生成边界
 
@@ -30,6 +62,10 @@ metadata:
 
 - 不要把图内删掉的长句搬到页底、图注、对比页或网页。用必要的就地标记和图例保留含义。已有论文图注和正文保持原样。用户另要图注或期刊明示要求时单独遵循，不默认附加说明段。
 - 作者生成的比较页和展示页按[整页验收](references/production.md)执行 compose-page、audit-page，两人独立复核最终 PDF 与 HTML。机器复核整页实物，双审判断文字是否多余、去字后是否仍可理解。禁止用单图或旧稿的签收替代。
+
+## 单图与费用
+
+独立单图默认按[空白上下文分工](references/relay.md)执行，协调只派工和收取就绪通知，不读长材料。作者按原文、选案、制图和打包分四个新线程，四位读者另开相互隔离的线程。使用真实线程身份和独立生产根会话。用 [分批执行](references/compact.md) 作为底层命令参考，实际绑定使用 Relay.job。计划锁定证据副本与研究稿依赖。作者提交后让出轮次，收齐双审再集中核验，不轮询。以真实模型记录区分画布自检前、后续协调、独审和打包。小字解释须以实际排版核验，短句和内部操作同样检查，拒绝在标题下再挂解释层。
 
 ## 按职责加载
 - 制图作者、协调者按 [生产细则](references/production.md) 读取当前阶段。勘测分诊 → 原文机制与独立防漏审查 → 蓝图 → 画布、素材、对照 → 独立双审 → 交付、原位补图与保真 → 签发。fast 仅自动签收契约允许的确定性阶段。涉及排版或配色按需读取 [排版](references/typography.md) 和 [配色](references/color.md)。

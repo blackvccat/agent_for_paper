@@ -4,7 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
+import unicodedata
+from pathlib import Path, PureWindowsPath
 
 from .review_contracts import inventory_nodes, need, nodes, read, requires_connector_readback, sha
 
@@ -368,11 +369,48 @@ def package_deliverables(plan_path, placements_out):
         return _package_approved(gate, canvas, placements_out, approved_artifacts, science_records)
 
 
+def _story_dependencies(binding, blueprint, scene_root, approved_artifacts):
+    """Resolve only the inputs and proof files consumed by method_reading.check_binding."""
+    from .review_contracts import checked_ref
+
+    def resolve(ref, base, *, original=False):
+        raw = ref.get("path") if isinstance(ref, dict) else None
+        need(isinstance(raw, str) and raw.strip() and not PureWindowsPath(raw).anchor
+             and "\\" not in raw, "Method study needs portable relative paths")
+        path = (base / raw).resolve()
+        need(scene_root in path.parents and Path(raw) == Path(os.path.relpath(path, base)),
+             f"Method study path escapes the scene or follows a link: {raw}")
+        path = checked_ref(ref, base)
+        # The source is pinned by the independently checked mechanism. The
+        # generated artifacts must also belong to a passed upstream step.
+        need(original or approved_artifacts.get(str(path)) == ref["sha256"],
+             f"Missing signed method study artifact: {path}")
+        return path
+
+    need(isinstance(binding, dict), "Invalid method study binding")
+    files = {key: resolve(binding.get(key), blueprint.parent, original=key == "source")
+             for key in ("source", "reading", "story", "svg", "report")}
+    report = read(files["report"])
+    outputs = report.get("outputs")
+    expected = {"figure.pdf", "figure.png", "grey.png"}
+    if "lettering" in report:
+        expected.update(("lettering.json", "editable.svg"))
+    need(report.get("status") == "pass" and isinstance(outputs, dict) and set(outputs) == expected,
+         "Incomplete or unexpected method proof outputs")
+    need(all(report.get(key + "_sha256") == binding[key]["sha256"]
+             for key in ("source", "reading", "story", "svg")), "Method proof inputs disagree with blueprint")
+    proofs = [resolve({"path": name, "sha256": digest}, files["report"].parent)
+              for name, digest in outputs.items()]
+    return [*files.values(), *proofs]
+
+
 def _package_approved(gate, canvas_steps, placements_out, approved_artifacts, science_records=None):
     from .mechanism_contracts import validate_scene_contract
 
     plan_file, plan_dir, plan = gate.plan_path, gate.base, gate.plan
-    deliv_root = (plan_dir / plan["scope"].get("deliverables_root", "../deliverables")).resolve()
+    deliv_root = plan_dir / plan["scope"].get("deliverables_root", "../deliverables")
+    need(not deliv_root.is_symlink(), "Deliverables root must not be a link")
+    deliv_root = deliv_root.resolve()
     fig_dir = deliv_root / "figures"
     src_dir = deliv_root / "editable_sources"
     qa_dir = deliv_root / "qa_and_advisory"
@@ -385,6 +423,7 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts, sc
     def safe(root, path):
         target = Path(path).resolve()
         need(target != root and root in target.parents, f"Package path escapes delivery partition: {target}")
+        need(target == Path(os.path.abspath(path)), f"Package target follows a link: {path}")
         return target
     def schedule(source, target):
         source, target = Path(source).resolve(strict=True), safe(deliv_root, target)
@@ -452,6 +491,12 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts, sc
             bp_src = (plan_dir / contract["blueprint"]).resolve(strict=True)
             bp_dst = safe(source_tree, source_tree / scene_data["scientific_contract"]["blueprint"]["path"])
             schedule(bp_src, bp_dst)
+            explanation = read(bp_src).get("explanation", {})
+            if "agent_story" in explanation:
+                need(scientific and signed(bp_src) and bp_src == work_dir / bp_dst.relative_to(source_tree),
+                     "Method study requires a signed blueprint inside the scene tree")
+                for dependency in _story_dependencies(explanation["agent_story"], bp_src, work_dir, approved_artifacts):
+                    schedule(dependency, safe(source_tree, source_tree / dependency.relative_to(work_dir)))
         if scene_data.get("scientific_contract", {}).get("version") == 2:
             copied_scenes.append(dst_scene)
         if "color_profile" in scene_data:
@@ -482,7 +527,14 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts, sc
          "Placement manifest aliases a source or packaged artifact")
     from .workflow_quality import replace_file
     need(not protected.intersection(operations), "Package target aliases a different source")
-    for path in [*operations, placements_path]:
+    targets = [*operations, placements_path]
+    # A copied tree must remain unambiguous on case-insensitive filesystems.
+    portable = {Path(unicodedata.normalize("NFC", str(path)).casefold()) for path in targets}
+    need(len(portable) == len(targets) and not any(parent in portable for path in portable for parent in path.parents),
+         "Package files collide by name or use a file as a directory")
+    for path in targets:
+        need(all(not parent.exists() or parent.is_dir() for parent in path.parents),
+             f"Package destination is blocked by a file: {path}")
         need(not path.exists() or (path.is_file() and path.stat().st_nlink == 1),
              f"Refusing to overwrite a linked or non-regular package target: {path}")
     for target, source in operations.items():
@@ -501,4 +553,4 @@ def _package_approved(gate, canvas_steps, placements_out, approved_artifacts, sc
         prepared.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         replace_file(prepared, placements_path)
     return {"status":"pass","copied_count":len(operations),"placements":str(placements_path),
-            "placements_sha256":sha(placements_path),"figures":[p["figure_id"] for p in placements]}
+            "placements_sha256":sha(placements_path),"figures":[c["figure_id"] for c in contracts]}

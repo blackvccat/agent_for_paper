@@ -153,6 +153,25 @@ def bbox(value):
     return value
 
 
+def check_binding_ids(node_bindings, dependency_bindings):
+    """Catch object/connector namespace collisions before the canvas worker starts.
+
+    A visual object may participate in several logical bindings. A connector can
+    also realize two directions. Neither authorizes two different scene types
+    with the same ID.
+    """
+    objects = {item for row in node_bindings for item in row["scene_ids"]}
+    links = set()
+    for row in dependency_bindings:
+        if row["representation"] == "connector":
+            links.update(row["connector_ids"])
+        else:
+            objects.add(row["container_id"])
+            objects.update(row["label_ids"])
+    duplicates = sorted(links & objects)
+    need(not duplicates, "Object and connector IDs must be distinct: " + ", ".join(duplicates[:10]))
+
+
 def validate_blueprint(path):
     path = Path(path).resolve(strict=True); b = read(path)
     need(b.get("schema_version") == 2, "Layout needs a v2 scientific/art blueprint")
@@ -173,6 +192,7 @@ def validate_blueprint(path):
             need(isinstance(directions,list) and len(directions)==len(row["connector_ids"])
                  and all(v in {"forward","reverse"} for v in directions), "Invalid directed connector binding")
         if row["representation"] == "internal_operation": strings(row, ("container_id",), row["id"])
+    check_binding_ids(nb.values(), db.values())
     a = b.get("art_direction", {})
     strings(a, ("visual_thesis", "layout_rationale", "hierarchy", "negative_space", "style_id", "palette_reason"), "Art direction")
     ids(a.get("focus_contribution_ids"), {v["id"] for v in m["contributions"]}, "art focus contributions", exact=True)
@@ -304,6 +324,9 @@ def validate_scene_contract(scene_path, final=False, *, method_report=None):
         assessment = audit_method(scene, scene_path, b, m)
         if method_report is not None:
             method_report.update(assessment)
+    else:
+        from .method_design import check_scene_labels
+        check_scene_labels(objects, {}, b, m, scene.get("connectors", []))
     return scene, b, m
 
 

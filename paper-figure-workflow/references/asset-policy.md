@@ -48,3 +48,15 @@ python3 harness/cli.py prepare-asset --asset-kind concept_icon --input raw.png -
 审稿时 `generations` 和 `retained_generations` 合计恰好覆盖每个概念图像一次。实证原图、原生图形和数据图不列入其中。新生成项保留 `style_contract`、`provider=builtin_image_gen`、操作、完整提示词、风格 ID、最终素材和处理报告的路径与哈希。编辑另附概念参考图的路径和哈希。复用项追溯原始审阅及同槽同字节证据。全原生或仅用实证时无需生图风格合同和豁免证明，仍须完成整图及逐项对照。
 
 校验程序核对声明、文件身份、对象和来源关联。文件哈希无法证明拍摄真实性、授权范围或数值换算正确，文本提示检查也无法识别所有误导性描述。科学审阅在 `evidence_origin` 记录来源和数值复核，视觉审阅在 `illustration_boundary` 说明成图能否清楚区分示意与实证。
+
+## 可撤除的局部插图
+
+先用原生图讲清逻辑，确认撤掉插图读者仍能找到同一输入、动作、条件、输出和数据依据。只有不要求现实准确且能帮助识别对象的辅助意象才可进入 concept_icon 或 concept_schematic。可用内置 image_gen 单独生成局部插画，沿用原有生成凭据、抠图、尺寸、边缘、文件身份和独立审阅流程。禁止要求模型生成整张方法图、箭头、公式、标签、坐标、数据点、实验帧或与真实输入可能混淆的替代样本。模型输出不能担任连线端点。没有合适位置时用全矢量。
+
+有嵌入 PNG 的正式 scene 在 art-proof 前执行以下检查。只接受已登记且和本地文件逐字节一致的图片。原有来源和生成历史检查仍须通过。
+
+```sh
+python3 harness/cli.py logic-proof --scene scene.json --svg figure.svg --out-dir separation
+```
+
+full.png 保留所有图层。without-concepts.png 只移除可选概念 PNG，必须保留真实证据。geometry.svg 去掉全部位图，仅供 ink-proof、studio 结构检查和 art-proof 机械重放，不可交付或冒充无插图的论文。正式盲读先看完整成稿。两人各自封存后在 studio.illustrations 给出 proof_sha256、native_path、remaining_evidence、visual_contribution、按图片 ID 的 assets 观察和 decision。对照实物能证明必要信息没有依赖概念插画后才可 accept。生成素材无益、影响可读性或可能误导时移除，改稿后重新双审。全原生稿不增加模型调用。

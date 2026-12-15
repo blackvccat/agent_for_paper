@@ -8,6 +8,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from .review_contracts import need, checked_ref
+from .lettering import require_unlettered
 from .svg_validator import validate_svg_bytes
 
 
@@ -149,10 +150,8 @@ def compile_study(args):
     if typography:
         from .lettering import replay
         summary["lettering"]=replay(args.source,typography,svg)
-    elif not getattr(args,"legacy_study",False):
-        need(not any(el.get("id","").startswith("label-") or el.tag.split("}")[-1]=="text"
-                     for el in ET.fromstring(svg).iter()),
-             "Run letter-method and supply --lettering for editable method labels")
+    else:
+        require_unlettered(svg)
     target=args.out_dir
     need(not target.exists(),"Use a fresh proof directory")
     target.parent.mkdir(parents=True,exist_ok=True)
@@ -180,6 +179,8 @@ def compile_study(args):
                     source_sha256=sha(args.source),story_sha256=sha(args.story),svg_sha256=sha(args.svg),
                     reading_sha256=sha(args.reading),backend=args.backend,**summary)
         result["outputs"]={f.name:sha(f) for f in sorted(work.iterdir())}
+        # This input is bound by svg_sha256, separate from the derived proof outputs.
+        (work/"method.svg").write_bytes(svg)
         (work/"report.json").write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding="utf8")
         work.rename(target)
     if args.summary:
@@ -196,7 +197,8 @@ def check_binding(binding, base, mechanism, nodes):
         return json.loads(paths[key].read_text(encoding="utf8"))
     data,story,report=load("reading"),load("story"),load("report")
     need(read_pages(paths["source"],data["pages"])==data,"Evidence changed")
-    summary=validate(data,story,paths["svg"].read_bytes())
+    svg = paths["svg"].read_bytes()
+    summary=validate(data,story,svg)
     need(all(report.get(k)==v for k,v in summary.items()) and
          all(report.get(k+"_sha256")==sha(paths[k]) for k in ("source","story","reading","svg")),
          "Proof and authored method disagree")
@@ -205,7 +207,9 @@ def check_binding(binding, base, mechanism, nodes):
         for item in ("lettering.json","editable.svg"):
             checked_ref(dict(path=item,sha256=report["outputs"][item]),paths["report"].parent)
         need(report["lettering"]==replay(paths["source"],paths["report"].with_name("lettering.json"),
-                                       paths["svg"].read_bytes()),"Lettering changed")
+                                        svg),"Lettering changed")
+    else:
+        require_unlettered(svg)
     for f in ("figure.pdf","figure.png","grey.png"):
         checked_ref(dict(path=f,sha256=report["outputs"][f]),paths["report"].parent)
     links=binding.get("realization",{})

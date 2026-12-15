@@ -94,7 +94,46 @@ def validate_explanation(blueprint, mechanism, blueprint_path):
     validate_legend_plan(blueprint, mechanism)
 
 
-def audit_expression(objects, x):
+def check_scene_labels(objects, explanation, blueprint=None, mechanism=None, connectors=()):
+    from .lettering import require_direct_labels
+    rows = {key:obj for key,obj in objects.items() if obj["type"] in {"text","panel_label","badge"}}
+    for key, obj in objects.items():
+        if obj["type"] == "encoder_block" and obj.get("label"):
+            rows[key] = dict(text=obj["label"])
+        if obj["type"] in {"group_panel","box"} and obj.get("badge"):
+            badge = obj["badge"]
+            rows[key+":badge"] = badge if isinstance(badge,dict) else dict(text=badge)
+    for route in connectors:
+        label = route.get("label")
+        if label:
+            rows[route["id"]+":label"] = label if isinstance(label,dict) else dict(text=label)
+
+    # Only protect an actual bound name or sole operation, not every item in a node.
+    # A redundant subtitle often shares a binding with a formula or diagram.
+    direct, samples = set(), set()
+    for entry in explanation.get("legend", {}).get("entries", []):
+        direct.add(entry["label_id"])
+        direct.update(tick["label_id"] for tick in entry.get("ticks", []))
+    if blueprint and mechanism:
+        names = {n["id"]:n for n in mechanism["nodes"]}
+        anchors = {a["id"]:a["statement"] for a in mechanism["source_anchors"]}
+        for binding in blueprint["node_bindings"]:
+            node = names[binding["id"]]
+            for key in binding["scene_ids"]:
+                text = rows.get(key, {}).get("text","").strip()
+                if text and text.casefold() == node["label"].strip().casefold():
+                    direct.add(key)
+                if text and node["kind"] == "data" and any(
+                        text in anchors[a] for a in node["source_anchors"]):
+                    samples.add(key)
+        for binding in blueprint["dependency_bindings"]:
+            labels = binding.get("label_ids", [])
+            if binding["representation"] == "internal_operation" and len(labels)==1:
+                direct.add(labels[0])
+    require_direct_labels(rows, direct=direct, samples=samples)
+
+
+def audit_expression(objects, x, *, blueprint=None, mechanism=None, connectors=()):
     # Count symbolic labels too, but distinguish them from full equations.
     labels = {k:o for k,o in objects.items() if o["type"] in
               {"text", "math", "panel_label", "badge", "operator", "encoder_block"}}
@@ -106,6 +145,7 @@ def audit_expression(objects, x):
     equations = sorted(k for k in math_ids if re.search(r"[=≈∑∏∫]|\\(?:frac|sum|prod|int|approx|to|mapsto|geq|leq)\b",
                                                         labels[k].get("latex", "")))
     from .lettering import review_labels
+    check_scene_labels(objects, x, blueprint, mechanism, connectors)
     editorial = review_labels(prose)
     flags = []
     if editorial["review_for_caption"]:
@@ -129,7 +169,9 @@ def audit_method(scene, scene_path, blueprint, mechanism):
     need("explanation" in blueprint, "Legacy blueprint lacks a method explanation")
     x = blueprint["explanation"]
     return dict(status="pass", selected=x["selected"], reading_path_ids=x["reading_path_ids"],
-                layout_choice=x.get("layout_choice"), candidates=len(x["candidates"]), expression=audit_expression(nodes(scene), x),
+                layout_choice=x.get("layout_choice"), candidates=len(x["candidates"]),
+                expression=audit_expression(nodes(scene), x, blueprint=blueprint, mechanism=mechanism,
+                                            connectors=scene.get("connectors", [])),
                 assets=audit_assets(scene, scene_path, blueprint, mechanism),
                 legend=audit_legend(scene, blueprint), independent_review_required=True)
 

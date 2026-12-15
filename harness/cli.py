@@ -21,9 +21,48 @@ def _parser():
         (ROOT / "module.json").read_text(encoding="utf-8")
     )["version"])
     commands = parser.add_subparsers(dest="command", required=True)
+    from harness.relay import add_parser as relay_parser
+    relay_parser(commands)
+    from harness.production import add_parser as production_parser
+    production_parser(commands)
+    from harness.studio import add_parser as studio_parser
+    studio_parser(commands)
+    from harness.flow import add_parser as flow_parser
+    flow_parser(commands)
+    from harness.narrative import add_parser as narrative_parser
+    narrative_parser(commands)
+    from harness.composition import add_parser as composition_parser
+    composition_parser(commands)
+    from harness.art_proof import add_parser as art_parser
+    art_parser(commands)
+    from harness.logic_layout import add_parser as logic_parser
+    logic_parser(commands)
+    ink = commands.add_parser("ink-proof", help="Remove lettering, isolate a claim and compare prior geometry")
+    ink.add_argument("--svg", type=Path, required=True)
+    ink.add_argument("--before", type=Path)
+    ink.add_argument("--focus", action="append", required=True)
+    ink.add_argument("--out-dir", type=Path, required=True)
+    session = commands.add_parser("session-usage", help="Measure a single root turn and its full local worker tree")
+    session.add_argument("--sessions",type=Path,required=True)
+    session.add_argument("--thread",required=True)
+    session.add_argument("--turn",required=True)
+    session.add_argument("--until")
+    session.add_argument("--summary",action="store_true")
+    batch = commands.add_parser("compact", help="Stage one standalone method figure with bounded output")
+    batch.add_argument("action", choices=["start","status","draft","baseline","final","package","release"])
+    batch.add_argument("--run", required=True, type=Path)
+    batch.add_argument("--scene", type=Path)
+    batch.add_argument("--slug")
+    batch.add_argument("--pages")
+    batch.add_argument("--scope")
+    batch.add_argument("--size", type=float, nargs=2)
+    batch.add_argument("--owner", default="author")
+    batch.add_argument("--authorization")
     usage = commands.add_parser("usage", help="Measure root-turn usage from explicit local JSONL files")
     usage.add_argument("--log", type=Path, action="append", required=True)
     usage.add_argument("--root-turn-id", required=True)
+    usage.add_argument("--phase-plan", type=Path, help="Split author usage at signed phase receipts")
+    usage.add_argument("--author-thread", help="Exact author thread ID for the phase split")
     usage.add_argument("--since", type=float)
     usage.add_argument("--until", type=float)
     usage.add_argument("--summary", action="store_true")
@@ -159,6 +198,7 @@ def _parser():
     letter.add_argument("--width-pt",type=float,required=True)
     letter.add_argument("--minimum-pt",type=float)
     letter.add_argument("--label-pt",type=float)
+    letter.add_argument("--hierarchy",action="store_true",help="Use label-display-* and label-key-* as measured type roles")
     letter.add_argument("--family",choices=("label","title"),default="label")
     authored = commands.add_parser("compose-method", help="Check an agent's own evidence-linked vector study and render")
     for name in ("source", "reading", "story", "svg", "out-dir"):
@@ -284,7 +324,8 @@ def _self_test(args):
     suites.extend(ROOT / "harness" / f"test_{name}.py" for name in (
         "harness", "review_contracts", "mechanism_contracts", "typesetting", "color", "pdf_workflow", "workflow_quality",
         "editorial_color", "signal_audit", "workflow_usage", "method_options", "method_design",
-        "legend_policy", "asset_policy","object_extraction","object_exploration","method_reading","divergence","lettering","delivery_page"))
+        "legend_policy", "asset_policy","object_extraction","object_exploration","method_reading","divergence","lettering","delivery_page","compact","pack_story","label_policy",
+        "production","press","revision","communication","flow","narrative","composition","art_proof","logic_layout","studio","concept_batch","relay","session_usage","portable"))
     results = []
     if args.log:
         args.log.parent.mkdir(exist_ok=True, parents=True)
@@ -316,6 +357,43 @@ def _self_test(args):
 
 
 def _run(args):
+    if args.command=="production":
+        from harness.production import command
+        return command(args)
+    if args.command=="relay":
+        from harness.relay import command
+        return command(args)
+    if args.command=="logic-proof":
+        from harness.logic_layout import command
+        return command(args)
+    if args.command=="art-proof":
+        from harness.art_proof import command
+        return command(args)
+    if args.command in ("plan-layout","study-contrast"):
+        from harness.composition import command
+        return command(args)
+    if args.command=="story-method":
+        from harness.narrative import command
+        return command(args)
+    if args.command=="trace-method":
+        from harness.flow import command
+        return command(args)
+    if args.command=="studio":
+        from harness.studio import command
+        return command(args)
+    if args.command=="ink-proof":
+        from harness.communication import probe
+        return probe(args)
+    if args.command=="session-usage":
+        from harness.session_usage import summarize_sessions
+        counts = summarize_sessions(args.sessions,args.thread,args.turn,args.until)
+        if args.summary:
+            counts.pop("turns",None)
+            counts.pop("roles",None)
+        return counts
+    if args.command == "compact":
+        from harness.compact import command
+        return command(args)
     if args.command == "self-test":
         return _self_test(args)
     if args.command == "compose-page":
@@ -411,7 +489,7 @@ def _run(args):
                 "reserved_assets":len(b["art_direction"]["asset_slots"])}
     if args.command == "usage":
         from harness.workflow_usage import summarize_usage
-        r = summarize_usage(args.log,args.root_turn_id,args.since,args.until)
+        r = summarize_usage(args.log,args.root_turn_id,args.since,args.until,args.phase_plan,args.author_thread)
         if args.summary:
             r["thread_count"] = len(r.pop("threads",{}))
         return r
@@ -603,7 +681,9 @@ def main(argv=None):
     try:
         result = _run(args)
         print(json.dumps(result, ensure_ascii=False, default=str))
-        return 0 if result["status"] in {"pass","available"} else 2
+        if args.command=="story-method":
+            return 0 if result["status"] in {"pass","isolated","recorded","read"} else 2
+        return 0 if result["status"] in {"pass","available"} or (args.command in ("session-usage","production") and result["status"]=="complete") else 2
     except (ImportError, OSError, ValueError, RuntimeError, TypeError, KeyError, IndexError, AttributeError, ArithmeticError) as error:
         print(json.dumps({"status": "fail", "error": str(error)}, ensure_ascii=False))
         return 2

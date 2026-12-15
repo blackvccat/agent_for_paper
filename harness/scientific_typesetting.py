@@ -19,7 +19,7 @@ import fitz
 ROOT = Path(__file__).resolve().parents[1]
 FONTS = ROOT / 'fonts'
 INDEX = FONTS / 'manifest.json'
-ENGINE = ROOT / '.workflow/texlive'
+ENGINE = Path(os.environ.get('PAPER_FIGURE_TEXLIVE', ROOT / '.workflow/texlive')).absolute()
 PROFILES = {
     'times': ('texgyretermes', 'texgyreheros', 'STIXTwoMath-Regular'),
     'modern': ('lmroman10', 'lmsans10', 'latinmodern-math'),
