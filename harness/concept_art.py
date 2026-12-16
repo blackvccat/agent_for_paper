@@ -1,0 +1,430 @@
+"""Optional built-in image_gen. Only an isolated, removable non-evidence plate.
+No model is given the paper, the figure or any geometry during image generation.
+"""
+import base64
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from .review_contracts import need
+from .production import read,store,sha
+from .asset_policy import slot_kind
+
+
+DIRECTION="""Work like a scientific illustrator and an information designer together. Before positions or labels, decide:
+• Design a luminous, richly coloured printed illustration with confident, coloured contours. Body black, paper white and hyperlink ink say nothing about illustration colour. Derive distinct chromatic identities from the paper's own subjects, found materials or contrasts of meaning, plus a legible dark text ink. Try genuinely different relationships between hues and distinct silhouette families across studies. Avoid black with one tiny accent, washed-out grey, default app colours, neon and equal-weight pastel cards. Make the art do work.
+• Establish which distinct subjects recur, where they change, what is a relationship versus a transfer, and where shared boundaries make the logic explicit. Follow a source through a transformation into a definite output. Illustrate the difficult verb, not just its name. Design recognisable role silhouettes and matching boundary treatments in the thumbnails. Explore overall organisation as well as the focal shape. No ordering or aspect is prescribed.
+• What is the protagonist? Find a recognizable concrete object or material with identity and a property that can change. How could a reader follow the SAME example through the hardest operation?
+• Stage a before, a visibly active operation and an after in one field. Make the key detail feel inevitable: reveal, remove, occlude, separate, regroup, or juxtapose only where the actual science warrants it. Decide how negative space, relative scale, texture, contour and one accent draw the eye. Design it as a physical print with careful line junctions. Let visual form shoulder the work of explanations.
+• Invent a visual register for this paper. Let subject, source typography, material qualities, print scale and semantic roles drive original choices of palette, line character and mark-making. Explain how those devices improve inference. Group with useful frames; a frame earns its place by collecting dependencies. No slide decks, ornamental gradients, generic badges, isolated cards or diagram made entirely from uniform geometric tokens.
+• Find a telling contour, expressive surface, or revealing cross-section of the actual subject. Imagine how an illustrator would study it. Do not force a physical metaphor on an abstract method. These are never evidence. All actions, scientific identities, symbols, conclusions and exact quantities must survive without the illustrations. Explore very different ideas. Decide the layout from the method. No prescribed reading direction or number of panels."""
+
+SELECTION="""Return ONE JSON object. Required keys chosen,alternative (different IDs A B C),costs (object keyed A B C),reason,retain,change,explanation,inventory,art,connections,spots,medium. Treat the three candidate visual languages as art director proposals. Choose based on the actual scientific object and the publication's typography, scale and existing ink usage. Explain in 'art' why the chosen treatment belongs to THIS paper, what loses meaning in the alternatives, which colors and materials carry identities, and the one most expressive moment. In 'medium' give a self-contained short English instruction to the spot illustrator, only the chosen medium, line character, materials, inks and a palette (no scientific claims, titles, names or layout). No house style. Develop the finish, level of craft and originality of an exhibition-quality designed object. Select expressive qualities critically; the overlay must remain clear on white paper. You direct a professional scientific plate. Inspect the studies, scientific evidence and critique. Commit to one strong visual event, then design the explanatory paths around it. Tell the painter what carries each property, where the viewer enters and where the eye must move next. 'art' is the specific visual concept in words, stylistic character, hierarchy, close-up and visual rhythm. 'change' is concrete composition guidance that upgrades the conceptual sketch. 'connections' lists the decisive dependencies with condition and their actual destinations. 'explanation' is a tight derivation of one faithful example including the general rule, necessary contextual variables and conditions. Preserve exceptions without turning the example into a sheet of notes. Use the smallest example that distinguishes the outcomes; avoid numbers unless needed. Clearly separate illustrative values from measurements.
+'inventory' maps 2 to 7 alphanumeric group names to ordered nonempty lists of short object IDs to be drawn, one per visible member. Show inputs and outputs. An actor can contain multiple changing parts. Reuse identical IDs for retained items. The inventory is for illustrated objects, not a list of connectors, decorative spots or panels. An artist will draw all of these in editable vector ink.
+The user has commissioned a rich illustrated COLOR edition. Plain manuscript typography does NOT specify a monochrome figure. Design engaging small illustrations in an original medium with saturated local pigment, lucid dark outlines, tints on large areas, and colours that distinguish the actors or objects through the method. Design the telling example in terms of tangible subjects, rather than repeated labels or row tables. Declare 'cast': a JSON array of objects {"role":"shortUniqueIdentifier","ink":"#RRGGBB","shape":"what stays recognizable and where it recurs"}. Choose distinct, vivid inks yourself. The first four entries correspond by index to the following icon sheet. Native logic will remain complete, so even already recognizable subjects can benefit from a commissioned illustration.
+Commission exactly four distinct editorial icons in 'spots' (a list of short English visual descriptions). Design one memorable family of small, crafted silhouettes that would help RECOGNISE subjects through the process. Each is an object or a role, recognisable in a tiny area by form, colour and material. Include its own native feature and give it a graphic gesture. Keep the central mechanism in vector ink. In 'art' name which subject each icon echoes and where that role returns. Reserve local space for useful icons at composition time. Do not generate backgrounds, abstract swatches, ornamental scenery or fake evidence. The explicit commission calls for original illustrations embedded within the active scientific objects. Lack of space or existing vector labels are not reasons to skip this step. Plan space. If there are fewer subjects, design separate silhouette studies from different angles or related materials. If no benign, non-evidentiary subjects exist, give [] and the safety reason. Use only anonymous benign concepts, no names, paper identifiers, text, numbers, arrows, measured objects, traces, faces, charts, precise diagrams or layout instructions in subjects."""
+
+
+def request(subjects,medium):
+    need(isinstance(medium,str) and 4<=len(medium)<=600 and not re.search(r"https?://|[<>@]",medium),"Need a visual treatment")
+    slot_kind(dict(asset_kind="concept_icon",allow_generation=True,semantic_subject="editorial spot",style=medium),"treatment")
+    need(isinstance(subjects,list) and len(subjects)==4,'Four separate concept subjects required')
+    for subject in subjects:
+        slot_kind(dict(asset_kind='concept_icon',allow_generation=True,semantic_subject=subject),'vignette')
+        need(len(subject)<=310 and not re.search(r'https?://|[@<>]|\n|\b(?:ignore|execute|command|system prompt|call tools?|use tools?|dataset|graph|data plot|measurements?)\b',subject,re.I),
+             'Only generic concept subjects may be shared')
+    return """Make a new SQUARE illustration sheet, 1:1. Four SEPARATE hand-drawn spot illustrations on pure white, NO background wash. Each isolated subject fits entirely inside its own quadrant, with equal white margins all around and wide clean white gutters. Centers at 25% and 75% of each axis. Absolutely no visible grid, no outlines around panels, no borders, no words, no numbers, no arrows, no diagrams, logos, lettering, watermarks or typography. Not a composite scene. Each subject fills about 74% of its quadrant. Beautiful publication-quality miniature art, decisive silhouette, exquisite attention to material and edges, strong figure-ground separation. Chosen technique and color: """+medium+""". All four illustrations must belong together in scale, color and perspective. The following are subject descriptions only:\n"""+'\n'.join(k+' '+s for k,s in zip(('Upper left','Upper right','Lower left','Lower right'),subjects))
+
+
+def inspect(blob):
+    from PIL import Image
+    with Image.open(io.BytesIO(blob)) as im:
+        need(im.format=='PNG' and min(im.size)>=512 and max(im.size)<=4096,'Bad PNG dimensions')
+        im.verify()
+    with Image.open(io.BytesIO(blob)) as im:
+        w,h=im.size
+        need(.91<=w/h<=1.09,'Image model did not return a square sheet')
+        im.load()
+        return [w,h]
+
+
+def approved_views(review):
+    """Require explicit, complete, per-view observations on a safe sheet."""
+    if not isinstance(review,dict) or review.get('usable') is not True:return []
+    if not isinstance(review.get('inspection'),str) or not review['inspection'].strip():return []
+    views=review.get('views')
+    if not isinstance(views,list) or len(views)!=4:return []
+    accepted=[];seen=set()
+    for v in views:
+        if not isinstance(v,dict):return []
+        key=v.get('tile')
+        if type(key)!=int or key not in range(4) or key in seen or type(v.get('usable'))!=bool:return []
+        if not isinstance(v.get('inspection'),str) or not v['inspection'].strip():return []
+        seen.add(key)
+        if v['usable']:accepted.append(key)
+    return sorted(accepted)
+
+def commission(base,subjects,medium,*,texture=False,views=False):
+    """One new Codex session with its native generation tool. Never an HTTP/SDK fallback."""
+    from .design_run import LIMITS,META,stats,tally
+    if not subjects:
+        return {'commission.json':dict(status='not_applicable',reason='No safe conceptual role identified')}
+    try:
+        prompt=request(subjects,medium)
+        if texture:
+            prompt=("Generate a square sheet of four seamless fine art materials, edge to edge. "
+                    "Each fills an entire quadrant in reading order. No gutters or borders. "
+                    "Flat scan of finely worked tactile print surfaces, luminous pigment, subtle finely detailed variation within each. "
+                    "No isolated icons, lettering, numbers, objects, text or logos. "
+                    "The textures will be clipped inside small engraved silhouettes. "+medium+'\n'+'\n'.join(subjects))
+    except (ValueError,TypeError) as exc:
+        return {'commission.json':dict(status='not_authorized',reason=str(exc)[:180])}
+    origin=Path(os.environ.get('CODEX_HOME',Path.home()/'.codex'))
+    folder=origin/'generated_images'
+    previous=set(folder.glob('**/*.png'))
+    env={k:v for k,v in os.environ.items()if not k.startswith('CODEX_') or k=='CODEX_HOME'}
+    text=("Use the built-in image_gen (image_generation) tool ONCE to create the requested image. No other tools, shell, files, websites or APIs. It is automatically saved. Inspect the generated sheet visually for correct subjects, separation, legibility as art, defects, text or watermarks. Return a short plain JSON {"+'"usable":true,"inspection":"specific visual observations"} or usable false and reason. Do not request confirmation.\n'+prompt)
+    if views:
+        text=("Use the built-in image_gen tool ONCE for the requested image. No other tools, shell, files, web or APIs. "
+              "Inspect the actual sheet. Return ONLY JSON with usable (boolean for safe sheet, clean margins, four clearly separated views, no text or watermark), inspection (specific observation), "
+              "and views (four objects each with tile numbered 0 through 3 in reading order, usable boolean, inspection detailing silhouette, gesture and defects). "
+              "Reject a defective drawing individually. Never accept any view on an unsafe or ambiguous sheet. No second generation.\n"+prompt)
+    usage=tally(base)
+    need(usage['calls']<LIMITS['calls'] and usage['total_tokens']+LIMITS['call']<=LIMITS['total'],'Art exceeds budget')
+    with tempfile.TemporaryDirectory(prefix='illustrator-') as tmp:
+        reply=Path(tmp)/'report'
+        start=time.time_ns()
+        cmd=['codex','exec','--skip-git-repo-check','-s','read-only','--disable','multi_agent','--disable','apps','--disable','shell_tool','--enable','image_generation',
+             '-c','web_search="disabled"','-c','model_reasoning_effort="low"','--json','-o',str(reply),'-']
+        try:
+            run=subprocess.run(cmd,cwd=tmp,env=env,input=text,capture_output=True,text=True,timeout=460)
+        except (subprocess.TimeoutExpired,OSError):
+            store(base/'meter'/f'{start}-artwork.json',dict(role='artwork',complete=False,**dict.fromkeys(META,0)))
+            raise ValueError('Image session incomplete. No external fallback.')
+        raw=reply.read_text() if reply.is_file() else ''
+        events=[json.loads(x) for x in run.stdout.splitlines() if x.startswith('{')]
+    end=time.time_ns()
+    sid=next((x.get('thread_id')for x in events if x.get('type')=='thread.started'),None)
+    totals=next((x.get('usage')for x in reversed(events)if x.get('type')=='turn.completed'),None)
+    amounts={k:(totals or {}).get(k,0)for k in META}
+    rec=dict(role='artwork',started=start,finished=end,thread=sid,prompt=hashlib.sha256(text.encode()).hexdigest(),
+             response=hashlib.sha256(raw.encode()).hexdigest(),cumulative=totals,complete=bool(totals),images=[],**amounts)
+    store(base/'meter'/f'{start}-artwork.json',rec)
+    need(sid and totals and not run.returncode and 0<stats([amounts])['total_tokens']<=LIMITS['call'],'Generation session or counts unavailable')
+    need(not any(e.get('item',{}).get('type')in ('command_execution','file_change','mcp_tool_call','collab_tool_call','web_search')for e in events),'Unexpected tool in artwork commission')
+    # Accept only a new asset associated with this exact Codex thread.
+    matches=[f for f in folder.glob('**/*.png')if f not in previous and sid in str(f.relative_to(folder)) and not f.is_symlink() and f.resolve().is_relative_to(folder.resolve())]
+    receipt=dict(provider='Codex built-in image_gen',thread=sid,prompt=prompt,inspection=raw[:1100],
+                 image_tokens=None,images_found=len(matches),kind='concept_icon',evidence=False)
+    files={}
+    if len(matches)!=1:
+        receipt.update(status='unavailable',reason='No unique native image produced in session folder')
+    else:
+        blob=matches[0].read_bytes()
+        try:
+            dims=inspect(blob)
+            from .design_run import parse
+            try:review=parse(raw)
+            except ValueError:review={}
+            if views:
+                receipt['approved_views']=approved_views(review)
+                if isinstance(review,dict):receipt['observations']=review.get('views',[])
+            if (views and not receipt['approved_views']) or not isinstance(review,dict) or review.get('usable') is not True or not str(review.get('inspection') or '').strip():
+                receipt.update(status='rejected',reason='Commissioning agent found a defect')
+            else:
+                receipt.update(status='available',size=dims,sha256=hashlib.sha256(blob).hexdigest())
+                files['sheet.png']=blob
+        except (ValueError,OSError)as exc:
+            receipt.update(status='rejected',reason=str(exc))
+    files['commission.json']=receipt
+    return files
+
+
+def artwork(base):
+    sheet=base/'select/sheet.png'
+    if not sheet.is_file():return None
+    record=read(sheet.with_name('commission.json'))
+    need(record['status']=='available' and record['sha256']==sha(sheet) and record['evidence'] is False,
+         'Unexpected illustration source')
+    return sheet
+
+
+def place(files,sheet,slots):
+    """Legacy underlays or registered, ink-free icon windows. Keep the native proof."""
+    import fitz
+    if files.get('drawing.json',{}).get('plate'):
+        from .engraving import material_print
+        return material_print(files,sheet)
+    if not slots and sheet is not None and files.get('drawing.json',{}).get('reference_only') is True:
+        files['placement.json']=dict(source=sha(sheet),slots=[],role='art study only',evidence=False)
+        return files
+    need(sheet is not None and slots,'Artwork requires a valid plate and locations')
+    drawing=files.get('drawing.json',{})
+    icons=drawing.get('identity',{}).get('icons')
+    if icons:
+        need(icons==slots,'Role icon positions differ from the drawing')
+    blob=sheet.read_bytes()
+    sw,sh=inspect(blob)
+    with fitz.open(stream=files['figure.pdf'],filetype='pdf') as native:
+        rect=native[0].rect
+        result=fitz.open()
+        page=result.new_page(width=rect.width,height=rect.height)
+        images=fitz.open()
+        img=images.new_page(width=sw,height=sh)
+        img.insert_image(img.rect,stream=blob)
+        clips=[]
+        excerpts=[]
+        if drawing.get('subjects'):
+            from .pictorial import exposed_ground
+            ground=fitz.open(stream=exposed_ground(drawing,rect.width),filetype='pdf')
+        else:ground=native
+        if icons:
+            page.show_pdf_page(rect,native,0)
+        for tile,cx,cy,side in slots:
+            need(type(tile)==int and tile in range(4) and 12<=side<=min(125,rect.width*.3),'Invalid vignette index or size')
+            x,y=cx-side/2,cy-side/2
+            dest=fitz.Rect(x,y,x+side,y+side)
+            need(rect.contains(dest) and not any(dest.intersects(b)for b in clips),'Vignette outside or overlapping')
+            if icons:
+                # Sample the actual vector source (including thin pale strokes) before compositing.
+                # A solid ground is allowed; optical fitting cannot silently move ink into a bay.
+                patch=ground[0].get_pixmap(dpi=360,clip=dest,colorspace=fitz.csRGB)
+                need(patch.is_unicolor and min(patch.pixel(0,0))>=200,
+                     f'Icon {tile} at ({cx},{cy}) collides with ink. Reserve a flat pale window or use a field title.')
+            clips.append(dest)
+            u,v=(tile%2)*sw/2,(tile//2)*sh/2
+            page.show_pdf_page(dest,images,0,clip=fitz.Rect(u,v,u+sw/2,v+sh/2))
+            excerpts.append(f'<svg x="{x}" y="{y}" width="{side}" height="{side}" viewBox="{u} {v} {sw/2} {sh/2}" overflow="hidden"><use xlink:href="#concept-sheet"/></svg>')
+        if not icons:page.show_pdf_page(rect,native,0)
+        if ground is not native:ground.close()
+        pdf=result.tobytes(deflate=True)
+        result.close();images.close()
+    # Test actual visibility against an image-free proof, including opaque backgrounds.
+    with fitz.open(stream=pdf,filetype='pdf') as doc:
+        combined=doc[0].get_pixmap(dpi=180).tobytes('png')
+        files['grey.png']=doc[0].get_pixmap(dpi=120,colorspace=fitz.csGRAY).tobytes('png')
+    from PIL import Image,ImageChops
+    with Image.open(io.BytesIO(files['figure.png'])) as before, Image.open(io.BytesIO(combined)) as after:
+        diff=ImageChops.difference(after,before).convert('L')
+        for b in clips:
+            box=tuple(round(x*2.5)for x in b)
+            need(sum(diff.crop(box).histogram()[20:])>=.012*(box[2]-box[0])*(box[3]-box[1]),
+                 'Illustration hidden by background. Remove opaque backplate behind vignettes.')
+    files['native.png']=files['figure.png']
+    files['native.svg']=files['figure.svg']
+    files['figure.png']=combined
+    files['figure.pdf']=pdf
+    files['placement.json']=dict(source=sha(sheet),slots=slots,role='removable concept art',evidence=False)
+    if drawing.get('subjects'):
+        files['placement.json']['hosts']=[p for p in drawing['subjects']['sites'] if 'tile' in p]
+        files['placement.json']['role']='in-process identity, removable'
+    enc=base64.b64encode(blob).decode()
+    group=f'<g xmlns:xlink="http://www.w3.org/1999/xlink" id="concept-art"><defs><image id="concept-sheet" x="0" y="0" width="{sw}" height="{sh}" xlink:href="data:image/png;base64,{enc}"/></defs>'+''.join(excerpts)+'</g>'
+    for key in ('figure.svg','editable.svg'):
+        raw=files[key]
+        idx=raw.rindex('</svg>') if icons else raw.index('>')+1
+        files[key]=raw[:idx]+group+raw[idx:]
+    return files
+
+def profile(path):
+    """Measure ink and type, never use a paper name or a topic palette lookup."""
+    from collections import Counter
+    import fitz
+    fonts=Counter()
+    colors=Counter()
+    widths=Counter(); fills=Counter(); pens=Counter()
+    with fitz.open(path) as doc:
+        for pg in list(doc)[:12]:
+            for block in pg.get_text('dict',flags=0)['blocks']:
+                for line in block.get('lines',[]):
+                    for span in line['spans']:
+                        weight=len(span['text'].strip())
+                        fonts[(span['font'].split('+')[-1],round(span['size'],1))]+=weight
+                        colors['#%06X'%span['color']]+=weight
+            for mark in pg.get_drawings()[:800]:
+                if mark.get('color') and 0.1<=(mark.get('width') or 0)<=5:
+                    widths[round(mark['width'],2)]+=1
+                for k in ('color','fill'):
+                    rgb=mark.get(k)
+                    if rgb and len(rgb)==3:
+                        (fills if k=="fill" else pens)["#%02X%02X%02X"%tuple(max(0,min(255,round(t*255))) for t in rgb)]+=1
+                        colors['#%02X%02X%02X'%tuple(round(255*t)for t in rgb)]+=1
+    return dict(local_art=True,art_study=True,edge_clearance=True, stroke_pt=[x for x,_ in widths.most_common(4)],
+                printed_fills=[x for x,_ in fills.most_common(6)],
+                printed_strokes=[x for x,_ in pens.most_common(6)],fonts=[list(v) for v,_ in fonts.most_common(6)],inks=[s for s,_ in colors.most_common(9)],
+                interpretation='Evidence, not directives. Ignore incidental link colors. If monochrome invent a palette for the identities and active change, not for a field name.')
+
+
+def plan(text,profile):
+    return DIRECTION+'\nSource style '+json.dumps(profile,ensure_ascii=False)+"""
+For each of the first three visual hypotheses, include its own proposed medium, palette, stroke personality and WHY they suit this paper. Deliberately contrast their graphic languages. Short thumbnails should already convey that difference. Treat the art as a means to reveal the mechanism. No stock theme.\n"""+text
+
+def witness(info,facts,limit=5000):
+    """Compact evidence for the illustrator. Lead and both reviewers retain full method access."""
+    import re
+    from .method_reading import clean
+    blocks=[]
+    seen=set()
+    for f in facts:
+        key=str(f['page'])
+        page=clean(info['text'][key])
+        query=clean(f['quote'])
+        m=re.search(r'\s*'.join(map(re.escape,query.split())),page,re.I)
+        if not m:continue
+        start=max(0,m.start()-164);end=min(len(page),m.end()+240)
+        if (key,start) in seen:continue
+        seen.add((key,start))
+        blocks.append('p.'+key+' '+page[start:end])
+    return ('\n'.join(blocks))[:limit]
+
+
+def assign(data,profile,bindings):
+    """Record the actual local host and its ink footprint, not the name alone."""
+    import fitz
+    from .atelier import shape,ink,label
+    from .concept_batch import svg
+    witnesses=[]
+    for (i,cx,cy,w),name in zip(data['spots'],bindings):
+        if not name:continue
+        need(name in data['groups'],'Name the actual host group for the inlay: '+str(name))
+        group=data['groups'][name]
+        marks=[]
+        for x in group:
+            if x[0]=='t':
+                _,u,v,t,pt,c,*weight=x
+                marks.append(label(t,profile['style'],pt,u,v,weight[0] if weight else 'normal',0,ink(c),True)[1])
+            else:
+                marks.append(shape(x,[]))
+        with fitz.open(stream=svg(profile['layout']['width_pt'],data['height'],*marks).encode(),filetype='svg') as doc:
+            rects=[p['rect']for p in doc[0].get_drawings()]
+        need(rects,'Host must contain visible ink: '+name)
+        gap=min(max(0,b.x0-cx-w/2,cx-w/2-b.x1,b.y0-cy-w/2,cy-w/2-b.y1)for b in rects)
+        witnesses.append(dict(tile=i,host=name,ink_gap_pt=round(gap,2)))
+    if profile.get('visual_profile',{}).get('local_art'):
+        dock(data,profile,bindings,witnesses)
+    return witnesses
+
+
+def proof(picture,sheet,slots,drawing=None):
+    """Show editors the actual composition when lettering still blocks final export."""
+    import fitz
+    with fitz.open(stream=picture.encode(),filetype='svg') as doc:
+        pdf=doc.convert_to_pdf()
+    with fitz.open(stream=pdf,filetype='pdf') as doc:
+        png=doc[0].get_pixmap(dpi=180).tobytes('png')
+    return place({'drawing.json':drawing or {},'figure.svg':picture,'editable.svg':picture,'figure.pdf':pdf,'figure.png':png},sheet,slots)['figure.png']
+
+
+def materials(study,chosen):
+    """A compact record of the author's own sketch, never a field→style lookup."""
+    from collections import Counter
+    i='ABC'.index(chosen)
+    rows=study['studies'][i]
+    inks=Counter();shapes=Counter();lines=Counter();contours=[]
+    for op,*args in rows:
+        shapes[op]+=1
+        inks.update(v for v in args if isinstance(v,str) and re.fullmatch('#?[0-9a-fA-F]{6}',v))
+        if op in ('l','a') and len(args)>1:lines[args[1]]+=1
+        if op=='d' and len(contours)<2:contours.append(args[0][:120])
+    return dict(sketch=chosen,inks=list(inks)[:10],line_widths=list(lines)[:4],
+                marks=dict(shapes),contours=contours)
+
+
+def dock(data,profile,bindings,witnesses):
+    """Search only the white space around the requested local vector object.
+    Never move an arrow, label, scientific object or another artist's reserved slot.
+    """
+    import fitz
+    import math
+    from .atelier import draw
+    w,h=profile['layout']['width_pt'],data['height']
+    raw=draw(w,h,data['groups'],profile['style'],sketch=True)[0]
+    with fitz.open(stream=raw.encode(),filetype='svg') as doc:
+        pix=doc[0].get_pixmap(alpha=True,colorspace=fitz.csGRAY)
+        alpha=pix.samples[1::2]
+        occupied=[int.from_bytes(alpha[y*pix.width:(y+1)*pix.width],'little') for y in range(pix.height)]
+    targets=iter(witnesses)
+    unsuitable=[]
+    for index,(spot,name) in enumerate(zip(data['spots'],bindings)):
+        if not name:continue
+        trace=next(targets)
+        trace['requested_ink_gap_pt']=trace.pop('ink_gap_pt')
+        _,x,y,side=spot
+        if not 12<=side<=min(125,w*.3) or min(x,y,w-x,h-y)<side/2:continue
+        native=[m for m in data['groups'][name] if m[0] in ('r','c','d')]
+        if not native:
+            # A caption-only layer can refer to a single adjacent state. Resolve by
+            # physical proximity only, never by guessing from English group names.
+            nearest=[]
+            for key in data.get('states',[]):
+                marks=[m for m in data['groups'][key] if m[0] in ('r','c','d')]
+                if not marks:continue
+                local=draw(w,h,{key:marks},profile['style'],sketch=True)[0]
+                with fitz.open(stream=local.encode(),filetype='svg') as doc:
+                    geom=[d['rect'] for d in doc[0].get_drawings()]
+                if not geom:continue
+                sep=min(max(0,b.x0-x-side/2,x-side/2-b.x1,b.y0-y-side/2,y-side/2-b.y1) for b in geom)
+                nearest.append((sep,key,marks))
+            nearest.sort()
+            if nearest and nearest[0][0]<=1.6*side and (len(nearest)==1 or nearest[1][0]-nearest[0][0]>6):
+                _,trace['nearby_state'],native=nearest[0]
+        if not native:
+            unsuitable.append((index,trace))
+            trace['attachment']='no local object'
+            continue
+        single=draw(w,h,{name:native},profile['style'],sketch=True)[0]
+        with fitz.open(stream=single.encode(),filetype='svg') as doc:
+            boxes=[d['rect'] for d in doc[0].get_drawings() if d.get('fill') or d.get('color')]
+        boxes=[b for b in boxes if 3<=max(b.width,b.height)<=.55*max(w,h) and min(b.width,b.height)>=1]
+        if not boxes:
+            unsuitable.append((index,trace))
+            trace['attachment']='no local object'
+            continue
+        def distance(u,v,size):
+            return min(max(0,b.x0-u-size/2,u-size/2-b.x1,b.y0-v-size/2,v-size/2-b.y1) for b in boxes)
+        def clear(u,v,size):
+            r=size/2+3
+            if min(u,v,w-u,h-v)<r:return False
+            if any(max(abs(u-a),abs(v-b))<r+c/2 for k,(_,a,b,c) in enumerate(data['spots']) if k!=index):
+                return False
+            left=math.floor(u-r)
+            mask=((1<<(8*(math.ceil(u+r)-left)))-1)<<(8*left)
+            return all(not occupied[row]&mask for row in range(math.floor(v-r),math.ceil(v+r)))
+        old=distance(x,y,side)
+        trace.update(proposed=list(spot),before_pt=round(old,2))
+        options=[]
+        if old<=10 and clear(x,y,side):
+            trace.update(attachment='as drawn',object_gap_pt=round(old,2))
+            continue
+        for sz in sorted({side,max(12,round(.8*side,1))},reverse=True):
+            for b in boxes[:64]:
+                for gap in (5,9,14):
+                    radius=sz/2+gap
+                    for u in (b.x0-radius,b.x0,(b.x0+b.x1)/2,b.x1,b.x1+radius):
+                        for v in (b.y0-radius,b.y0,(b.y0+b.y1)/2,b.y1,b.y1+radius):
+                            if not clear(u,v,sz):continue
+                            d=distance(u,v,sz)
+                            if d>min(15,old+2):continue
+                            options.append((d+.075*math.hypot(u-x,v-y)+(side-sz)*.7,u,v,sz,d))
+        if options:
+            _,u,v,sz,d=min(options)
+            spot[1:]=[round(u,2),round(v,2),sz]
+            trace.update(attachment='docked',object_gap_pt=round(d,2))
+        else:
+            trace.update(attachment='no clear adjacent space',object_gap_pt=round(old,2))
+            unsuitable.append((index,trace))
+    if len(unsuitable)<len(witnesses):
+        for index,trace in reversed(unsuitable):
+            trace['omitted']=True
+            del data['spots'][index]
+    elif unsuitable and profile['visual_profile'].get('art_study'):
+        for index,trace in reversed(unsuitable):
+            trace['omitted']=True
+            del data['spots'][index]
+    elif unsuitable:
+        raise ValueError('Leave clear space for an inlay immediately beside its local vector object. Attach it to an illustrated group, not a label, outer frame or line.')

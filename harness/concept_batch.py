@@ -51,10 +51,21 @@ def _handoff(job):
                 critique=job.r/"sketch/critique.json")
 
 
+def before_selection(job, factory=None, *, composing=False):
+    if getattr(job, 'relay', None) is None:
+        return
+    need(not any((job.f / filename).exists() for filename in
+                 ("figure.svg", "figure.pdf", "figure.png", "scene.json", "native/proof/method.svg")),
+         "Premature artwork before independent selection")
+    if composing:
+        need(callable(factory), "Relay requires a deferred SVG factory after select-method")
+
+
 def board(job, claim_ids, concepts):
     """Submit 6–10 concepts. Each shortlisted row adds svg (XML string) and marks (claim → group).
     Give only the three returned paths to the independent sketch reader.
     """
+    before_selection(job)
     source, reading, _ = _inputs(job)
     handoff = _handoff(job)
     need(not job.t.exists() and not handoff["critique"].exists(), "Use a fresh study and sketch read")
@@ -118,9 +129,10 @@ def _bind(fields, **pins):
 
 def compose(job, decision, evidence, svg_text, realization):
     """Submit the author's comparison, evidence, live SVG and claim → scene links.
-    Return explanation.agent_story relative to the planned blueprint. A zero-argument
-    SVG factory may be supplied to defer final drawing until selection passes.
+    Return explanation.agent_story relative to the planned blueprint. Relay requires a zero-argument
+    SVG factory to defer final drawing until selection passes.
     """
+    before_selection(job, svg_text, composing=True)
     source, reading, figure = _inputs(job)
     study = job.t
     targets = ("decision.json", "evidence.json", "story.json", "proof")

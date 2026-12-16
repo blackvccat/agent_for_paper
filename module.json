@@ -1,11 +1,12 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.24.0-harness",
+  "version": "3.37.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
   "runtime_lock": "runtime-lock.json",
   "plugin_manifest": ".codex-plugin/plugin.json",
+  "gemini_extension": "gemini-extension.json",
   "cli": {
     "entry": "harness/cli.py",
     "invoke": [
@@ -13,6 +14,9 @@
       "harness/cli.py"
     ],
     "commands": [
+      "visual-studies",
+      "compose-flow",
+      "design",
       "doctor",
       "survey",
       "match-style",
@@ -89,6 +93,15 @@
     }
   },
   "capabilities": [
+    "Edition 9 plans evidence, mechanism and object changes in the original sketch turn. Keep object identity through local comparisons and selection histories. Reconcile both first reads per mechanism. Offline compose-flow --plan binds excerpts but cannot approve a study.",
+    "Develop decisive distinctions inside an object at print scale. Edition 8 binds local studies to manuscript facts and reuses author-defined contours and type roles. compose-flow --reuse-art imports paper-local vocabulary without the prior layout.",
+    "Compose authored local drawings in measured space, trace named ports to real contours and compare branch routing at native print scale. Offline drafts never authorize placement.",
+    "Offline visual-studies draws original relationship fragments before ideation. The author selects transferable principles. Editable detail, state and subset views share live object parts.",
+    "Author native visual studies, lift original contours, edit individual object parts and share measured scales on a free print canvas.",
+    "From a manuscript and original studies, carry object identity, visual marks and branch destinations to a print-size drawing with optional named ports and artwork studies.",
+    "In-process illustration binds each commissioned subject to a state member and authored native contours. Automatic runs export actual stage counters in costs.json.",
+    "Author-defined role inks, scalable vector motifs, editorial contours and noncausal leaders are shared between formal SVG composition and autonomous design. Registered concept icons remain removable.",
+    "The optional --concept-art flag authorizes one native image generation tool commission for non-evidentiary artwork. Explicit design --auto --source PDF --out NEW uses metered Codex sessions for a standalone method study. Source text goes to Codex. Offline design --verify never contacts a model. Both are outside manuscript release.",
     "Shared print-size diagnostics and independent per-outcome attribution. Native marketplaces and a portable skill bundle use one validated runtime. No host or model may approve on the basis of diagnostics.",
     "trace-method verifies declared scopes and surfaces junctions and close routes. logic-proof isolates optional scene illustrations and checks asset identities without relaxing evidence controls.",
     "art-proof compares non-text structure, rendered palette, focal marks in reduced grey and magnified details. Each reader must resolve the visual risks independently.",
@@ -304,6 +317,7 @@
     "claude_code": ".claude-plugin/marketplace.json",
     "portable_skill": "paper-figure-workflow/SKILL.md",
     "host_guide": "paper-figure-workflow/references/hosts.md",
-    "print_read_contract": 1
+    "print_read_contract": 1,
+    "design_contract": 1
   }
 }

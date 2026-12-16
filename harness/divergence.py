@@ -130,6 +130,10 @@ def compare(deck):
              "Link sketch features to focus claims")
         features[name] = {key:signature(tree,mark) for key,mark in marks.items()}
         masks[name] = signature(tree)
+    return images, features, outline_gaps(masks)
+
+
+def outline_gaps(masks):
     gaps = []
     for a,b in combinations(masks,2):
         # Reject simple rotations/reflections as well as label/colour-only edits.
@@ -138,7 +142,7 @@ def compare(deck):
                   (masks[b],ImageOps.mirror(masks[b])) for angle in (0,90,180,270))
         need(gap >= .18, "Too similar after stripping labels and colour: "+a+" / "+b)
         gaps.append(round(gap,3))
-    return images, features, gaps
+    return gaps
 
 
 def board(images):

@@ -16,6 +16,7 @@ USAGE = """python3 paper.py setup [--wheelhouse DIR]    create a private Python 
 python3 paper.py install-skill SKILLS_DIR   copy a verified portable skill to a new folder
 python3 paper.py verify                     verify the bundle without Python dependencies
 python3 paper.py guard --plan FILE ...      run the shared workflow guard
+python3 paper.py design --source PDF --out NEW   metered model trial (sends evidence to Codex)
 python3 paper.py doctor --summary           inspect runtime and backends
 python3 paper.py --help                    list harness commands
 All other arguments go to harness/cli.py. Relative paths refer to the calling directory.

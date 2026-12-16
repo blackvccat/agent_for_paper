@@ -345,6 +345,10 @@ def verify_stage(gate, step, report, who, independent):
         if getattr(gate,"studio",False):
             from .studio import check_review
             check_review(gate,row,role,base/"proof/method.svg")
+            if getattr(gate,'design_contract',False) and intent.get('flow'):
+                from .atelier import workflow_read
+                svg=base/'proof/method.svg'
+                workflow_read(row,role,svg.read_text(),svg)
         if pub.get('final'):
             concrete(row,('discussion','format','placement_risk'))
             need(row['preview_sha256']==sha(gate.path(pub['preview'])),'Read this exact proof')
@@ -397,3 +401,6 @@ def verify_canvas(gate,contract,report,who,role,author):
     if getattr(gate,"studio",False):
         from .studio import check_review
         check_review(gate,row,role,svg,geometry=raw)
+        if getattr(gate,'design_contract',False) and binding and story.get('flow'):
+            from .atelier import workflow_read
+            workflow_read(row,role,raw,plan.parent/binding['svg']['path'])

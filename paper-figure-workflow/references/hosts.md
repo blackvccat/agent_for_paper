@@ -1,5 +1,7 @@
 # 在不同 Agent 中执行同一流程
 
+Gemini CLI 原生扩展以 skills/paper-figure-workflow/SKILL.md 为轻量入口，向上两层定位插件根，读取 paper-figure-workflow/SKILL.md 和 module.json。直接由 Gemini 阅读、构思、编排与看图，使用同一套本地工具。不要在 Gemini 任务中自动转调 Codex 的 design --auto 或依赖其会话计量。无独立读者须标为未审批。缺生图权限或能力时用可编辑原生矢量。
+
 插件根为 paper-figure-workflow/SKILL.md 所在目录的父目录。原生插件从宿主给出的实际技能路径向上定位，不要猜插件缓存版本。独立技能安装的入口会指向 .runtime 中的同一套文件。不要在插件安装目录内存放论文或运行记录。
 
 1. 保持用户目录为当前目录。先运行 `python3 "/absolute/root/paper.py" doctor --summary`、`python3 "/absolute/root/paper.py" --help`。读取同目录 module.json 的输入、边界和阻塞项。引用文档内其余相对脚本路径均相对模块根。使用同一解释器的守门命令为 `python3 "/absolute/root/paper.py" guard --plan "/absolute/job/.workflow/plan.json" check-plan`。计划锁定实际模块中的 SKILL.md，不能锁外层引导文件。

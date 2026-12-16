@@ -21,6 +21,31 @@ def _parser():
         (ROOT / "module.json").read_text(encoding="utf-8")
     )["version"])
     commands = parser.add_subparsers(dest="command", required=True)
+    spatial=commands.add_parser("compose-flow",help="Compare native method layouts offline at measured page width")
+    spatial.add_argument("--source",type=Path,required=True)
+    spatial.add_argument("--scene",type=Path,required=True)
+    spatial.add_argument("--plan",type=Path,help="Bind mechanism studies to quoted facts and the pre-composition operation plan")
+    spatial.add_argument("--reuse-art",type=Path,help="Reuse the same manuscript's palette, type roles and local contours from art.json")
+    spatial.add_argument("--out",type=Path,required=True)
+    spatial.add_argument("--pages")
+    spatial.add_argument("--page",type=int)
+    studies=commands.add_parser("visual-studies",help="Draw original visual reasoning exercises offline")
+    studies.add_argument("--out",type=Path,required=True,help="A new PNG path")
+    studies.add_argument("--only",nargs="+",metavar="KEY",help="Choose lens, relay, gap, timing, contact or join")
+    trial=commands.add_parser("design",help="Run or verify an isolated Codex method-figure design trial")
+    trial.add_argument("--out",type=Path,required=True)
+    trial.add_argument("--source",type=Path)
+    trial.add_argument("--page",type=int,help="Page to measure before drawing")
+    trial.add_argument("--pages",help="Evidence pages separated by commas")
+    trial.add_argument("--request",default="Read the manuscript. Independently design an original, publication-quality main method figure that can be understood without the caption.")
+    trial.add_argument("--resume-render",type=Path,help="Resume a failed proof after an engine update using the exact CLI responses")
+    trial.add_argument("--resume-selection",type=Path,help="Resume from an exact metered selection interrupted before canvas")
+    trial.add_argument("--concept-art",action="store_true",help="Authorize one native image_gen commission for optional non-evidence artwork")
+    trial.add_argument("--auto",action="store_true",help="Run one composition, one proof pass and independent dual reading")
+    trial.add_argument("--resume-polish",type=Path,help="Replay the exact interrupted repair in a new directory after a compiler change")
+    trial.add_argument("--polish",action="store_true",help="One bounded repair of a fully reviewed revision in --out, using the original two readers")
+    trial.add_argument("--refine",action="store_true",help="One informed revision after a dual read, using the same readers")
+    trial.add_argument("--verify",action="store_true",help="Offline replay, no model calls")
     from harness.relay import add_parser as relay_parser
     relay_parser(commands)
     from harness.production import add_parser as production_parser
@@ -325,7 +350,7 @@ def _self_test(args):
         "harness", "review_contracts", "mechanism_contracts", "typesetting", "color", "pdf_workflow", "workflow_quality",
         "editorial_color", "signal_audit", "workflow_usage", "method_options", "method_design",
         "legend_policy", "asset_policy","object_extraction","object_exploration","method_reading","divergence","lettering","delivery_page","compact","pack_story","label_policy",
-        "production","press","revision","communication","flow","narrative","composition","art_proof","logic_layout","studio","concept_batch","relay","session_usage","portable"))
+        "production","press","revision","communication","flow","narrative","composition","art_proof","logic_layout","studio","concept_batch","relay","session_usage","portable","design_run"))
     results = []
     if args.log:
         args.log.parent.mkdir(exist_ok=True, parents=True)
@@ -357,6 +382,20 @@ def _self_test(args):
 
 
 def _run(args):
+    if args.command=="compose-flow":
+        from harness.spatial import command
+        return command(args)
+    if args.command=="visual-studies":
+        from harness.visual_studies import LESSONS,plate
+        if args.out.suffix.lower()!='.png':raise ValueError('Choose a new .png file')
+        keys=args.only or list(LESSONS)
+        blob=plate(keys)
+        args.out.parent.mkdir(exist_ok=True,parents=True)
+        with args.out.open("xb") as output:output.write(blob)
+        return dict(status='pass',out=str(args.out),exercises={k:LESSONS[k][1] for k in keys})
+    if args.command=="design":
+        from harness.design_run import run
+        return run(args)
     if args.command=="production":
         from harness.production import command
         return command(args)

@@ -292,6 +292,7 @@ class Gate:
                      and all("whole_page" in stage.get("reviewer_checks",{}).get(a,self.required(stage))
                              for a in reviewers), "Whole-page check requires two independent readers")
         self.print_read = bool(re.search(r"^\s+print_read_contract:\s*1\s*$", header, re.M))
+        self.design_contract = bool(re.search(r"^\s+design_contract:\s*1\s*$", header, re.M))
         self.art_proof = bool(re.search(r"^\s+art_proof_contract:\s*1\s*$", header, re.M))
         self.composition = bool(re.search(r"^\s+composition_contract:\s*1\s*$", header, re.M))
         self.narrative = bool(re.search(r"^\s+narrative_contract:\s*1\s*$", header, re.M))

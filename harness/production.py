@@ -59,11 +59,12 @@ def usage_live(directory, sid):
     actual,parent,name=_header(file)
     need(actual==sid,'Session metadata mismatch')
     turns=[];seen={};peak=first=total=0;desktop=False
+    cumulative=running_input=initial=largest=updates=0
     with file.open('rb') as f:
         header=json.loads(f.readline())['payload']
         fork=header.get('forked_from_id') or header.get('forked_from_thread_id')
         for raw in f:
-            if b'"task_started"' not in raw[:200] and b'"token_usage_record"' not in raw[:180]:
+            if b'"task_started"' not in raw[:200] and b'"token_usage_record"' not in raw[:180] and b'"token_count"' not in raw[:180]:
                 continue
             if not raw.endswith(b'\n'):
                 continue
@@ -76,6 +77,17 @@ def usage_live(directory, sid):
                          a.get('parent_turn_id')==row.get('root_turn_id') and
                          a.get('root_turn_id')==row.get('root_turn_id') and
                          a.get('turn_id')==row.get('turn_id') and not a.get('initiating_agent_path'))
+            if event['type']=='event_msg' and row.get('type')=='token_count' and row.get('info'):
+                # Some CLI builds expose only cumulative counters, repeated on refresh.
+                counts=row['info']['total_token_usage']
+                if counts['total_tokens']!=cumulative:
+                    n=counts['input_tokens']-running_input
+                    need(n>=0 and counts['total_tokens']>cumulative,'Non-monotone token counts')
+                    if not updates:initial=n
+                    largest=max(largest,n)
+                    running_input=counts['input_tokens']
+                    cumulative=counts['total_tokens']
+                    updates+=1
             if event['type']!='token_usage_record':
                 continue
             need(row['thread_id']==sid,'Usage belongs to another thread')
@@ -88,8 +100,10 @@ def usage_live(directory, sid):
             if len(seen)==1:first=n
             peak=max(peak,n);total+=counts['total_tokens']
     need(turns and all(t and r for t,r in turns),'No live session boundary')
+    if not seen and updates:
+        first,peak,total=initial,largest,cumulative
     return dict(thread=sid,parent=parent,name=name,fork=bool(fork),turns=turns,desktop=desktop,
-                first=first,peak=peak,total=total,calls=len(seen))
+                first=first,peak=peak,total=total,calls=len(seen) or updates)
 
 
 def spawn_mode(directory, parent, role):

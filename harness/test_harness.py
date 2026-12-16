@@ -743,12 +743,26 @@ class HarnessTests(unittest.TestCase):
         self.assertIn("Stage A", merged_xml)
         self.assertIn("Stage B", merged_xml)
 
+    def test_gemini_extension_uses_the_shared_workflow(self):
+        manifest = json.loads((ROOT / "gemini-extension.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "agent-for-paper")
+        self.assertEqual(manifest["version"], json.loads((ROOT / "module.json").read_text())["version"])
+        skill = ROOT / "skills" / "paper-figure-workflow" / "SKILL.md"
+        text = skill.read_text(encoding="utf-8")
+        self.assertIn("name: paper-figure-workflow", text)
+        for link in ("paper-figure-workflow/SKILL.md", "module.json",
+                     "paper-figure-workflow/references/hosts.md", "README.md"):
+            self.assertIn("(../../" + link + ")", text)
+            self.assertTrue((skill.parent / "../.." / link).samefile(ROOT / link))
+        self.assertNotIn("mcpServers", manifest)
+        self.assertNotIn("contextFileName", manifest)
+
     def test_v3_doctor_passes_passively_without_launching_chrome(self):
         from harness.doctor import doctor
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.24.0-harness")
+        self.assertEqual(report["module_version"], "3.37.0-harness")
         self.assertEqual(report["workflow_version"], report["module_version"])
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])

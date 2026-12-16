@@ -42,6 +42,8 @@ source 按 production Step 1、2A 执行 python3 harness/cli.py compact start --
 
 ## design 和 SKETCH
 
+同一形态可贯穿草图和精绘。正式脚本用 `from harness.iconography import Identity`，按当篇字体构建 `kit=Identity(style)`。先 `kit.role(name,seed)`，再将 `kit.fragment(layer,key,name,*args)` 返回的可编辑矢量组交给 svg。layer 是唯一组 ID，key 可用 motif、field 或 pinpoint，args 见[视觉身份与图标](design-run.md#视觉身份与图标)。轮廓、角色数、线条及画幅由作者决定。可直接用 kit.pigment(name,key) 定义具体信号的墨色。正式插画另走素材授权流程，fragment 不接受图块。
+
 design 绑定后 R.advance() 接收防漏审阅，再取 J。按 divergence、method-reading 和 typography 设计。from harness.concept_batch import board,compose,svg,group,label。一次脚本运行 board(J,claim_ids,ideas)，6–10 条原创想法各有 id、question、entry、visual_relation、risk、focus 列表、shortlist_reason。入围的 3–4 条另含 svg 字符串和 marks 字典（主张 ID 到各自可见组 ID），不要单独创建 J.t。svg(width,height,*parts)、group(id,*parts)、label(name,x,y,text,anchor="start") 可自由组合。只返回 board、template、critique 三个路径给 SKETCH。SKETCH 先绑定，仅查看板和空表，独立填写 first_read、without_labels、risk，reader=SKETCH，写 J.r/sketch/critique.json。
 
 - 回收后 binding=compose(J,decision,evidence,draw,realization)，draw 为返回精绘 SVG 的无参函数，文字为可编辑 label。由程序填指纹。decision 含 primary、reason、correction、tradeoffs 每张含 id/gain/cost、transfers 每项含 from/claim/to/why。evidence 含 question、answer、scope、language、omissions、evidence 列表(id,block,quote,section,role)、claims 列表(id,subject,change,condition,cannot_infer,evidence,ink_ids)。引用 J.t/reading.json 至少两个正文块。realization 为 {主张ID:dict(node_id=节点,scene_ids=正式图元ID列表)}。
@@ -73,3 +75,5 @@ proof=lock_design(J,decision,evidence,draw,realization,bindings=bindings,
 ```
 
 每个入围稿要有清晰图形、同一组主张。marks 是 {主张ID:可见组ID}，键为 focus 子集。label(name,x,y,text,anchor='middle') 用标签名后缀和基线，SVG 仅短文本，数学用正式场景 math。选择时保留一处可辨认的非文字局部，直接在 draw 中复用所选几何组。decision.primary 和 tradeoffs.id 为原构思 ID。transfers.to 是相应 claim.ink_ids 中的可见组 ID。claim.evidence 为证据 ID 列表，引用连续至少 12 个字符的正文。各候选 choices 的分组完整覆盖所有节点及各条边一次，组内边必须带齐两端。内部操作需有可见容器和直接标签，勿加解释行。通过后检查 proof/figure.png 和 grey.png，亲自填写 blueprint 自检。仅蓝图校验失败时，可沿用相同选择、原始证据和完全相同的绘制输入修改绑定重试。更换绘画或证据必须重新核对上游。
+
+新方法图计划的初次选稿用无参绘图函数延迟产出。画布与成稿两次复核都要包含 [正式方法图的独立审美与对象证据](design-run.md)。独立设计实测由 `design` 一次执行，不要从长会话逐轮模拟。

@@ -17,6 +17,10 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "gemini-extension.json", "skills/paper-figure-workflow/SKILL.md",
+    "paper-figure-workflow/references/workflow-detail.md",
+    "harness/process_art.py","harness/engraving.py","harness/pictorial.py","harness/iconography.py","harness/print_design.py","harness/concept_art.py","harness/illustration.py","harness/atelier.py","harness/design_run.py","harness/test_design_run.py",
+    "paper-figure-workflow/references/design-run.md",
     "paper.py", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
     ".agents/plugins/marketplace.json", "paper-figure-workflow/references/hosts.md",
     "harness/test_portable.py",
@@ -248,6 +252,10 @@ def doctor(root=None, *, probe_live_chrome=False):
                                        snapshot.get("package"), plugin.get("name"))):
         errors.append("Module, snapshot, lock and plugin identities must agree")
     try:
+        gemini = _read_object(root, "gemini-extension.json")
+        if (module.get("gemini_extension") != "gemini-extension.json" or
+                gemini.get("name") != "agent-for-paper" or gemini.get("version") != version):
+            errors.append("Gemini extension identity or version mismatch")
         claude = _read_object(root, ".claude-plugin/plugin.json")
         if claude.get("version") != version or claude.get("name") != IDENTITY:
             errors.append("Claude plugin identity or version mismatch")
