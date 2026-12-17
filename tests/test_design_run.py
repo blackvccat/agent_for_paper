@@ -1769,5 +1769,3 @@ class MechanismDepthTests(unittest.TestCase):
         self.assertIn('sift',doc)
         self.assertNotIn('select on the same axis',BLIND)
         self.assertIn('select on the same axis',audit_prompt(b['_depth']))
-
-if __name__=='__main__':unittest.main()

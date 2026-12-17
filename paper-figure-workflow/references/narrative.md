@@ -30,6 +30,11 @@
 
 ## 独立读图
 
+普通审阅由 figures review 成批发送匿名图片。两位读者封存后分别接收原文，按实际正文独立选择关键动作，引用原话和第一眼看见的具体内容，记录缺漏。作者的任务拆分不会进入读者提示词。每幅图的范围可能不同，不合并两个读者的分母。draft_decision 才是审阅结论，命令运行成功只表示读者完成了工作。
+
+使用旧的 story-method grade 核对时，读者可以在 grades 追加独立发现的关系，缺失项用 absent 与空 observations。也可把此前未计入的遗漏单列在 omissions 字符串数组中，同一关系选一种方式。两种方式都计入分母并保留读者否决。旧回执仅回放原始范围。
+
+
 1. 生成隔离材料，用 story-method isolate --svg plate.svg --out-dir trial。只交付 trial/figure.png，不带稿名、图注、正文、作者答案、设计提示或另一位读者的观察。匿名材料只含栅格像素。由协调者分离读写范围，工具本身不提供操作系统隔离。
 2. 保留原去字稿与消融审阅。两位终审在看作者资料前还须各自在无图注带字图上自由复述。recall 文件只含 observations 和 uncertainty。前者为逐条 claim 和 seen，分别写读出什么和在哪看到，后者如实写最大歧义。不要提供预设步数或关键答案。用 story-method record --image trial/figure.png --reader ID --recall recall.json --out-dir sealed。保留首次文件与回传的摘要，严禁覆盖。重绘使用 Job.read_trace(..., recall=...)。读者不能查看彼此答案。
 3. 首读封存后才看正文，核对遗漏、误判和边界。为每个变化填写 grades，result 取 clear、partial、wrong、absent，observations 引用首次回答中从 0 开始的位置，reason 记录具体判断。不得用核稿后补出的答案冒充首读。独立给出 decision 为 accept 或 revise。用 first_sha256 和 narrative_sha256 锁定两份材料。运行 story-method grade，参数为 --svg、--flow、--mechanism、--first、--assessment 和 --reader。生产回执 trace 增加 first 和 reconciliation，重绘由助手方法带入 first。原有走读、角色、版式及字节核验仍须满足。

@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.37.0-harness",
+  "version": "3.43.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -14,6 +14,7 @@
       "harness/cli.py"
     ],
     "commands": [
+      "figures",
       "visual-studies",
       "compose-flow",
       "design",
@@ -93,6 +94,8 @@
     }
   },
   "capabilities": [
+    "Ordinary studies and editions share author-drawn glyphs, frame finishes, port openings, quantitative rulers and intervals. Offline vector detail proofs expose individual instances and grayscale alongside the printed composition.",
+    "Ordinary figures use recursive scopes, orthogonal routes, reusable authored motifs, individual concept commissions, linked signal keys, focus proofs and measured column or spread layout trials.",
     "Edition 9 plans evidence, mechanism and object changes in the original sketch turn. Keep object identity through local comparisons and selection histories. Reconcile both first reads per mechanism. Offline compose-flow --plan binds excerpts but cannot approve a study.",
     "Develop decisive distinctions inside an object at print scale. Edition 8 binds local studies to manuscript facts and reuses author-defined contours and type roles. compose-flow --reuse-art imports paper-local vocabulary without the prior layout.",
     "Compose authored local drawings in measured space, trace named ports to real contours and compare branch routing at native print scale. Offline drafts never authorize placement.",
@@ -101,7 +104,7 @@
     "From a manuscript and original studies, carry object identity, visual marks and branch destinations to a print-size drawing with optional named ports and artwork studies.",
     "In-process illustration binds each commissioned subject to a state member and authored native contours. Automatic runs export actual stage counters in costs.json.",
     "Author-defined role inks, scalable vector motifs, editorial contours and noncausal leaders are shared between formal SVG composition and autonomous design. Registered concept icons remain removable.",
-    "The optional --concept-art flag authorizes one native image generation tool commission for non-evidentiary artwork. Explicit design --auto --source PDF --out NEW uses metered Codex sessions for a standalone method study. Source text goes to Codex. Offline design --verify never contacts a model. Both are outside manuscript release.",
+    "Ordinary figures study and paint compile evidence-linked routes, reachability, material continuity and measured copy into editorial.json. figures revise inherits the selected design. Independent review remains separate. Ordinary figures direct plans a native conceptual commission. The host invokes the image tool, then figures mount makes its material available to study, paint and offline review. Never use generation for scientific evidence. The separate legacy --concept-art flag authorizes one native image generation tool commission for non-evidentiary artwork. Explicit design --auto --source PDF --out NEW uses metered Codex sessions for a standalone method study. Source text goes to Codex. Offline design --verify never contacts a model. Both are outside manuscript release.",
     "Shared print-size diagnostics and independent per-outcome attribution. Native marketplaces and a portable skill bundle use one validated runtime. No host or model may approve on the basis of diagnostics.",
     "trace-method verifies declared scopes and surfaces junctions and close routes. logic-proof isolates optional scene illustrations and checks asset identities without relaxing evidence controls.",
     "art-proof compares non-text structure, rendered palette, focal marks in reduced grey and magnified details. Each reader must resolve the visual risks independently.",
@@ -173,7 +176,8 @@
     "flow": "For methods, bind visible input and output labels, typed arrows, conditions, join semantics and complete original dependencies. Require independent end-to-end readback.",
     "studio": "Evidence-led visual question, authored SVG and optional pinned data with declared units, scales, provenance and missingness. Both reviewers evaluate actual thumbnail and grayscale proof.",
     "agent_story": "Source PDF, indexed body passages, free agent-authored story and SVG. No carrier or layout vocabulary required.",
-    "delivery_pages": "Declare page.json in delivery_pages for each figure sheet. Require whole_page for both readers."
+    "delivery_pages": "Declare page.json in delivery_pages for each figure sheet. Require whole_page for both readers.",
+    "figure_desk": "Manuscript, source-linked operations, authored boundaries, independent bindings for non-evidence artwork, typed signals and measured publication constraints. Optional authorized TeX copy and exact placeholder mapping for reflow."
   },
   "output_contract": {
     "deliverable_partitions": [
@@ -244,6 +248,13 @@
       "comparison.html",
       "page.png",
       "page.json"
+    ],
+    "figure_desk": [
+      "board.png",
+      "editorial.json",
+      "reproducible print edition",
+      "*.walk.html for framed method routes",
+      "fit.json and blank TeX trials when applicable"
     ]
   },
   "hard_blockers": [
@@ -309,7 +320,8 @@
     "overlay": "PDF page operators are pure vector (including PDF Type-2 axial shading gradients) with optional embedded raster decorations explicitly declared in the scene.",
     "gate": "Source-first stage order, original-evidence identities, figure IDs, mechanism/dependency/path realization, reserved artwork, review coverage and released-copy hashes are deterministic; independent reviewers judge source completeness, semantic clarity and whole-figure artistic quality.",
     "network": "Local offline operation; no external original-paper retrieval from this module.",
-    "dependencies": "Headless Python toolchain with zero desktop PowerPoint or LibreOffice dependency."
+    "dependencies": "Headless Python toolchain with zero desktop PowerPoint or LibreOffice dependency.",
+    "source_reflow": "With layout authority, compose alternative floats in a separate editable source copy. No changes to scientific text, labels, tables or original. A repaginated proof needs its own independent page review. Never call this in-place PDF preservation."
   },
   "distribution": {
     "launcher": "paper.py",

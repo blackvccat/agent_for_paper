@@ -21,6 +21,8 @@ def _parser():
         (ROOT / "module.json").read_text(encoding="utf-8")
     )["version"])
     commands = parser.add_subparsers(dest="command", required=True)
+    from harness import figures
+    figures.add_parser(commands)
     spatial=commands.add_parser("compose-flow",help="Compare native method layouts offline at measured page width")
     spatial.add_argument("--source",type=Path,required=True)
     spatial.add_argument("--scene",type=Path,required=True)
@@ -345,20 +347,17 @@ def _self_test(args):
     import re
     import time
     from contextlib import nullcontext
-    suites = [ROOT / "paper-figure-workflow/scripts/test_workflow_guard.py"]
-    suites.extend(ROOT / "harness" / f"test_{name}.py" for name in (
-        "harness", "review_contracts", "mechanism_contracts", "typesetting", "color", "pdf_workflow", "workflow_quality",
-        "editorial_color", "signal_audit", "workflow_usage", "method_options", "method_design",
-        "legend_policy", "asset_policy","object_extraction","object_exploration","method_reading","divergence","lettering","delivery_page","compact","pack_story","label_policy",
-        "production","press","revision","communication","flow","narrative","composition","art_proof","logic_layout","studio","concept_batch","relay","session_usage","portable","design_run"))
+    suites = sorted((ROOT/"tests").glob("test_*.py"))
+    if not suites:
+        raise ValueError("Full tests require the source checkout. Use smoke-test in an installed plugin.")
     results = []
     if args.log:
         args.log.parent.mkdir(exist_ok=True, parents=True)
     with (args.log.open("x", encoding="utf-8") if args.log else nullcontext()) as log:
         for script in suites:
             start = time.monotonic()
-            proc = subprocess.run([sys.executable, str(script)], cwd=ROOT, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+            proc = subprocess.run([sys.executable, "-B", "-m", "unittest", "tests."+script.stem], cwd=ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=120)
             output = proc.stdout
             if log:
                 log.write(f"\n--- {script.name} ---\n" + output)
@@ -382,6 +381,9 @@ def _self_test(args):
 
 
 def _run(args):
+    if args.command=="figures":
+        from harness.figures import command
+        return command(args)
     if args.command=="compose-flow":
         from harness.spatial import command
         return command(args)

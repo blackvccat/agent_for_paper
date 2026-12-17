@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Acceptance tests for the Plan gate; every mutable fixture is temporary."""
 import importlib.util
 import json
@@ -10,7 +9,7 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).with_name("workflow_guard.py")
+SCRIPT = Path(__file__).resolve().parents[1]/"paper-figure-workflow/scripts/workflow_guard.py"
 SPEC = importlib.util.spec_from_file_location("workflow_guard", SCRIPT)
 guard = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(guard)
@@ -193,7 +192,7 @@ class GateTests(unittest.TestCase):
     def test_v2_source_review_and_blueprint_are_bound_before_canvas_begin(self):
         root=Path(__file__).resolve().parents[2]
         if str(root) not in sys.path: sys.path.insert(0,str(root))
-        from harness.test_mechanism_contracts import fixture,save
+        from tests.test_mechanism_contracts import fixture,save
         from harness.review_contracts import reference
         self.v2_plan();m,b,scene,review,_,_=fixture(self.outdir)
         self.plan['scope']['protected_inputs'].append(reference(self.outdir/'source.txt'));self.save()
@@ -218,7 +217,7 @@ class GateTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
-        from harness.test_mechanism_contracts import fixture
+        from tests.test_mechanism_contracts import fixture
         self.v2_plan()
         fixture(self.outdir)
         self.flow.write_text("---\nmetadata:\n  figure_review_contract_version: 2\n  explanation_contract: 1\n---\n")
@@ -237,7 +236,7 @@ class GateTests(unittest.TestCase):
     def test_v2_mechanism_cannot_be_assigned_to_another_figure(self):
         root=Path(__file__).resolve().parents[2]
         if str(root) not in sys.path: sys.path.insert(0,str(root))
-        from harness.test_mechanism_contracts import fixture
+        from tests.test_mechanism_contracts import fixture
         from harness.review_contracts import reference
         self.v2_plan();fixture(self.outdir)
         for step in self.plan['steps']:
@@ -254,7 +253,7 @@ class GateTests(unittest.TestCase):
         import shutil
         root=Path(__file__).resolve().parents[2]
         if str(root) not in sys.path: sys.path.insert(0,str(root))
-        from harness.test_mechanism_contracts import fixture,save
+        from tests.test_mechanism_contracts import fixture,save
         from harness.review_contracts import reference
         self.v2_plan();m,b,scene,*_=fixture(self.outdir)
         (self.outdir/'figure.png').write_bytes(b'Isolated identity-only preview fixture')
@@ -986,7 +985,3 @@ class GateTests(unittest.TestCase):
         (root / "withdrawn").mkdir()
         with self.assertRaisesRegex(guard.GateError, "Unexpected deliverable partition"):
             self.gate().release("release", "coordinator", self.release_file, self.preservation())
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

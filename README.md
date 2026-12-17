@@ -1,10 +1,179 @@
 # Agent for Paper
 
-**v3.37.0-harness** · [下载 v3.37.0](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.37.0) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
+**[v3.43.0-harness 正式版](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.43.0)** · [安装与升级](#第一次安装) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
 
 把论文中的问题、方法与数据做成可编辑科研图。适合需要讲清方法、重画统计图，或在没有 LaTeX 源码时为 PDF 补图的作者。保留原论文语言。默认只做获准的图稿，正文、图注和排版调整需单独授权。
 
 **What you get** — One local toolkit for manuscript figures, method diagrams, plots, editable artwork and audited PDF placement. Install Python dependencies once, then use one of the host integrations below. Models, reader sessions and TeX are supplied separately. Drafts stay unapproved until independent scientific and visual review. Run commands in a new checkout, never a folder containing private papers.
+
+## 快速开始
+
+[下载固定版完整源码](https://github.com/blackvccat/agent_for_paper/archive/refs/tags/v3.43.0.zip) 或按[安装步骤](#第一次安装)获取发行目录。保留隐藏目录、字体、图形引擎和工作流。安装后在新的论文目录调用 `paper-figure-workflow`。
+
+> 请阅读当前目录中的论文，按论文版心自主设计一张方法图和一张结果图。先画出关键操作和定量对比，再组合、检查并交付可编辑校样。没有完成两位读者的独立审阅前保留为草稿。
+
+普通调用使用 `figures` 工作台。宿主承担阅读、设计、观察与修订。只有宿主提供获准的图像工具时，才能生成非证据插画。缺少该能力时使用原生矢量并说明区别。科学数据、文字和连接关系由本地工具绘制。仓库不含用户论文、私人素材或模型账号。
+
+同一份稿源和素材可以复绘。另选论文重新设计时，作品仍需在实际印刷尺寸下审阅。跨设备交接须保留所选版本、工作台目录、原始素材与对应论文，并遵守材料授权。
+
+## v3.43 局部设计和数据比较
+
+在普通工作台里按论文设计可复用的矢量图符和边框，图例直接使用同一原件。数值区间、端点、刻度和参考线共用数据比例尺。study 和 paint 同时输出可离线筛选的 `*.details.html`，按实例放大看线端、边框、微型图标和刻度，也可切换灰度。用法见[普通制图入口](paper-figure-workflow/references/ordinary.md)。局部预览供作者改稿，独立读者仍只收到匿名图。
+
+## v3.42 模块边界与读图顺序
+
+在普通工作台里，线框根据内部操作自动包围，连线直接使用框的边界。图例和信号共用笔触。选择一张校样时，打开 `*.walk.html` 用方向键按实际路径看每一步。图中不插入操作说明，逐步提示只给作者。
+
+每个插画部件和重复对象先决定用途、造型和精确层分工。支持 `figures direct --part`、宿主内置生图、目检和 `figures mount --part` 单件替换。多个实例可共用底稿，各自的身份、数量和状态由原生图层控制。命令行本身不调用远端模型。
+
+`figures start` 测量原稿，study 与 paint 生成栏宽与实印字号对照。具有排版授权时，`figures fit` 从源稿副本生成空位试排，可比较单栏、跨栏及图文顺序。编译后再用 `figures fit --compiled` 对照实际图文位置。正式回填前独立双审不变。详见[普通工作台](paper-figure-workflow/references/ordinary.md)。
+
+## v3.41 科研、审稿、艺术和文字
+
+`figures study` 与 `figures paint` 同时生成 editorial.json。科研员把论文证据绑定到实际图元和线路。审稿人能双向追踪声明过的机制，独立双审另行在匿名图上发现遗漏。艺术设计可按身份连接前后状态的物件。文本审核按实际字体度量选择等义短标。参见[普通工作台](paper-figure-workflow/references/ordinary.md)。
+
+修改局部时从 review 给出的 edit.json 开始，用 `python3 paper.py figures revise --desk new-study --spec new-reading/edit.json` 继承原稿素材、底层和构图。审稿意见和证据原句只供内部核对，不自动印到图中。
+
+## v3.40 普通插图工作台
+
+按 [作者指南](paper-figure-workflow/references/ordinary.md) 在 start 与 study 之间执行 figures direct。它只生成供宿主使用的匿名插画委托，无网络调用。作者在宿主中直接使用内置 image_gen，检查结果后通过 figures mount --desk DIR --image FILE 导入本次素材，再将 art 和几何图元在同一坐标系中组合。宿主没有授权工具时保留矢量路线并说明限制。不得把实验图片、定量信息或科学关系交给图像模型。
+
+工作台支持以物件为局部坐标系，在同一物件下方绘制 under、以 actor 放入素材、在上方叠加 marks。layout 支持任意横纵嵌套、不同尺寸和连线随局部移动。先用 study 比较实际效果，再执行 figures paint --desk DIR --study ID 保留所选构图。
+
+需跨机复绘时保存方向文件、原始素材与分层源稿。art 目录包含原图、分离素材与取色记录。嵌图 SVG 可离线使用，.vector.png 提供独立的无插画校样。生图调用次数与作者、读者用量分开记录，无法得到的图像用量保持未知。
+
+
+在宿主中调用 paper-figure-workflow 即可阅读论文和设计一组图。作者在[普通工作台](paper-figure-workflow/references/ordinary.md)选择能讲清原理的对象、构图、色彩和字体。可以让同一个对象在草图及精绘中保持身份。通过印刷宽度比较、去字稿与灰度预览判断画面。没有指定风格或特定绘图主题。请安装完整版本，在新的会话中确认实际技能路径和工作台版本。
+
+```sh
+python3 paper.py figures start --source paper.pdf --out new-study
+```
+
+该命令在本地建立工作台。创作由当前宿主完成。已允许 Codex 读取稿件和独立审图时，可以运行下例。两张图一起审，同一轮无需为每张再开作者。两位读者互相隔离，先看匿名图片，再各自读论文提出核对项。长文按需添加 --pages 选出正文、例外、数据与依据所在页。此操作会向 Codex 提交指定论文文字和图稿并产生用量。其他宿主使用各自的独立读者。
+
+```sh
+python3 paper.py figures direct --desk new-study --spec direction.json
+# 需要非证据插画时，宿主调用原生生图工具并查看原图后执行 figures mount
+python3 paper.py figures study --desk new-study --spec studies.json
+# 检查预览和局部，在 studies.json 含 layout 时使用 study 返回的编号
+python3 paper.py figures paint --desk new-study --study STUDY_ID
+# 将 ID 替换为 paint 返回的 edition，仅在获准调用 Codex 双审时执行
+python3 paper.py figures review --source paper.pdf --desk new-study --edition ID --out new-reading --codex-readers
+```
+
+查看 review.json 中的 draft_decision、读者原始复述和 costs.json。费用文件只含这次独立审读的用量，作者与外部协调另计。独立图稿始终未签发。原位回填仍遵守完整的生产和保真流程。
+
+工作台提供两种可独立组合的操作。作者可以用自己的矢量造型反复表现一个对象的状态，也可以把实测量切成可定位的片段，对同一批观察的等量片段画守恒曲带。色彩、坐标、分组、对象和构图由作者根据论文决定。
+
+如需返修，review 只向上层返回决定和文件位置。交给全新作者上下文的材料为原稿、START.md、选中稿的 studies.json 与 plates.json、编号预览和 redesign.md。直接使用同一工作台目录，无需转发历史消息或读者日志。保存原稿和之前的 edition。仅在宿主确实会启动两位独立读者时，向制图进程显式传入 PAPER_FIGURE_EXTERNAL_REVIEW=1，此时作者只交接编号。这个变量不会启动读者。默认由宿主在授权后实际调用 review。工作台无法限制宿主在插件外单独绘图，外部图不能获得此入口的审阅记录。
+
+## 第一次安装
+
+以下命令安装 v3.43.0。插件内部版本号为 `3.43.0-harness`。
+
+适用于能读写本地文件和执行命令的 Agent。推荐 Python 3.12、Git 和一份只含发行代码的目录。以下为 macOS / Linux 终端命令。可以直接下载上方标签的完整源码包，解压后从第二步开始。请勿只下载 SKILL.md。
+
+### 1. 获取固定版本
+
+```sh
+git clone --branch v3.43.0 --depth 1 https://github.com/blackvccat/agent_for_paper.git agent-for-paper-v343
+cd agent-for-paper-v343
+```
+
+解压 ZIP 时请保留隐藏目录和 UTF-8 文件名。若系统解压工具提示字符编码错误，请在新目录运行 `python3 -m zipfile -e agent_for_paper-3.43.0.zip ./unpacked`，按实际文件名替换，进入含 `paper.py` 和 `入口核验.json` 的目录。
+
+### 2. 检查文件并创建独立环境
+
+```sh
+python3 paper.py verify
+python3 paper.py setup
+python3 paper.py doctor --summary
+```
+
+确认版本为 `3.43.0-harness`，状态为 `pass`。首次 setup 通过 pip 下载依赖，在用户目录创建独立环境，不需要 sudo，也不修改系统 Python。以后在同一账户下用 `python3 paper.py`，不必激活环境。离线可使用 `python3 paper.py setup --wheelhouse /path/to/wheels`，目录要包含当前系统、架构和 Python 版本的全部依赖包。已有兼容环境可以跳过 setup，设置 `PAPER_FIGURE_PYTHON` 指向解释器的绝对路径。
+
+### 3. 选择一个入口
+
+在上面的干净目录执行对应命令。插件市场会复制整个插件目录。**不要从带有论文、凭据、运行记录或虚拟环境的开发目录注册本地市场。** 关闭旧会话并在论文工作目录打开新会话。每个宿主只用一种安装方式。
+
+**Codex CLI** · [官方插件说明](https://developers.openai.com/codex/plugins/build/)
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add paper-figure-in-place-patcher@agent-for-paper
+```
+
+在技能列表选择 `paper-figure-in-place-patcher:paper-figure-workflow`。部分界面显示短名 `$paper-figure-workflow`。若本机曾单独装过同名旧技能，先在宿主里停用旧入口并保留备份。确认实际加载的技能路径和 doctor 版本。
+
+**Claude Code** · [官方插件说明](https://code.claude.com/docs/en/plugins-reference)
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install paper-figure-in-place-patcher@agent-for-paper
+claude plugin list
+```
+
+在 Claude Code 输入 `/paper-figure-in-place-patcher:paper-figure-workflow`，接着写任务说明。普通网页聊天如无本地命令执行和文件系统，无法运行这套插件。
+
+**Gemini CLI** · [扩展安装](https://geminicli.com/docs/extensions/) · [Agent Skills](https://geminicli.com/docs/cli/skills/)
+
+先完成上面的 Python 环境配置。在干净源码目录运行下列命令，确认安装提示后重启 Gemini CLI。
+
+```sh
+gemini extensions install "$PWD"
+gemini extensions list
+gemini skills list
+```
+
+也可直接从仓库安装扩展。两种方式只选一种，Python 依赖仍需按第二步配置。
+
+```sh
+gemini extensions install https://github.com/blackvccat/agent_for_paper --ref v3.43.0
+```
+
+在论文所在目录运行 `gemini`，用 `/skills list` 确认存在 `paper-figure-workflow`。可直接输入「使用 paper-figure-workflow 阅读本目录 paper.pdf，先给出核心操作和证据，再画可编辑的方法图试稿，暂不回填。」首次使用时按提示确认技能和本地文件访问。扩展可用 `gemini extensions uninstall agent-for-paper` 卸载。
+
+Gemini CLI 负责阅读、构思和看图，本地工具负责编排、排版及检验。独立双审需要两个真正隔离的读者。缺少条件时仅交付未审批试稿。上面的 `design --auto` 是 Codex CLI 专用实测试验。Gemini 网页聊天无法直接安装此本地扩展。请遵守所在机构的稿件与模型服务使用规则。
+
+**其他支持 SKILL.md 的 Agent** · [跨宿主执行细则](paper-figure-workflow/references/hosts.md)
+
+```sh
+python3 paper.py install-skill "/absolute/path/to/skills"
+```
+
+将示例路径换成宿主实际的技能父目录。命令在其中新建 `paper-figure-workflow`，按校验清单复制完整运行时，拒绝覆盖旧技能。搬迁时保留隐藏目录 `.runtime`，新机器重新运行 setup。若宿主无法访问隐藏目录，直接让它读取完整仓库的 [AGENTS.md](AGENTS.md)，从论文目录用 `python3 "/absolute/plugin/paper.py" --help`。插件没有内置模型、密钥或远程绘图服务。
+
+### 4. 试用
+
+> 请用 paper-figure-workflow 读取我提供的论文方法正文。先检查宿主能力、原文证据与最终栏宽。比较不同的构图，让我从输入跟到每个关键输出。按论文语言出一张可编辑的主图，先不要改论文。给我终稿尺寸预览、独立双审结果或尚缺的条件。
+
+| 条件 | 可以完成的工作 |
+| --- | --- |
+| 只有文件和命令权限 | 运行诊断、数据核对和工具测试。没有看到成图不能宣称视觉通过 |
+| 能读图、读论文、执行命令 | 自主设计、绘制、校验和预览。没有生图能力时可完全用矢量 |
+| 还能提供隔离的审稿会话 | 从匿名复述开始，分别审科学和美术。两位均通过才可进入正式交付，原位补图另需授权和保真审计 |
+| 有可靠的宿主用量记录 | 报告实际开发与生产消耗。内置冷启动计量依赖 Codex 会话日志，其他宿主缺数据时明确标为不可得 |
+
+统一的是证据、排版和验收门槛。不同模型仍会选择不同画法。每个宿主都应实际查看成图，拒绝把安装成功、机器检查通过或双角色自评当成双审。
+
+### 5. 验收、升级和排障
+
+- **公式与完整验收**需要另装 TeX Live 的 LuaLaTeX、fontspec、amsmath、unicode-math 和 luaotfload。可用 `PAPER_FIGURE_LUALATEX` 指向可执行文件，独立精简树可用 `PAPER_FIGURE_TEXLIVE` 指向含 bin、texmf-dist、texmf-var 的根目录。doctor 只探测程序。安装后在插件外的新目录运行以下两条命令，查看合成稿的 patched.pdf 和 audit/preservation.json。工具测试没有真人或模型审阅。
+- **找不到 Python 环境**时确认宿主与安装终端使用同一账户、HOME 和绝对路径。默认路径为 `~/.local/share/agent-for-paper`，可用 `PAPER_FIGURE_HOME` 指定独立目录。中断后如发现半安装环境，请使用新的空目录。Windows 可在 WSL 中按 Linux 步骤试装。本版实测平台为 macOS。
+- **升级或回滚**先完成旧任务，保留旧目录和锁定的 SKILL.md。新版本解压到新目录，运行 verify、setup 和试装。用宿主的插件管理界面卸载旧插件并移除同名本地市场，再按步骤 3 注册新目录。通用技能需先把旧目录完整移出扫描范围。回滚可重新注册旧版。旧稿不能直接沿用新版签收。
+- **卸载**通过宿主移除插件和本地市场。单独复制的技能只需移出扫描范围。私有环境和公式缓存位于上述用户目录，确认无其他宿主使用后再移除。项目数据请单独保留。
+- **隐私**执行本地脚本无需提交论文给仓库。Agent 及生图服务的数据处理方式取决于宿主。未经许可不要外传稿件。发现问题可附版本、操作系统、去除个人路径后的 doctor 摘要与合成样例复现步骤，避免附上原稿和完整会话日志。
+
+```sh
+PLUGIN="$PWD"
+CHECK=$(mktemp -d)
+cd "$CHECK"
+# 开发者在完整源码目录另运行 python3 paper.py self-test --summary --require-all --log acceptance.log
+python3 "$PLUGIN/paper.py" smoke-test --out-dir demo
+```
+
+<details>
+<summary>历史版本与兼容实验（仅在明确需要旧版设计试验时使用）</summary>
 
 ## v3.37 先画清机制，再选择版式
 
@@ -71,108 +240,7 @@ python3 paper.py design --verify --out study-01
 
 给出一份带文本层的论文，选择尚不存在的输出目录。可用 `--pages 1,3,4` 限定正文范围。图像扫描件、依赖原始图像或精密数据的工作请用完整取证流程。一次调用独立运行正文阅读与草图、评议、选稿、绘制、两人匿名复述和各自核对。新主会话只负责方法和构思，外层无需逐步询问进度。没有给定布局。查阅 `explore/board.png`、`canvas/figure.pdf`、`canvas/objects.png`、`blind/`、`reconcile/` 和 `usage.json`。审阅要求修改时返回非零状态并保留作品。`--auto` 在否决后自动进行一次知情返修和复核。进程退出后查阅 `receipt.json` 和 `stages.csv`，无需轮询。省略 `--auto` 时，完成双审但被退回的试稿可执行一次 `python3 paper.py design --refine --out study-01`，原两位读者知情复核并分开记账。运行失败时检查 `usage.json` 的完整性。试读通过后仍需单独完成正式交付和论文回填审查。详见[设计、艺术和计量契约](paper-figure-workflow/references/design-run.md)。
 
-## 第一次安装
-
-以下命令安装 v3.37.0。插件内部版本号为 `3.37.0-harness`。
-
-适用于能读写本地文件和执行命令的 Agent。推荐 Python 3.12、Git 和一份只含发行代码的目录。以下为 macOS / Linux 终端命令。可以直接下载上方标签的完整源码包，解压后从第二步开始。请勿只下载 SKILL.md。
-
-### 1. 获取固定版本
-
-```sh
-git clone --branch v3.37.0 --depth 1 https://github.com/blackvccat/agent_for_paper.git agent-for-paper-v337
-cd agent-for-paper-v337
-```
-
-### 2. 检查文件并创建独立环境
-
-```sh
-python3 paper.py verify
-python3 paper.py setup
-python3 paper.py doctor --summary
-```
-
-确认版本为 `3.37.0-harness`，状态为 `pass`。首次 setup 通过 pip 下载依赖，在用户目录创建独立环境，不需要 sudo，也不修改系统 Python。以后在同一账户下用 `python3 paper.py`，不必激活环境。离线可使用 `python3 paper.py setup --wheelhouse /path/to/wheels`，目录要包含当前系统、架构和 Python 版本的全部依赖包。已有兼容环境可以跳过 setup，设置 `PAPER_FIGURE_PYTHON` 指向解释器的绝对路径。
-
-### 3. 选择一个入口
-
-在上面的干净目录执行对应命令。插件市场会复制整个插件目录。**不要从带有论文、凭据、运行记录或虚拟环境的开发目录注册本地市场。** 关闭旧会话并在论文工作目录打开新会话。每个宿主只用一种安装方式。
-
-**Codex CLI** · [官方插件说明](https://developers.openai.com/codex/plugins/build/)
-
-```sh
-codex plugin marketplace add "$PWD"
-codex plugin add paper-figure-in-place-patcher@agent-for-paper
-```
-
-在技能列表选择 `paper-figure-in-place-patcher:paper-figure-workflow`。部分界面显示短名 `$paper-figure-workflow`。若本机曾单独装过同名旧技能，先在宿主里停用旧入口并保留备份。确认实际加载的技能路径和 doctor 版本。
-
-**Claude Code** · [官方插件说明](https://code.claude.com/docs/en/plugins-reference)
-
-```sh
-claude plugin marketplace add "$PWD"
-claude plugin install paper-figure-in-place-patcher@agent-for-paper
-claude plugin list
-```
-
-在 Claude Code 输入 `/paper-figure-in-place-patcher:paper-figure-workflow`，接着写任务说明。普通网页聊天如无本地命令执行和文件系统，无法运行这套插件。
-
-**Gemini CLI** · [扩展安装](https://geminicli.com/docs/extensions/) · [Agent Skills](https://geminicli.com/docs/cli/skills/)
-
-先完成上面的 Python 环境配置。在干净源码目录运行下列命令，确认安装提示后重启 Gemini CLI。
-
-```sh
-gemini extensions install "$PWD"
-gemini extensions list
-gemini skills list
-```
-
-也可直接从仓库安装扩展。两种方式只选一种，Python 依赖仍需按第二步配置。
-
-```sh
-gemini extensions install https://github.com/blackvccat/agent_for_paper --ref v3.37.0
-```
-
-在论文所在目录运行 `gemini`，用 `/skills list` 确认存在 `paper-figure-workflow`。可直接输入「使用 paper-figure-workflow 阅读本目录 paper.pdf，先给出核心操作和证据，再画可编辑的方法图试稿，暂不回填。」首次使用时按提示确认技能和本地文件访问。扩展可用 `gemini extensions uninstall agent-for-paper` 卸载。
-
-Gemini CLI 负责阅读、构思和看图，本地工具负责编排、排版及检验。独立双审需要两个真正隔离的读者。缺少条件时仅交付未审批试稿。上面的 `design --auto` 是 Codex CLI 专用实测试验。Gemini 网页聊天无法直接安装此本地扩展。请遵守所在机构的稿件与模型服务使用规则。
-
-**其他支持 SKILL.md 的 Agent** · [跨宿主执行细则](paper-figure-workflow/references/hosts.md)
-
-```sh
-python3 paper.py install-skill "/absolute/path/to/skills"
-```
-
-将示例路径换成宿主实际的技能父目录。命令在其中新建 `paper-figure-workflow`，按校验清单复制完整运行时，拒绝覆盖旧技能。搬迁时保留隐藏目录 `.runtime`，新机器重新运行 setup。若宿主无法访问隐藏目录，直接让它读取完整仓库的 [AGENTS.md](AGENTS.md)，从论文目录用 `python3 "/absolute/plugin/paper.py" --help`。插件没有内置模型、密钥或远程绘图服务。
-
-### 4. 试用
-
-> 请用 paper-figure-workflow 读取我提供的论文方法正文。先检查宿主能力、原文证据与最终栏宽。比较不同的构图，让我从输入跟到每个关键输出。按论文语言出一张可编辑的主图，先不要改论文。给我终稿尺寸预览、独立双审结果或尚缺的条件。
-
-| 条件 | 可以完成的工作 |
-| --- | --- |
-| 只有文件和命令权限 | 运行诊断、数据核对和工具测试。没有看到成图不能宣称视觉通过 |
-| 能读图、读论文、执行命令 | 自主设计、绘制、校验和预览。没有生图能力时可完全用矢量 |
-| 还能提供隔离的审稿会话 | 从匿名复述开始，分别审科学和美术。两位均通过才可进入正式交付，原位补图另需授权和保真审计 |
-| 有可靠的宿主用量记录 | 报告实际开发与生产消耗。内置冷启动计量依赖 Codex 会话日志，其他宿主缺数据时明确标为不可得 |
-
-统一的是证据、排版和验收门槛。不同模型仍会选择不同画法。每个宿主都应实际查看成图，拒绝把安装成功、机器检查通过或双角色自评当成双审。
-
-### 5. 验收、升级和排障
-
-- **公式与完整验收**需要另装 TeX Live 的 LuaLaTeX、fontspec、amsmath、unicode-math 和 luaotfload。可用 `PAPER_FIGURE_LUALATEX` 指向可执行文件，独立精简树可用 `PAPER_FIGURE_TEXLIVE` 指向含 bin、texmf-dist、texmf-var 的根目录。doctor 只探测程序。安装后在插件外的新目录运行以下两条命令，查看合成稿的 patched.pdf 和 audit/preservation.json。工具测试没有真人或模型审阅。
-- **找不到 Python 环境**时确认宿主与安装终端使用同一账户、HOME 和绝对路径。默认路径为 `~/.local/share/agent-for-paper`，可用 `PAPER_FIGURE_HOME` 指定独立目录。中断后如发现半安装环境，请使用新的空目录。Windows 可在 WSL 中按 Linux 步骤试装。本版实测平台为 macOS。
-- **升级或回滚**先完成旧任务，保留旧目录和锁定的 SKILL.md。新版本解压到新目录，运行 verify、setup 和试装。用宿主的插件管理界面卸载旧插件并移除同名本地市场，再按步骤 3 注册新目录。通用技能需先把旧目录完整移出扫描范围。回滚可重新注册旧版。旧稿不能直接沿用新版签收。
-- **卸载**通过宿主移除插件和本地市场。单独复制的技能只需移出扫描范围。私有环境和公式缓存位于上述用户目录，确认无其他宿主使用后再移除。项目数据请单独保留。
-- **隐私**执行本地脚本无需提交论文给仓库。Agent 及生图服务的数据处理方式取决于宿主。未经许可不要外传稿件。发现问题可附版本、操作系统、去除个人路径后的 doctor 摘要与合成样例复现步骤，避免附上原稿和完整会话日志。
-
-```sh
-PLUGIN="$PWD"
-CHECK=$(mktemp -d)
-cd "$CHECK"
-python3 "$PLUGIN/paper.py" self-test --summary --require-all --log acceptance.log
-python3 "$PLUGIN/paper.py" smoke-test --out-dir demo
-```
+</details>
 
 ## 工作原理
 

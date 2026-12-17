@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from harness.asset_policy import CONCEPTS, SUPPLIED, audit_assets, validate_asset_plan
 from harness.asset_slots import extract_asset_slots, plan_beautification, prepare_slot_asset
 from harness.review_contracts import read, reference, sha, validate_visual_review
-from harness.test_review_contracts import fixture, png, save
+from tests.test_review_contracts import fixture, png, save
 from harness.workflow_quality import asset_hashes
 
 
@@ -322,7 +322,3 @@ class AssetPolicyTests(unittest.TestCase):
         self.g["style_id"] = self.review["style_contract"]["id"] = "other"
         with self.assertRaisesRegex(ValueError, "planned concept"):
             self.review_assets()
-
-
-if __name__ == "__main__":
-    unittest.main()

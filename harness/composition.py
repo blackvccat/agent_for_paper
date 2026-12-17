@@ -89,6 +89,152 @@ def measure(source, page, height=None, kind="main"):
     return result
 
 
+def type_area(source,layout):
+    """Estimate vertical limits from occupied body lines, never from a TBD rectangle."""
+    import fitz
+    spans=[]
+    with fitz.open(source) as doc:
+        for n in layout['sample_pages']:
+            p=doc[n-1]
+            lines=[line['bbox'] for block in p.get_text('dict',flags=0)['blocks']
+                   for line in block.get('lines',[]) if line['bbox'][2]-line['bbox'][0]>.19*p.rect.width]
+            if len(lines)>12:
+                spans.append(max(b[3] for b in lines)-min(b[1] for b in lines))
+    return round(median(spans),2) if spans else None
+
+
+def print_choices(layout,size,smallest,body,options=None):
+    """Project labels and aspect ratio before choosing a column, a spread or a redraw."""
+    cfg=options or {}
+    cols=layout.get('columns',[])
+    w,h=size
+    minimum=cfg.get('minimum_pt',max(7,round(body*.72,2)))
+    height=layout.get('type_height')
+    available=cfg.get('available_pt') or (height-cfg.get('reserve_pt',body*8) if height else None)
+    choices=[]
+    widths=[('column',min(c['width_pt'] for c in cols))] if cols else []
+    if len(cols)>1:widths.append(('spread',layout['width_pt']))
+    for mode,width in widths:
+        scale=min(width/w,1.05)
+        pt=round(smallest*scale,2) if smallest else None
+        y=round(h*scale,3)
+        choices.append(dict(mode=mode,width_pt=round(w*scale,3),height_pt=y,
+                            printed_pt=pt,usable=bool(available and y<=available and
+                            (pt is None or pt>=minimum)),scale=round(scale,5)))
+    order=choices if cfg.get('role','main')=='detail' else choices[::-1]
+    chosen=next((c for c in order if c['usable'] and
+                 (c['mode']=='column' or c['width_pt']>=layout['width_pt']*.92)),None)
+    return dict(available_pt=available,minimum_pt=minimum,options=choices,
+                recommend=chosen['mode'] if chosen else 'recompose',placement='proof only')
+
+
+def fit_sources(root,targets,choices,out):
+    """Write isolated TeX proposals. Never execute manuscript code or replace real content."""
+    root=root.resolve(strict=True)
+    files={}
+    proposals={}
+    def fragment_path(filename):
+        rel=Path(filename)
+        need(not rel.is_absolute() and '..' not in rel.parts and rel.suffix=='.tex','Local TeX fragments only')
+        src=(root/rel).resolve(strict=True)
+        need(root in src.parents and src.is_file(),'Source outside the project')
+        if rel not in files:files[rel]=src.read_text(encoding='utf8')
+        return rel,src
+    for name,info in targets.items():
+        rel,src=fragment_path(info['file'])
+        slot=info['slot']
+        need(slot.strip() and '\n' not in slot and '\\caption' not in slot and '\\label' not in slot,
+             'Give only the placeholder line')
+        tex=files[rel]
+        matches=[m for m in re.finditer(r'\\begin\{(figure\*?)\}(?:\[[!htbpH]+\])?(.*?)\\end\{\1\}',tex,re.S)
+                 if '\\label{'+info['label']+'}' in m[2] and slot in m[2]]
+        need(len(matches)==1 and matches[0][2].count(slot)==1 and
+             slot in (line.strip() for line in matches[0][2].splitlines()),
+             'Locate one uniquely labelled float and an isolated placeholder')
+        match=matches[0]
+        estimates=choices[name]
+        proposals[name]=dict(file=rel.as_posix(),label=info['label'],original=sha(src),**estimates)
+        for opt in estimates['options']:
+            mode=opt['mode']
+            for variant in ([mode,'preferred'] if mode==estimates['recommend'] else [mode]):
+                floatname='figure*' if mode=='spread' else 'figure'
+                # TeX bp matches the PDF point. No artwork is installed by a fit proof.
+                blank=(r'\noindent\makebox[\linewidth][c]{\begingroup\setlength{\fboxsep}{0pt}'
+                       r'\setlength{\fboxrule}{0.3bp}\fbox{\rule{0pt}{'+
+                       f"{opt['height_pt']-.6:.3f}bp"+r'}\rule{'+f"{opt['width_pt']-.6:.3f}bp"+
+                       r'}{0pt}}\endgroup}')
+                fragment=('\\begin{'+floatname+'}[t]'+match[2].replace(slot,blank)+'\\end{'+floatname+'}')
+                edits=files.setdefault((variant,rel),[])
+                need(all(match.end()<=a or match.start()>=b for a,b,_ in edits),'Duplicate float')
+                if variant=='preferred' and 'before' in info:
+                    # Float placement can move, never the sentence serving as the landmark.
+                    ref=info['before']
+                    alt,marker=fragment_path(ref['file'])
+                    text=files[alt]
+                    where=[m.start() for m in re.finditer('^'+re.escape(ref['line'])+'$',text,re.M)]
+                    need(len(where)==1 and ref['line'].strip(),'Use one distinct source line for placement')
+                    insertion=files.setdefault((variant,alt),[])
+                    need(all(not a<where[0]<b for a,b,_ in insertion)
+                         and (alt!=rel or not match.start()<=where[0]<match.end()),'Anchor inside a float')
+                    insertion.append((where[0],where[0],fragment+'\n\n'))
+                    proposals[name]['before']=dict(file=alt.as_posix(),line=ref['line'],original=sha(marker))
+                    edits.append((match.start(),match.end(),''))
+                else:edits.append((match.start(),match.end(),fragment))
+    out.mkdir(parents=True,exist_ok=False)
+    for key,edits in files.items():
+        if isinstance(key,Path):continue
+        variant,rel=key
+        if variant=='preferred' and any(row['recommend']=='recompose' for row in proposals.values()):continue
+        text=files[rel]
+        for a,b,value in sorted(edits,reverse=True):text=text[:a]+value+text[b:]
+        dest=out/variant/rel
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        dest.write_text(text,encoding='utf8')
+    return proposals
+
+
+def compare_proofs(fit,targets,documents,original):
+    """Locate real caption and discussion fragments after reflow. A page number is not an anchor."""
+    import fitz
+    def norm(text):
+        return re.sub(r'[\s\u00ad\-]+','',text.casefold())
+    def pages(doc,phrase):
+        phrase=norm(phrase)
+        need(bool(phrase),'Choose exact caption and discussion fragments')
+        return [i+1 for i,page in enumerate(doc) if phrase in page]
+    trials={}
+    with fitz.open(original) as paper:
+        total=len(paper)
+        original_body=[norm(page.get_text()) for page in paper]
+    need(fit['source']==sha(original) and set(targets)==set(fit['plans']),'Use the matching fit trial')
+    for key,path in documents.items():
+        need(key in ('column','spread','preferred'),'Unknown trial layout')
+        with fitz.open(path) as doc:
+            body=[norm(p.get_text()) for p in doc]
+            links=sum(len(p.get_links()) for p in doc)
+        detail={}
+        for name,t in targets.items():
+            row=fit['plans'][name]
+            mode=row['recommend'] if key=='preferred' else key
+            opt=next((a for a in row['options'] if a['mode']==mode),None)
+            cap=pages(body,t['caption'])
+            discussion=pages(body,t['discussion'])
+            need(pages(original_body,t['caption']) and pages(original_body,t['discussion']),
+                 'Use fragments found in the authorized manuscript')
+            offset=cap[0]-discussion[0] if len(cap)==len(discussion)==1 else None
+            detail[name]=dict(caption=cap,discussion=discussion,offset=offset,
+                              printed_pt=opt and opt['printed_pt'],legible=bool(opt and opt['usable']))
+        trials[key]=dict(pdf=sha(path),pages=len(body),change=len(body)-total,links=links,figures=detail)
+    def rank(key):
+        row=trials[key]
+        distances=[a['offset'] for a in row['figures'].values()]
+        return (sum(abs(d) for d in distances),sum(d<0 for d in distances),abs(row['change']))
+    usable=[k for k,t in trials.items() if all(v['legible'] and v['offset'] is not None
+                                               for v in t['figures'].values())]
+    return dict(original_pages=total,variants=trials,suggest=min(usable,key=rank) if usable else None,
+                approved=False,scope='Blank layout trials only. Inspect page images before selection.')
+
+
 def check_span(source, layout):
     """Check both physical edges. No cropping, stretching or automatic reflow."""
     plan = measure(source, layout["page"])

@@ -185,8 +185,13 @@ def assess(first, answers, story, raw, reader):
     need(answers.get('first_sha256')==digest(first) and answers.get('narrative_sha256')==digest(story),
          "Lock the first reading and author intent before reconciliation")
     grades=answers.get('grades',{})
-    need(grades.keys()==story['beats'].keys(),"Score each change, including missing ones")
-    missing=[]
+    need(grades.keys()>=story['beats'].keys(),"Score each change, including missing ones")
+    # Author intent is a lower bound. A reader can add missing operations even
+    # when every planned transition was legible. Existing proofs still replay.
+    omitted=answers.get('omissions',[])
+    need(isinstance(omitted,list) and all(isinstance(s,str) and s.strip() for s in omitted),
+         "Name missing source operations")
+    missing=list(omitted)
     used=set()
     for key,grade in grades.items():
         value=grade.get('result')
@@ -198,7 +203,7 @@ def assess(first, answers, story, raw, reader):
         used.update(refs)
         if value!='clear':missing.append(key)
     need(answers.get('decision') in ('accept','revise'),"Explicit reader decision required")
-    return dict(clear=len(grades)-len(missing),total=len(grades),unresolved=missing,
+    return dict(clear=len(grades)+len(omitted)-len(missing),total=len(grades)+len(omitted),unresolved=missing,
                 accepted=not missing and answers['decision']=='accept' and used==set(range(len(rows))))
 
 
@@ -248,3 +253,34 @@ def command(args):
     if args.action=='check':return dict(report,**info,coverage=coverage(story,flow,mechanism))
     outcome=assess(read(args.first),read(args.assessment),story,raw,args.reader)
     return dict(status='read' if outcome['accepted'] else 'revise',**outcome)
+
+
+def source_read(first, figures, pages):
+    """Independent open-set assessment. Readers discover the denominator, including absent facts."""
+    import re
+    from .method_reading import clean
+    def norm(s):
+        return re.sub(r'[\s\u00ad-]+','',clean(s)).casefold()
+    need(len(first)==len(figures)>0,'Review every picture')
+    reports=[]
+    for idx,(recall,report) in enumerate(zip(first,figures),1):
+        seen=recall.get('seen')
+        need(isinstance(seen,list) and seen and all(isinstance(x,str) and x.strip() for x in seen),
+             'No sealed observations')
+        needs=report.get('requirements')
+        missing=report.get('omissions')
+        need(isinstance(needs,list) and needs and isinstance(missing,list) and
+             report.get('decision') in ('accept','revise'),'Independent source inventory required')
+        gaps=list(missing)
+        for row in needs:
+            pg=str(row['page'])
+            quote=norm(row['quote'])
+            refs=row['refs']
+            if pg not in pages or len(quote)<5 or quote not in norm(pages[pg]):
+                gaps.append('Check source p.'+pg+': '+row['rule'])
+            if row['result']!='clear' or not refs or not all(
+                    type(i) is int and 1<=i<=len(seen) for i in refs):
+                gaps.append(row['rule'])
+        reports.append(dict(figure=idx,required=len(needs),gaps=gaps,art=report['art'],fix=report['fix'],
+                            accepted=not gaps and report['decision']=='accept'))
+    return dict(accepted=all(a['accepted'] for a in reports),figures=reports)

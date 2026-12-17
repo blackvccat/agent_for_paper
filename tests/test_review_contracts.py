@@ -624,7 +624,3 @@ class NestedObjects(unittest.TestCase):
         self.assertNotIn("parent", sample["groups"][0]["objects"][0])
         with self.assertRaisesRegex(ValueError,"Duplicate"):
             nodes(dict(sample,objects=[{"type":"text","id":"label"}]))
-
-
-if __name__ == "__main__":
-    unittest.main()

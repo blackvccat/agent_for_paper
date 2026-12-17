@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Isolated survey, vector canvas, incremental PDF, and release tests."""
 from __future__ import annotations
 
@@ -762,7 +761,8 @@ class HarnessTests(unittest.TestCase):
 
         report = doctor(ROOT, probe_live_chrome=False)
         self.assertEqual(report["status"], "pass", report)
-        self.assertEqual(report["module_version"], "3.37.0-harness")
+        manifest = Path(__file__).resolve().parents[1] / ".codex-plugin" / "plugin.json"
+        self.assertEqual(report["module_version"], json.loads(manifest.read_text())["version"])
         self.assertEqual(report["workflow_version"], report["module_version"])
         self.assertIn("rich-svg-pymupdf", report["available_backends"])
         self.assertIn("pptx-ooxml", report["available_backends"])
@@ -1026,7 +1026,7 @@ class HarnessTests(unittest.TestCase):
         self.assertTrue((bad_out / "micro_crops.png").is_file())
 
     def package_fixture(self, count=1, asset_path="records.png", unsigned_svg=False):
-        from harness.test_review_contracts import fixture, png, reference
+        from tests.test_review_contracts import fixture, png, reference
         from harness.workflow_helpers import _workflow_gate
         base=self.base / "package-fixture";base.mkdir()
         flow=base / "workflow.md";flow.write_text("Isolated packaging contract fixture")
@@ -1261,7 +1261,3 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(good_report["status"], "pass", good_report.get("violations"))
         self.assertEqual(good_report["violations"], [])
         self.assertEqual(good_report["connector_metrics"]["connectors_with_u_turn_detour"], [])
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

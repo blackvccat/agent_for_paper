@@ -17,7 +17,7 @@
 - links 由作者给出 id、from、to、signal、ink、kind、points。kind 取 flow、choice、control、feedback 或 evaluation。points 为起终点及拐点，curve 为 true 时用四点三次曲线。可选 width、head。choice、control 和 feedback 要有 guard 指向图上实际的条件标签 ID。互斥出口成组声明，每个出口单独标记。反馈用虚线。存在多种线型时在图中交代其含义。joins 把多入边对象映射为 all、any、repeat 或 compare。
 - bind 将全部机制结点 ID 映射到图上对象。dependencies 将原始依赖 ID 映射到首尾相接的有向边 ID 列表，允许拆分。不得靠漏写原始机制过关。检查几何和连接不能证明信号的科学解释正确。
 - 在 Studio 研究文件、首制 story 或重绘 intent 写 purpose 和 flow。method 与 mixed 必须有路径。纯比较写 comparison，原机制含 operation 不能豁免。旧式场景使用端口检查及 source_walks。Studio 和 Job.render(flow=…, purpose=…) 输入未加线的底图。首制将 flow 放入 evidence，并传入 harness.flow.route(底图,flow) 的 SVG，避免重复绘制。
-- 执行 python3 harness/cli.py trace-method --svg base.svg --flow flow.json --mechanism mechanism.json --out-dir first。省略 --out-dir 并指定已绘制的 method.svg 可检查实物。未带机制文件时仅供试画。可执行最小用例见 harness/test_flow.py。正文引用与交付仍走原门禁。
+- 执行 python3 harness/cli.py trace-method --svg base.svg --flow flow.json --mechanism mechanism.json --out-dir first。省略 --out-dir 并指定已绘制的 method.svg 可检查实物。未带机制文件时仅供试画。可执行最小用例见 tests/test_logic_layout.py。正文引用与交付仍走原门禁。
 
 ## 读者
 

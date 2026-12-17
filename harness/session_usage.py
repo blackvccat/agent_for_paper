@@ -76,6 +76,7 @@ def _sessions(directory, root, gaps):
 def _read(path, sid, root_turn, cutoff, rows, expected, errors, refused):
     """Keep only boundaries, numeric response data and child identities."""
     active = False
+    active_id = None
     pending = set()
     needle = root_turn.encode("ascii")
     with path.open("rb") as stream:
@@ -111,8 +112,15 @@ def _read(path, sid, root_turn, cutoff, rows, expected, errors, refused):
                     continue
                 if kind == "event_msg" and tag == "task_started":
                     active = p.get("root_turn_id") == root_turn
+                    active_id = p.get("turn_id") if active else None
                 if kind == "event_msg" and tag in ("task_complete", "turn_aborted"):
-                    active = False
+                    # Some CLI versions omit the root only at completion. Bind this
+                    # boundary to the exact open turn in this file, never to a token row.
+                    if active and active_id and p.get("turn_id")==active_id and p.get("root_turn_id") is None:
+                        p = dict(p, root_turn_id=root_turn)
+                    if p.get("turn_id")==active_id:
+                        active = False
+                        active_id = None
                 if kind != "token_usage_record" and not (
                     kind == "event_msg" and tag in ("task_started", "task_complete", "turn_aborted")
                 ):

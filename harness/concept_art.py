@@ -428,3 +428,147 @@ def dock(data,profile,bindings,witnesses):
             del data['spots'][index]
     elif unsuitable:
         raise ValueError('Leave clear space for an inlay immediately beside its local vector object. Attach it to an illustrated group, not a label, outer frame or line.')
+
+
+# The ordinary route uses the author's native tool. No second model or hidden network call.
+def component(desk,part):
+    """Separate immutable commissions let the author refine one object without replacing a sheet."""
+    need(re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,47}',part or ''),'Use a short component identifier')
+    return desk/'details'/part
+
+
+def direct(desk,brief):
+    """Separate the local editorial intent from the small text sent to the illustrator."""
+    roles=brief.get('art',{})
+    need(isinstance(roles,dict),'art maps local names to non-evidence subjects')
+    result=dict(status='pass',subjects=list(roles),next='Develop the visual studies in vector ink')
+    if brief.get('details'):
+        result['components']=[dict(subject=name,part=part,next='direct --part, native image_gen, mount --part')
+                              for name,part in brief['details'].items()]
+        for part in brief['details'].values():component(desk,part)
+    if roles:
+        medium=brief['medium']
+        if 'bindings' in brief:
+            need(set(brief['bindings'])==set(roles) and all(
+                v.get('node') and v.get('action') for v in brief['bindings'].values()),
+                'Associate every subject with a module and a visible action')
+        for name,subject in roles.items():
+            need(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}',name),'Use simple material IDs')
+            slot_kind(dict(asset_kind='concept_icon',allow_generation=True,
+                           semantic_subject=subject,style=medium),name)
+        cols=int(brief.get('columns',round(len(roles)**.5)))
+        need(0<cols<=len(roles),'Set the number of columns on the illustration sheet')
+        rows=(len(roles)+cols-1)//cols
+        prompt=(f'Original editorial art for a research publication. {medium}. '
+                f'Compose {len(roles)} separate silhouettes in {rows} equal row(s), {cols} equal '
+                'column(s), reading left to right, top to bottom. White paper. Generous clear margins '
+                'inside each cell. No shared background, grid, borders, labels, letters, numbers, logos, '
+                'watermarks, diagrams, plots, annotations or arrows. Strong shape language and material '
+                'detail legible at print scale. Each subject entirely inside its cell. Empty unused cells. '
+                +' '.join(f'({i+1}) {subject}.' for i,subject in enumerate(roles.values())))
+        result.update(next='Use native image_gen once with this prompt. Inspect the saved sheet, then figures mount --image FILE.',prompt=prompt)
+    path=desk/'direction.json'
+    if path.exists() and (desk/'art/index.json').exists():
+        need(read(path)==brief,'Already mounted. Reuse this commission or start a new desk.')
+    else:
+        path.write_text(json.dumps(brief,ensure_ascii=False,indent=2),encoding='utf8')
+    return result
+
+
+def mount(desk,image,regions):
+    """Package original pixels as replaceable layers. Optional source windows use fractions."""
+    from PIL import Image,ImageChops
+    d=read(desk/'direction.json')
+    names=list(d['art'])
+    need(names and image and image.is_file(),'Supply the inspected native illustration and a direction')
+    cols=int(d.get('columns',round(len(names)**.5)))
+    rows=(len(names)+cols-1)//cols
+    path=desk/'art'
+    index=path/'index.json'
+    if index.exists():
+        book=read(index)
+        need(book['sha256']==sha(image) and book['regions']==regions and
+             book['direction']==sha(desk/'direction.json'),'Existing material is immutable')
+        return book
+    with Image.open(image) as original:
+        need(original.format in {'PNG','JPEG','WEBP'} and 128<=min(original.size)
+             and max(original.size)<=8192, 'Use the original high resolution illustration')
+        path.mkdir(exist_ok=True)
+        (path/'source').write_bytes(image.read_bytes())
+        w,h=original.size
+        source=original.convert('RGBA')
+        assets={}
+        for i,name in enumerate(names):
+            x,y=i%cols,i//cols
+            l,t,r,b=regions.get(name,[x/cols,y/rows,(x+1)/cols,(y+1)/rows])
+            need(0<=l<r<=1 and 0<=t<b<=1,'Crop is [left,top,right,bottom], normalized')
+            area=[round(a*m) for a,m in zip([l,t,r,b],[w,h,w,h])]
+            im=source.crop(area)
+            # Keep native alpha. Only trim contiguous white margins of this source window.
+            white=Image.new('RGB',im.size,'white')
+            flat=white.copy()
+            flat.paste(im,mask=im.getchannel('A'))
+            box=ImageChops.difference(white,flat).convert('L').point(lambda p:255 if p>28 else 0).getbbox()
+            if box:
+                a,c,e,f=box
+                im=im.crop((max(0,a-5),max(0,c-5),min(im.width,e+5),min(im.height,f+5)))
+            need(min(im.size)>0,'Empty source window')
+            dest=path/(name+'.png')
+            im.save(dest)
+            assets[name]=dict(size=list(im.size),sha256=sha(dest),window=area)
+        # A small set of actual ink samples, not a fixed global palette.
+        proof=Image.new('RGB',source.size,'white')
+        proof.paste(source,mask=source.getchannel('A'))
+        proof.thumbnail((700,700))
+        proof.save(path/'sheet.png')
+        small=proof.quantize(24).convert('RGB')
+        pigments=['#%02x%02x%02x'%color for _,color in sorted(small.getcolors(),reverse=True)
+                  if max(color)-min(color)>30 and min(color)<200][:7]
+    # Compare isolated artwork at two print sizes against the actual inks before placing it.
+    from PIL import ImageDraw
+    grid=Image.new('RGB',(480,30+len(assets)*125),'white')
+    pen=ImageDraw.Draw(grid)
+    for i,color in enumerate(pigments):
+        pen.rectangle((8+66*i,4,70+66*i,19),fill=color)
+    for i,key in enumerate(assets):
+        y=27+i*125
+        pen.text((6,y+47),key,fill='black')
+        for x,size in ((164,55),(304,112)):
+            with Image.open(path/(key+'.png')) as part:
+                part.thumbnail((size,size))
+                grid.paste(part,(x+(size-part.width)//2,y+(115-part.height)//2),part)
+    grid.save(path/'print.png')
+    book=dict(status='pass',kind='concept-only',sha256=sha(path/'source'),regions=regions,
+              direction=sha(desk/'direction.json'),assets=assets,pigments=pigments)
+    store(index,book)
+    return dict(status='pass',sizes={k:a['size'] for k,a in assets.items()},pigments=pigments,
+                preview=str(path/'print.png'),next='Use art in local studies and retain independent scientific geometry.')
+
+
+def mounted(desk,digest):
+    if not digest:return {}
+    path=desk/'art'
+    need(sha(path/'index.json')==digest,'Material index changed')
+    book=read(path/'index.json')
+    need(book['kind']=='concept-only' and sha(path/'source')==book['sha256'],'Source illustration changed')
+    refs={}
+    for k,a in book['assets'].items():
+        need(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}',k),'Invalid material name')
+        f=path/(k+'.png')
+        need(sha(f)==a['sha256'],'Material changed: '+k)
+        refs[k]=dict(path=f,name=k,size=a['size'])
+    return refs
+
+
+def palette_assets(desk,data,*,draft=False):
+    refs=mounted(desk,data.get('materials'))
+    for key,part in data.get('details',{}).items():
+        root=component(desk,part)
+        if draft:
+            need((root/'art/index.json').is_file(),'Finish direct and mount --part '+part)
+            data.setdefault('detail_hashes',{})[key]=sha(root/'art/index.json')
+        group=mounted(root,data['detail_hashes'][key])
+        need(len(group)==1 and key in group,'A detail is a single commissioned subject: '+key)
+        refs[key]=group[key]
+        refs[key]['component']=part
+    return refs
