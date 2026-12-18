@@ -1,4 +1,4 @@
-"""Perceptual, evidence-scoped palette selection. Only used by schema 3."""
+"""Perceptual, evidence-scoped palette selection for schema 3 and publication desks."""
 from __future__ import annotations
 
 import math
@@ -121,6 +121,71 @@ def choose(evidence, intent, kind, theme, mode):
     return p,paint,proposal
 
 
+def paper_ink(source):
+    """Keep the trusted hue and its provenance, never copy PDF swatches by count alone."""
+    from .scientific_color import inspect_pdf
+    evidence = inspect_pdf(source,sample_images=False) if source is not None else dict(samples=[])
+    _, _, basis = choose(evidence, {}, 'architecture', 'nature_editorial', 'color')
+    refs = basis['source_colors']
+    pages = sorted({r['page'] for r in evidence['samples'] if r['rgb'] in refs
+                    and r['frames'] >= 2 and not r['cycle'] and r['direct'] >= 2})
+    return dict(reason=basis['reason'], reference=refs[0] if refs else None, pages=pages[:8],
+                hue=basis['structure_hue'])
+
+
+def print_inks(anchor, intent):
+    """Separate the page, reading path and editorial emphasis from scientific identities."""
+    from .scientific_color import _lightness, contrast, rgb
+    if 'imprint' in intent:return imprint_inks(anchor,intent['imprint'])
+    mode = intent.get('mode','pair')
+    if mode not in ('pair','single','mono'):
+        raise ValueError('Use pair, single or mono for structural inks')
+    def hue(key, default):
+        if key not in intent:
+            return default
+        rgb(intent[key])
+        c, angle = _polar(intent[key])
+        if c < .015:
+            raise ValueError('Use a chromatic hue reference or choose mono')
+        return angle
+    main = hue('main', anchor['hue'])
+    # Prefer a warm/cool split over rotating green into violet or blue into pink.
+    opposite = (main + 180) % 360
+    pole = 230 if 125 <= opposite < 305 else 34
+    partner = (opposite + .6*((pole-opposite+180) % 360 - 180)) % 360
+    accent = hue('focus',partner) if mode == 'pair' else main
+    # Separate even near-isoluminant or single-ink marks in print. Only the
+    # structural layer is re-inked. Preserve observed colors and ordered scales.
+    def ink(h,c,l):
+        return swatch(h,0 if mode=='mono' else c,l)
+    p = dict(paper=swatch(0,0,1), ground=ink(85,.007,.959),
+             text=ink(72,.004,.238), line=ink(72,.006,.392),
+             rule=ink(76,.009,.590), quiet=ink(72,.01,.469),
+             main=ink(main,.085,.348), focus=ink(accent,.133,.481),
+             wash=ink(main,.015,.958), tint=ink(accent,.021,.953))
+    aliases = intent.get('bind',{})
+    if any(k.startswith('print.') or v not in p for k,v in aliases.items()):
+        raise ValueError('Bind local ink names to print roles, keeping print.* reserved')
+    return dict(anchor=anchor, mode=mode, inks=p,
+                main_source='author' if 'main' in intent else anchor['reason'],
+                focus_source=('author' if 'focus' in intent else 'derived') if mode=='pair' else mode,
+                gray_gap=round(abs(_lightness(p['main'])-_lightness(p['focus'])),1),
+                text_min=round(min(contrast(p[k],p[b]) for k in ('text','main','focus','quiet')
+                                   for b in ('paper','ground','wash','tint')),2))
+
+
+def plate_palette(data):
+    """Resolve last, so re-inking an edition does not destroy its original pigments."""
+    palette = data.get('palette',{})
+    if 'print_profile' not in data:
+        return palette
+    inks = data['print_profile']['inks']
+    named={'print.'+k:v for k,v in inks.items()}
+    palette={k:named.get(v,v) for k,v in palette.items()}
+    return {'ink':inks['text'], **palette, **named,
+            **{k:inks[v] for k,v in data.get('press',{}).get('bind',{}).items()}}
+
+
 def audit_palette(scene):
     """Flag combinations for visual review, never predict authorship or recolor data."""
     from copy import deepcopy
@@ -210,3 +275,84 @@ def audit_palette(scene):
         result["observations"].append("no_explicit_structural_paints")
     return dict(result, marks=marks, cycle_matches=defaults, routes=len(routes),
                 colored_routes=sum(routes), pastel_surfaces=len(surfaces))
+
+
+# Physical swatches. Select a paper and at most two inks before illustrating.
+# Each pair is (solid ink, opaque register tint). Never generate a new UI tint.
+_STOCKS = {
+    'monograph': ('#1A1A1A','#4A4A4A','#F2F1EE','#C8C6C0',
+                   {'prussian':('#1D3557','#EEF2F5'),'rust':('#9E2A2B','#F7ECEC')}),
+    'mineral': ('#1F1F1F','#5A5650','#F6F4EF','#D6D1C4',
+                {'slate':('#2C4962','#EDF1F5'),'olive':('#556B5D','#EFF2F0'),
+                 'burgundy':('#8C2D38','#F6ECED'),'ochre':('#A67638','#F8F3EB')}),
+    'swiss': ('#111111','#111111','#F4F4F2','#767676',
+              {'ultramarine':('#1B3B6F','#FFFFFF'),'vermilion':('#B23A2E','#FFFFFF'),
+               'pine':('#2D5A4C','#FFFFFF')})
+}
+
+
+def imprint_inks(anchor,design):
+    """Article evidence selects among the approved stocks. No field/keyword dispatch."""
+    from .scientific_color import _lightness,contrast
+    family=design.get('stock','auto')
+    ref=anchor.get('reference')
+    if family=='auto':
+        family='monograph'
+        if ref:
+            distance=lambda ink:abs((_polar(ink)[1]-anchor['hue']+180)%360-180)
+            family=min(_STOCKS,key=lambda k:min(distance(c[0]) for c in _STOCKS[k][-1].values()))
+    text,line,ground,rule,choices=_STOCKS[family]
+    keys=list(design.get('inks',[]))
+    if not keys:
+        keys=list(choices)
+        if ref:keys.sort(key=lambda k:abs((_polar(choices[k][0])[1]-anchor['hue']+180)%360-180))
+        keys=keys[:1] if family=='swiss' else [keys[0],next((k for k in ('rust','burgundy') if k in keys[1:]),keys[1])]
+    if len(keys)>(1 if family=='swiss' else 2):
+        raise ValueError('Choose a single Swiss ink or up to two editorial inks')
+    main,wash=choices[keys[0]]
+    focus,tint=choices[keys[-1]]
+    inks=dict(text=text,paper='#FFFFFF',line=line,ground=ground,rule=rule,quiet=line,
+              main=main,focus=focus,wash=wash,tint=tint)
+    return dict(anchor=anchor,stock=family,selected=keys,inks=inks,mode='single' if main==focus else 'pair',
+                main_source=anchor.get('reason') if ref and not design.get('inks') else 'imprint',
+                gray_gap=round(abs(_lightness(main)-_lightness(focus)),1),
+                text_min=round(min(contrast(text,k) for k in [ground,wash,tint,'#FFFFFF']),2),
+                chart_series=list(dict.fromkeys((main,focus))),table_header=ground)
+
+
+def imprint_plan(desk,brief):
+    """Share the author's paper-wide art decision, including local illustration commissions."""
+    import json
+    bp=desk/'issue/blueprint.json'
+    design=brief.get('press',{}).get('imprint')
+    if bp.exists():
+        b=json.loads(bp.read_text(encoding='utf8'))
+        art=b['art_direction']
+        design=art.get('imprint',design or {})
+        # Every mechanism receives a treatment before any local object is rendered.
+        roles={r['id']:r.get('frame','plain') for r in art['visual_treatments']}
+        design={**design,'modules':{r['scene_ids'][0]:roles[r['id']] for r in b['node_bindings']}}
+    if design is not None:
+        brief['press']={**brief.get('press',{}),'imprint':design}
+        if 'objects' in brief:
+            craft=design.get('craft',{})
+            medium=('Flat two-dimensional technical drawing, pure white paper. '
+                    'One consistent contour and optical weight across every part. '
+                    'No texture, gradients, lighting, shadows, perspective distortion or photographic material. '
+                    'Keep large counters and angular silhouettes at small printed size. ')
+            # Only public form instructions, never a local description or paper quote.
+            brief['medium']=medium+' '.join(str(craft.get(k,'')) for k in ('view','contour','detail'))
+            brief['inks']=['print.text','print.main','print.focus']
+    return design
+
+
+def spot_colour(code,inks):
+    """Map legacy decorative colours to the nearest available paper ink, never recolour data."""
+    from .scientific_color import _lightness
+    c,h=_polar(code)
+    l=_lightness(code)
+    if c<.02 or l>86:
+        return min((inks[k] for k in ('text','line','rule','ground','paper')),
+                   key=lambda v:abs(l-_lightness(v)))
+    return min((inks[k] for k in ('main','focus')),
+               key=lambda v:abs((h-_polar(v)[1]+180)%360-180))

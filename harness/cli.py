@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKENDS = ("auto", "rich-svg-pymupdf", "chrome-html")
 
 
-def _parser():
+def _parser(command=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=json.loads(
         (ROOT / "module.json").read_text(encoding="utf-8")
@@ -23,6 +23,10 @@ def _parser():
     commands = parser.add_subparsers(dest="command", required=True)
     from harness import figures
     figures.add_parser(commands)
+    # The ordinary desk never needs the legacy trial and production parsers.
+    # Full discovery and root help still expose every command.
+    if command == "figures":
+        return parser
     spatial=commands.add_parser("compose-flow",help="Compare native method layouts offline at measured page width")
     spatial.add_argument("--source",type=Path,required=True)
     spatial.add_argument("--scene",type=Path,required=True)
@@ -718,7 +722,8 @@ def _check_report_path(report, *protected):
 
 
 def main(argv=None):
-    args = _parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    args = _parser(argv[0] if argv else None).parse_args(argv)
     try:
         result = _run(args)
         print(json.dumps(result, ensure_ascii=False, default=str))

@@ -437,17 +437,369 @@ def component(desk,part):
     return desk/'details'/part
 
 
+def fit_miniature(plan,asset):
+    """Fit without stretching, keeping the named fractional contact point stationary."""
+    if 'mini_fit' in asset:return asset['mini_fit']
+    x,y,w,h=plan['window']
+    ax,ay=plan['anchor']
+    iw,ih=asset['size']
+    scale=min(w/iw,h/ih)
+    a,b=min(w,scale*iw),min(h,scale*ih)
+    width=min(a,b)*plan['feature']
+    left,top=x+ax*(w-a),y+ay*(h-b)
+    reason='fitted carrier'
+    if width<plan['stroke_pt']:
+        reason='trimmed detail below print stroke'
+    elif plan.get('letter_space'):
+        # Measure white paper under the largest actual label envelope, including
+        # half a point of clearance. Never shrink type or erase part of the master.
+        from PIL import Image
+        l,t,r,d=plan['letter_space']
+        box=(max(0,round((l-left-.5)/scale)),max(0,round((t-top-.5)/scale)),
+             min(iw,round((r-left+.5)/scale)),min(ih,round((d-top+.5)/scale)))
+        if box[2]>box[0] and box[3]>box[1]:
+            with Image.open(asset['path']) as im:
+                patch=im.crop(box).convert('RGBA')
+                base=Image.new('RGB',patch.size,'white')
+                base.paste(patch,mask=patch.getchannel('A'))
+                if sum(base.convert('L').histogram()[:204])>.01*base.width*base.height:
+                    reason='ink inside lettering reserve'
+    result=dict(bounds=[left,top,a,b],detail_pt=round(width,3),
+                use=reason=='fitted carrier',reason=reason)
+    asset['mini_fit']=result
+    return result
+
+
+def miniature_plan(desk,brief,uses,spaces):
+    """Commission a reusable appearance only when its defining cut will still print."""
+    import hashlib
+    from .editorial_color import plate_palette
+    palette=plate_palette(brief)
+    plans={}
+    for key,owners in uses.items():
+        shape=brief['glyphs'].get(key,{})
+        if not shape.get('surface'):continue
+        spec=shape['surface']
+        w,h=shape['w'],shape['h']
+        plan=plans[key]=dict(size=[w,h],route='native',reason='scientific mark')
+        if shape.get('role')!='carrier' or shape.get('allow_generation',True) is not True:continue
+        need(shape.get('under') and all(m[0] in ('box','path','dot','line') and
+             not (m[0]=='line' and m[3]) for m in shape['under']),
+             'Draw the native carrier in under. Keep all labels and state marks in marks.')
+        win=spec.get('window',[0,0,w,h])
+        u,v,a,b=win
+        need(0<a<=w and 0<b<=h and 0<=u<=w-a and 0<=v<=h-b,'Fit the surface inside '+key)
+        # Minimum motif feature as a fraction of the short dimension, then in paper points.
+        feature=spec['feature']
+        need(0<feature<=1,'Give the relative width of the defining detail')
+        stroke=max(.6,spec.get('stroke_pt',.65))
+        anchor=spec.get('anchor',[.5,.5])
+        need(len(anchor)==2 and all(0<=n<=1 for n in anchor),'Use fractional contact coordinates')
+        plan.update(window=win,feature=feature,stroke_pt=stroke,anchor=anchor,
+                    detail_pt=round(min(a,b)*feature,3))
+        if spaces.get(key):
+            plan['letter_space']=[round(f(v),4) for f,v in
+                                  zip((min,min,max,max),zip(*spaces[key]))]
+        if min(a,b)*feature<stroke:
+            plan.update(reason='detail below print stroke')
+            continue
+        need(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}',key) and key not in brief.get('details',{})
+             and key not in brief.get('art',{}),'Use a distinct material id for '+key)
+        obj=brief['objects'][owners[0]]
+        inks=[palette[k] for k in spec.get('inks',brief.get('inks',
+              ['print.main','print.focus'] if 'print_profile' in brief else []))]
+        need(all(re.fullmatch('#[0-9A-Fa-f]{6}',i) for i in inks),'Use opaque pigments')
+        line=round(100*stroke/min(a,b),1)
+        style=brief.get('medium','Precise, flat printed ink on white paper')
+        if inks:style+=' Limited pigments '+', '.join(inks)+'.'
+        subject=spec['subject']+'. '+spec['view']
+        slot_kind(dict(asset_kind='concept_icon',allow_generation=True,
+                       semantic_subject=subject,style=style),key)
+        reserve=''
+        if 'letter_space' in plan:
+            l,t,r,d=plan['letter_space']
+            reserve=(f'Preserve plain white paper from {(l-u)/a:.0%} to {(r-u)/a:.0%} across '
+                     f'and {(t-v)/b:.0%} to {(d-v)/b:.0%} down, without drawing a box. ')
+        intent=('One original focal illustration for a scientific method figure. '
+                'Capture the subject in the middle of its action. Make that change legible '
+                'through the silhouette, a decisive point of contact and purposeful negative space. '
+                'Keep the physical detail concentrated around that interaction. '
+                if shape.get('study_object') else 'One original miniature for a scientific paper. ')
+        print_brief=(f'{reserve}Drawn upright in a {a/b:.2f}:1 width-to-height silhouette. '
+                f'At final scale the short side is {min(a,b):g} pt. Keep ink strokes and white gaps '
+                f'at least {line:g}% of the short side. Use a decisive outer contour and a few broad '
+                'planes.')
+        prompt=(f'{intent}{subject}. {style} {print_brief} Pure white ground, narrow clear margin, whole subject centered. '
+                'No lettering, characters, numbers, annotations, arrows, diagrams, logos or watermark. '
+                'No surrounding badge, UI tile, gradient, shine, cast shadow, texture noise or extra props.')
+        item=dict(art={key:subject},medium=style,bindings={key:dict(
+            node=obj['part']+'_'+obj['node'],action=obj['action'])},prompt=prompt)
+        # Same paper and same subject: a change of physical size or label only
+        # requires another local fit. Keep the exact original prompt with its master.
+        family={k:v for k,v in item.items() if k!='prompt'}
+        item['cell']=f'{subject}. {print_brief}'
+        part='mini'+hashlib.sha256(json.dumps(family,sort_keys=True).encode()).hexdigest()[:16]
+        root=component(desk,part)
+        root.mkdir(parents=True,exist_ok=True)
+        if (root/'art/index.json').exists():
+            prior=read(root/'direction.json')
+            need(all(prior[k]==v for k,v in family.items()),'Changed miniature commission')
+        elif (root/'direction.json').exists():
+            (root/'direction.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8')
+        else:
+            store(root/'direction.json',item)
+        plan.update(route='optional',reason='printable carrier',part=part)
+    return plans
+
+
+def host_requests(desk,prompts,primary):
+    """Send only anonymous art instructions. Small compatible pieces share a sheet."""
+    calls=[]
+    groups={}
+    def send(part,prompt):
+        calls.append(dict(tool='image_gen',part=part,arguments=dict(prompt=prompt,transparent_background=False)))
+    def single(k):
+        item=prompts[k]
+        send(item['part'],item['prompt'])
+    for k in dict.fromkeys(primary):
+        if k in prompts:single(k)
+    for k,item in prompts.items():
+        if k in primary:continue
+        direction=read(component(desk,item['part'])/'direction.json')
+        groups.setdefault(direction['medium'],[]).append((k,item['part'],direction))
+    for medium,items in groups.items():
+        for start in range(0,len(items),4):
+            batch=items[start:start+4]
+            if len(batch)==1:
+                single(batch[0][0])
+                continue
+            rows=1 if len(batch)==2 else 2
+            cells=[]
+            parts={}
+            for i,(name,part,d) in enumerate(batch):
+                parts[name]=dict(part=part,digest=sha(component(desk,part)/'direction.json'))
+                # Keep subject-specific lettering reserves and print budgets
+                # without repeating the background and grid instructions.
+                description=d.get('cell',d['art'][name])
+                cells.append(f'Cell {i+1}. {description}')
+            prompt=(f'An illustration sheet of {len(batch)} different scientific spot illustrations. '
+                    f'{medium} Arrange on a pure white page with {rows} equal row(s) and two equal '
+                    'columns. Read left to right then down. Center each isolated subject in its own '
+                    'cell with at least 12 percent empty white margin on every side. Leave any spare '
+                    'cell empty. No grid, cell borders, lettering, digits, captions, arrows, logos, '
+                    'watermarks, shadows, gradients or surrounding badges. Do not print cell names. '
+                    +' '.join(cells))
+            sheet=dict(parts=parts,rows=rows,prompt=prompt)
+            code='sheet'+hashlib.sha256(json.dumps(sheet,sort_keys=True).encode()).hexdigest()[:16]
+            root=component(desk,code)
+            root.mkdir(exist_ok=True,parents=True)
+            if not (root/'sheet.json').exists():store(root/'sheet.json',sheet)
+            else:need(read(root/'sheet.json')==sheet,'Changed sheet')
+            send(code,prompt)
+    return calls
+
+
+def mount_sheet(root,image,regions):
+    """Preserve each asset's original source and independent withdrawal address."""
+    sheet=read(root/'sheet.json')
+    placed={}
+    pending=[]
+    need(set(regions)<=set(sheet['parts']),'Use only names on this sheet')
+    for i,(key,item) in enumerate(sheet['parts'].items()):
+        part=component(root.parent.parent,item['part'])
+        need(sha(part/'direction.json')==item['digest'],'The illustration brief changed. Repeat study.')
+        x,y=i%2,i//2
+        rows=sheet['rows']
+        window=regions.get(key,[x/2,y/rows,(x+1)/2,(y+1)/rows])
+        l,t,r,b=window
+        need(0<=l<r<=1 and 0<=t<b<=1,'Use normalized crop bounds for '+key)
+        if (part/'art/index.json').exists():
+            prior=read(part/'art/index.json')
+            need(prior['sha256']==sha(image) and prior['regions']=={key:window},
+                 'Existing material is immutable. Repeat study for remaining subjects.')
+        pending.append((key,part,window))
+    for key,part,window in pending:
+        mount(part,image,{key:window})
+        placed[key]=str(part/'art/print.png')
+    return dict(status='pass',previews=placed,next='Compare native and illustrated proofs via revise --study.')
+
+
+def icon_directions(brief):
+    """A public art phrase is sufficient for an eligible native icon."""
+    for name,shape in brief.get('glyphs',{}).items():
+        idea=shape.get('illustrate')
+        if not idea or shape.get('role','carrier')!='carrier' or not shape.get('allow_generation',True):
+            continue
+        spec=dict(subject=idea) if isinstance(idea,str) else dict(idea)
+        spec.setdefault('view','Give the object a strong cut-paper silhouette and a clear, unmarked face')
+        spec.setdefault('feature',.075)
+        shape.update(role='carrier',surface=spec)
+
+
+def illustrate_objects(data,choices):
+    """Compile reversible, independently mountable studies for the body of an operation.
+
+    Only the anonymous concept is public. The action, evidence, and the native
+    foreground remain local. Reuse the same fitting and withdrawal path as glyphs.
+    """
+    for name,spec in choices.items():
+        obj=data['motifs'][name]
+        tag='study'+hashlib.sha256(name.encode()).hexdigest()[:16]
+        glyphs=data.setdefault('glyphs',{})
+        if tag in glyphs:
+            need(glyphs[tag].get('study_object')==name,'Illustration name in use')
+            old=glyphs.pop(tag)
+            if obj.get('under')==[['mark','-',0,0,tag,old['w'],old['h'],'ink']]:
+                obj['under']=old['under']
+            for k in ('miniatures','details','bindings','detail_hashes'):
+                data.get(k,{}).pop(tag,None)
+        if spec is None:
+            obj['native_only']=True
+            continue
+        need(obj.get('role','carrier')=='carrier' and obj.get('allow_generation',True) is True,
+             'Respect the declared exact or source-only object '+name)
+        obj.pop('native_only',None)
+        need(not obj.get('actor'),'Use one appearance for '+name)
+        surface=dict(subject=spec) if isinstance(spec,str) else dict(spec)
+        need(isinstance(surface.get('subject'),str) and surface['subject'].strip(),
+             'Supply an anonymous public subject for '+name)
+        surface.setdefault('view','Isolate the active silhouette on white, without a setting or added props')
+        surface.setdefault('feature',.045)
+        # The artist may withdraw the entire concept without losing any reference.
+        # Named roles, numbers, links and states belong in the permanent foreground.
+        under=obj.get('under',[])
+        need(under and all(m[0]=='path' or (m[0]=='line' and not m[3]) or
+                           (m[0] in ('dot','box') and m[1]=='-') for m in under),
+             'Give '+name+' a replaceable native silhouette in under. Keep precise marks in marks.')
+        w,h=obj['w'],obj['h']
+        glyphs[tag]=dict(w=w,h=h,study_object=name,role='carrier',surface=surface,under=under,marks=[])
+        obj['under']=[['mark','-',0,0,tag,w,h,'ink']]
+
+
+def object_studies(desk,brief):
+    """Draw the author's actual explanatory marks before commissioning any surface."""
+    from .plates import Score,book,excerpt,layers
+    from .editorial_color import plate_palette, print_inks
+    settings=book(desk)
+    from .editorial_color import imprint_plan
+    # A standalone carrier commission precedes layout. Start with the same
+    # inks as its later study, without changing measured or mixed evidence.
+    if ('press' not in brief and 'medium' not in brief
+            and all(x.get('role','carrier')=='carrier'
+                    for x in [*brief['objects'].values(),*brief.get('glyphs',{}).values()])):
+        brief={**brief,'press':{'imprint':{}}}
+    imprint_plan(desk,brief)
+    icon_directions(brief)
+    if settings.get('press') or 'imprint' in brief.get('press',{}):
+        from .editorial_color import paper_ink
+        brief=dict(brief,print_profile=print_inks(settings.get('press') or paper_ink(None),brief.get('press',{})))
+    pages,art,bindings,proofs={},{},{},{}
+    objects=brief['objects']
+    uses,spaces={},{}
+    for key,obj in objects.items():
+        need(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}',key),'Use a short object id')
+        page,_=excerpt(desk,pages,obj['source'],key)
+        drawing=obj['drawing']
+        w,h=drawing['w'],drawing['h']
+        need(layers(drawing) and all(m[0] not in ('art','item','use') for m in layers(drawing)),
+             'Draw the operation in local vector marks first')
+        score=Score(settings['style'],plate_palette(brief),w,h)
+        score.studio(brief,obj['figure'])
+        score.draw(layers(drawing))
+        for kind in dict.fromkeys(score.glyph_runs):
+            uses.setdefault(kind,[]).append(key)
+            spaces.setdefault(kind,[]).extend(score.letter_spaces.get(kind,[]))
+        target=desk/'objects'/key
+        report=score.export(target)
+        proofs[key]=dict(page=page,operation=obj['action'],print=str(target.with_suffix('.png')),
+                         ink=str(target.with_suffix('.ink.png')),
+                         size=[w,h],collisions=report['collisions'],outside=report['outside'])
+        proofs[key]['art_direction']=('precise' if obj.get('role')=='measurement' else
+            'on sheet' if obj.get('surface') else 'try in context' if obj.get('illustrate')
+            else 'consider the action, silhouette and before/after states')
+        # Only the explicitly anonymous depiction and pose go to the host.
+        # No excerpts, local annotations, file paths or layout coordinates.
+        if obj.get('surface') and key not in brief.get('details',{}):
+            need(obj.get('role','carrier')=='carrier' and obj.get('allow_generation',True) is True,
+                 'Use original material for '+key)
+            subject=obj['subject']
+            view=obj['surface']['view']
+            art[key]=f'{subject}. {view}. Keep this subject alone, without props or a substitute metaphor'
+            if 'imprint' in brief.get('press',{}):
+                art[key]+=f'. Optical stroke about {75/min(w,h):.1f} percent of the short side'
+            bindings[key]=dict(node=obj['part']+'_'+obj['node'],action=obj['action'])
+    brief=dict(brief,art=art,bindings=bindings)
+    if brief.get('glyphs'):
+        plans=miniature_plan(desk,brief,uses,spaces)
+        if plans:brief['miniatures']=plans
+    return brief,proofs
+
+
+def assemble_objects(data,brief,*,replace=False):
+    """Bind the same sketches and excerpts to the actual operation in a study."""
+    for field in ('palette','glyphs'):
+        if brief.get(field):
+            data[field]={**data.get(field,{}),**brief[field]}
+    for key,obj in brief['objects'].items():
+        figure,part,node=obj['figure'],obj['part'],obj['node']
+        local=data['figures'][figure][part]
+        scopes=[r for r in (*local.get('under',[]),*local.get('marks',[]))
+                if r[:2]==['scope',node]]
+        need(len(scopes)==1,f'Place {key} in the named operation {figure}/{part}/{node}')
+        style=scopes[0][6]
+        design=dict(obj['drawing'])
+        if obj.get('role') or 'allow_generation' in obj:
+            design.update(role=obj.get('role','carrier'),allow_generation=obj.get('allow_generation',True))
+        if obj.get('surface'):
+            u,v,w,h=obj['surface']['window']
+            need(w>0 and h>0 and 0<=u<=design['w']-w and 0<=v<=design['h']-h,
+                 'Keep the surface inside '+key)
+            design.update(actor=key,window=[u,v,w,h])
+        motifs=data.setdefault('motifs',{})
+        if replace:
+            # Replace a mounted placeholder in situ. Retain the original file for old editions.
+            style.pop('art',None)
+            style.pop('window',None)
+            style['views']=[v for v in style.get('views',[]) if v[0]!=key]
+        else:
+            need(not style.get('art'),'Do not overlay a second drawing on the old illustration')
+            need(key not in motifs or motifs[key]==design,'Conflicting design '+key)
+        motifs[key]=design
+        placement=[key,*obj['offset']]
+        if placement not in style.setdefault('views',[]):style['views'].append(placement)
+        facts=data.setdefault('logic',{}).setdefault(figure,{}).setdefault('facts',{})
+        target=part+'_'+node+'_'+key
+        facts['view_'+key]=dict(at=target,source=obj['source'],meaning=obj['action'])
+        if obj.get('illustrate'):
+            need(obj.get('role','carrier')=='carrier' and not obj.get('surface'),
+                 'Illustrate only a removable non-evidence appearance')
+            illustrate_objects(data,{key:obj['illustrate']})
+
+
 def direct(desk,brief):
     """Separate the local editorial intent from the small text sent to the illustrator."""
+    proofs={}
+    if brief.get('objects'):
+        brief,proofs=object_studies(desk,brief)
     roles=brief.get('art',{})
     need(isinstance(roles,dict),'art maps local names to non-evidence subjects')
     result=dict(status='pass',subjects=list(roles),next='Develop the visual studies in vector ink')
+    if proofs:
+        result.update(objects=proofs,next='Inspect the native studies. Compose with figures study to compare the hardest operations and activate illustration trials in the body.')
     if brief.get('details'):
         result['components']=[dict(subject=name,part=part,next='direct --part, native image_gen, mount --part')
                               for name,part in brief['details'].items()]
         for part in brief['details'].values():component(desk,part)
     if roles:
         medium=brief['medium']
+        if proofs or (brief.get('inks') and brief.get('palette')):
+            from .editorial_color import plate_palette
+            palette=plate_palette(brief)
+            defaults=['print.main','print.focus'] if 'print_profile' in brief else []
+            inks=[palette[k] for k in brief.get('inks',defaults)]
+            if inks:
+                need(all(re.fullmatch('#[0-9A-Fa-f]{6}',c) for c in inks),'Use hexadecimal inks')
+                medium+=' Match the native linework and use these pigments: '+', '.join(inks)
         if 'bindings' in brief:
             need(set(brief['bindings'])==set(roles) and all(
                 v.get('node') and v.get('action') for v in brief['bindings'].values()),
@@ -457,16 +809,30 @@ def direct(desk,brief):
             slot_kind(dict(asset_kind='concept_icon',allow_generation=True,
                            semantic_subject=subject,style=medium),name)
         cols=int(brief.get('columns',round(len(roles)**.5)))
+        if proofs:cols=min(cols,len(roles))
         need(0<cols<=len(roles),'Set the number of columns on the illustration sheet')
         rows=(len(roles)+cols-1)//cols
         prompt=(f'Original editorial art for a research publication. {medium}. '
                 f'Compose {len(roles)} separate silhouettes in {rows} equal row(s), {cols} equal '
                 'column(s), reading left to right, top to bottom. White paper. Generous clear margins '
                 'inside each cell. No shared background, grid, borders, labels, letters, numbers, logos, '
-                'watermarks, diagrams, plots, annotations or arrows. Strong shape language and material '
-                'detail legible at print scale. Each subject entirely inside its cell. Empty unused cells. '
+                'watermarks, diagrams, plots, annotations or arrows. Keep only detail readable at print '
+                'size. Each subject entirely inside its cell. Empty unused cells. '
                 +' '.join(f'({i+1}) {subject}.' for i,subject in enumerate(roles.values())))
-        result.update(next='Use native image_gen once with this prompt. Inspect the saved sheet, then figures mount --image FILE.',prompt=prompt)
+        result.update(next='Inspect the native studies first. Use native image_gen for the listed subjects only. Inspect the saved sheet, then figures mount --image FILE.',prompt=prompt)
+    if proofs and brief.get('miniatures'):
+        result['miniatures']={k:dict(v) for k,v in brief['miniatures'].items()}
+        for plan in result['miniatures'].values():
+            if 'part' not in plan:continue
+            root=component(desk,plan['part'])
+            if (root/'art/index.json').exists():
+                plan['next']='Already mounted. Reuse this master.'
+            else:
+                plan['prompt']=read(root/'direction.json')['prompt']
+                plan['next']='Use built-in image_gen once, inspect, then figures mount --part '+plan['part']+' --image FILE'
+        result['next']='Compose the native proof with study. Use its grouped image_requests instead of submitting each small prompt.'+(' Complete the explicitly requested main sheet first.' if roles else '')
+    if proofs:
+        result['next']+=' Choose focal artwork from the full study before spending on repeated small details.'
     path=desk/'direction.json'
     if path.exists() and (desk/'art/index.json').exists():
         need(read(path)==brief,'Already mounted. Reuse this commission or start a new desk.')
@@ -478,6 +844,7 @@ def direct(desk,brief):
 def mount(desk,image,regions):
     """Package original pixels as replaceable layers. Optional source windows use fractions."""
     from PIL import Image,ImageChops
+    if (desk/'sheet.json').is_file():return mount_sheet(desk,image,regions)
     d=read(desk/'direction.json')
     names=list(d['art'])
     need(names and image and image.is_file(),'Supply the inspected native illustration and a direction')

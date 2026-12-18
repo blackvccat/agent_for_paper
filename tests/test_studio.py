@@ -260,7 +260,9 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(s.measurements[0]['bounds'],[38,20,6,30])
         self.assertEqual(s.measurements[1]['bounds'],[30,32.5,0,5])
         self.assertEqual(s.port('ci_end.N').at(),(41,17))
-        s.openings([(10,20),(10,40)])
+        before=ET.tostring(s.p.layers[1])
+        s.frame_crossings([(10,20),(10,40)])
+        self.assertEqual(ET.tostring(s.p.layers[1]),before)
         self.assertEqual(s.details[-1][0],'crossing')
         self.assertRaises(ValueError,s.interval,'x','y','axis',41,0,2,5,{'hatch':['red',0,.5]})
 
@@ -325,6 +327,166 @@ class DesignTests(unittest.TestCase):
             swatch.paste((16,100,180,255),(240,0,480,240))
             image=root/'sample.png'
             swatch.save(image)
+            # The same desk can explain one operation in ink and commission only
+            # the visible surface of a second. Local evidence stays on the desk.
+            mixed=root/'mixed'
+            start(source,mixed)
+            native=dict(figure='F',part='tile',node='left',offset=[3,3],
+                        action='private reading',source=[1,'Material states can be combined'],
+                        drawing=dict(w=28,h=24,marks=[['dot','token',12,12,3,'ink']]))
+            plan=dict(objects={'shape':native},palette={'ink':'#193855'},
+                      press={'main':'#193855','frames':{'F':{'left':'focus','right':'aside'}}})
+            self.assertNotIn('prompt',direct(mixed,plan))
+            self.assertTrue((mixed/'objects/shape.ink.png').exists())
+            plan.update(medium='Flat ink',inks=['ink','print.focus'],columns=2)
+            plan['objects']['sample']=dict(native,node='right',subject='an unmarked cloth',
+                                           surface=dict(view='folded edge',window=[0,0,28,24]))
+            commission=direct(mixed,plan)
+            self.assertEqual(commission['subjects'],['sample'])
+            self.assertIn('#193855',commission['prompt'])
+            self.assertNotIn(native['action'],commission['prompt'])
+            self.assertNotIn(native['source'][1],commission['prompt'])
+            from harness.figures import command
+            detail_spec=root/'one-piece.json'
+            detail_spec.write_text(json.dumps(dict(art={'piece':'an unmarked cloth'},
+                medium='Flat ink',bindings={'piece':dict(node='tile_right',action='fold')})))
+            piece=command(NS(action='direct',desk=mixed,part='edge',spec=detail_spec))
+            self.assertIn('#193855',piece['prompt'])
+            self.assertNotIn(native['source'][1],piece['prompt'])
+            mount(mixed,image,{})
+            pair=dict(w=100,h=40,marks=[['scope','left',2,2,36,34,{}],
+                                        ['scope','right',55,2,36,34,{}]])
+            trial=studies(mixed,dict(figures={'F':{'tile':pair}},layout={'F':dict(items=['tile'])}))
+            made=paint(mixed,dict(study=trial['study']))
+            self.assertEqual(made['figures']['F']['art'],['sample'])
+            notes=json.loads(Path(trial['editorial']).read_text())['F']
+            self.assertEqual(notes['artist']['objects_in_use'][0]['in_frame'],'tile_right')
+            report=notes['artist']
+            self.assertIn(report['press']['inks']['focus'],commission['prompt'])
+            self.assertIn(report['press']['inks']['focus'],piece['prompt'])
+            self.assertEqual(report['press']['anchor']['reason'],'theme_fallback')
+            self.assertEqual(report['scopes']['tile_left']['fill'],report['press']['inks']['paper'])
+            self.assertEqual(report['scopes']['tile_left']['ink'],report['press']['inks']['focus'])
+            self.assertEqual(report['scopes']['tile_right']['dash'],'3 2')
+            self.assertEqual(notes['researcher']['sources'][0]['at'],'tile_left_shape')
+            self.assertTrue(selected(mixed,made['edition'],source)[0].exists())
+            patch=root/'replace.json'
+            patch.write_text(json.dumps(dict(objects={'sample':dict(native,node='right')},
+                                          press={'mode':'single','frames':{'F':{'*':'plain'}}})))
+            revised=studies(mixed,patch,made['edition'])
+            proof=json.loads(Path(revised['editorial']).read_text())['F']['artist']
+            self.assertEqual(proof['scopes']['tile_left']['fill'],'#FFFFFF')
+            self.assertEqual(proof['press']['mode'],'single')
+            revised_art=paint(mixed,dict(study=revised['study']))
+            self.assertFalse(revised_art['figures']['F'].get('art'))
+            self.assertTrue(selected(mixed,made['edition'],source)[0].exists())
+            self.assertRaises(ValueError,direct,mixed,dict(plan,objects={
+                'orphan':dict(native,source=[1,'unsubstantiated claim'])}))
+            # A press-sized repeat is commissioned once. A tiny version, an exact
+            # mark and an unused design must not generate extra requests.
+            mini=root/'mini'
+            start(source,mini)
+            face=dict(subject='an unprinted folded leaf',view='edge in profile',feature=.07)
+            def unit(n,role='carrier'):
+                return dict(w=n,h=n,role=role,under=[['box','-',0,0,n,n,'print.paper','ink']],
+                            marks=[],surface=face)
+            forms=dict(large=unit(14),tiny=unit(6),exact=unit(14,'measurement'),spare=unit(14))
+            tile=dict(native,drawing=dict(w=31,h=23,marks=[
+                ['row','a',0,0,'large',14,14,16,0,['ink','ink']],['mark','d',2,16,'tiny',6,6,'ink']]))
+            second=dict(native,node='right',drawing=dict(w=22,h=22,marks=[['mark','q',0,0,'exact',14,14,'ink']]))
+            brief=dict(objects=dict(tile=tile,other=second),glyphs=forms)
+            options=direct(mini,brief)['miniatures']
+            self.assertEqual([k for k,v in options.items() if 'prompt' in v],['large'])
+            self.assertNotIn(native['action'],options['large']['prompt'])
+            spec=dict(figures={'F':{'tile':json.loads(json.dumps(pair))}},layout={'F':dict(items=['tile'])})
+            for m in spec['figures']['F']['tile']['marks']:m[-1]={}
+            def proof():
+                return paint(mini,dict(study=studies(mini,json.loads(json.dumps(spec)))['study']))
+            unmounted=proof()
+            self.assertNotIn('art',unmounted['figures']['F'])
+            part=options['large']['part']
+            mount(mini/'details'/part,image,{'large':[0,0,.5,1]})
+            self.assertNotIn('prompt',direct(mini,brief)['miniatures']['large'])
+            stamped=proof()
+            self.assertEqual(stamped['figures']['F']['art'],['large','large'])
+            self.assertTrue(selected(mini,stamped['edition'],source))
+            edit=root/'change-glyph.json'
+            edit.write_text(json.dumps({'glyphs':{'large':unit(14,'measurement')}}))
+            replacement=studies(mini,edit,stamped['edition'])
+            self.assertNotIn('art',paint(mini,dict(study=replacement['study']))['figures']['F'])
+            self.assertTrue(selected(mini,unmounted['edition'],source))
+            self.assertTrue(selected(mini,stamped['edition'],source))
+            from harness.concept_art import fit_miniature
+            crop=dict(options['large'],letter_space=[3,3,11,11])
+            self.assertEqual(fit_miniature(crop,dict(path=image,size=[480,240]))['reason'],
+                             'trimmed detail below print stroke')
+            self.assertEqual(fit_miniature(crop,dict(path=image,size=[240,240]))['reason'],
+                             'ink inside lettering reserve')
+            # No direct objects and no author-supplied list of marks. Discover
+            # a shared form across reordered series and its key before paint.
+            whole=root/'whole'
+            start(source,whole)
+            marks=[['track',name,5,y,'leaf',14,14,21,0,[[i,'ink'] for i in ids]]
+                   for name,y,ids in [('first',6,'ab'),('other',32,'ca')]]
+            marks.append(['accent',['first','other'],'match'])
+            plain=dict(w=14,h=14,marks=[['box','-',0,0,14,14,'ink']])
+            badge=dict(w=4,h=4,marks=[['dot','-',2,2,1.5,'ink']])
+            signals=dict(kind=dict(shape='leaf',label='Unit',ink='ink'),match=dict(shape='badge',ink='ink'))
+            initial=studies(whole,dict(glyphs=dict(leaf=plain,badge=badge),logic={'F':dict(signals=signals)},
+                layout={'F':dict(items=['body'],over=[['key',60,22,'kind']])},
+                figures={'F':dict(body=dict(w=120,h=52,marks=marks))}))
+            index=json.loads(Path(initial['overview']['index']).read_text())
+            self.assertEqual(index['families']['leaf']['uses'],5)
+            self.assertTrue(index['families']['leaf']['in_key'])
+            self.assertEqual([a['at'][0] for a in index['instances']['badge']],[10,31])
+            self.assertFalse(index['commissions'])
+            revised=studies(whole,dict(glyphs=dict(leaf=unit(14))),draft=initial['study'])
+            self.assertEqual(revised['overview']['optional'],['leaf'])
+            info=json.loads(Path(revised['overview']['index']).read_text())
+            mount(whole/'details'/info['commissions']['leaf']['part'],image,{'leaf':[0,0,.5,1]})
+            applied=studies(whole,{},draft=revised['study'])
+            self.assertEqual(json.loads(Path(applied['overview']['index']).read_text())['families']['leaf']['route'],'mounted')
+            self.assertFalse((whole/'editions').exists() and list((whole/'editions').iterdir()))
+            # Ordinary entry: a focal operation plus two icons, one shared.
+            # Use the existing two-colour asset to detect swapped or stale cells.
+            art=root/'artwork'
+            start(source,art)
+            def carrier(subject):
+                return dict(w=16,h=16,under=[['box','-',0,0,16,16,'ink']],marks=[],illustrate=subject)
+            public=dict(zeta=carrier('an unmarked linen pouch'),alpha=carrier('a folded blank leaf'),
+                        scale=dict(carrier('a private observation'),role='measurement'))
+            piece=dict(native,illustrate='an open cloth pouch',drawing=dict(w=30,h=27,
+                under=[['box','-',0,1,28,24,'ink']],marks=[['dot','fixed',10,10,2,'ink']]))
+            direct(art,dict(objects=dict(bundle=piece),glyphs=public))
+            def plan():
+                return studies(art,dict(layout={'F':dict(items=['tile'])},
+                    figures={'F':dict(tile=dict(w=136,h=40,marks=[
+                    ['scope','left',1,1,36,36,{}],['row','one',42,9,'zeta',16,16,21,0,['ink','ink']],
+                    ['mark','two',84,9,'alpha',16,16,'ink'],['mark','three',105,9,'scale',16,16,'ink']]))}))
+            sketch=plan()
+            requests=sketch['overview']['image_requests']
+            self.assertEqual(requests,plan()['overview']['image_requests'])
+            self.assertEqual(len(requests),2)
+            self.assertNotIn('private',json.dumps(requests))
+            body,sheet=requests
+            self.assertTrue(sheet['part'].startswith('sheet'))
+            mount(art/'details'/body['part'],image,{})
+            group=art/'details'/sheet['part']
+            self.assertRaises(ValueError,mount,group,image,{'alpha':[1,0,0,1]})
+            mount(group,image,{})
+            result=studies(art,{},draft=sketch['study'])
+            self.assertFalse(result['overview']['image_requests'])
+            self.assertTrue(Path(result['overview']['comparison']).exists())
+            notes=json.loads(Path(result['editorial']).read_text())['F']['artist']['miniatures']
+            self.assertEqual(notes['zeta']['mounted'],2)
+            self.assertEqual(notes['alpha']['mounted'],1)
+            for k,x in [('zeta',0),('alpha',240)]:
+                index=art/'details'/notes[k]['part']/'art/index.json'
+                self.assertEqual(json.loads(index.read_text())['assets'][k]['window'][0],x)
+            withdrawn=studies(art,dict(illustrate=dict(bundle=None),details=dict(zeta=None)),draft=result['study'])
+            chosen=paint(art,dict(study=withdrawn['study']))
+            self.assertEqual(chosen['figures']['F']['art'],['alpha'])
+            self.assertTrue(selected(art,chosen['edition'],source))
             mount(desk,image,{})
             source_file=root/'source.json'
             glyph=dict(w=82,h=34,marks=[['art','book','closed',0,1,30,30],

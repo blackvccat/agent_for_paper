@@ -1,6 +1,6 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.43.0-harness",
+  "version": "3.51.1-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
@@ -94,7 +94,13 @@
     }
   },
   "capabilities": [
-    "Ordinary studies and editions share author-drawn glyphs, frame finishes, port openings, quantitative rulers and intervals. Offline vector detail proofs expose individual instances and grayscale alongside the printed composition.",
+    "Ordinary studies propose body and icon trials. Host-native image requests group compatible small appearances on a sheet. Original source windows, vector foregrounds and per-subject withdrawal remain independent.",
+    "Study maps whole-figure artwork and data marks across all panels, independent of commissions. Draft revisions can change a shared design before paint. Identity-based accents use named tracks and the same symbol as their key.",
+    "Repeated marks use editable geometry and optional paper-sized illustration masters. Direct plans per glyph, mount retains one source, study fits native text and falls back to vector without a provider.",
+    "Use figures issue for measured method replacements. Bind the approved scientific graph to authored module ports, freeze two blind reads, then require both source-grounded reviews and independent PDF preservation before release.",
+    "Ordinary authoring resolves paper-derived print inks across object studies, method frames, illustrations, charts and editable revisions. Explicit scientific pigments stay separate.",
+    "Ordinary illustration direction starts with paper-linked object sketches. The same editable marks move into their named operation. Only opt-in non-evidence surfaces enter anonymous host commissions. Revisions can replace a surface in place.",
+    "Ordinary studies and editions share author-drawn glyphs, frame finishes, continuous frame crossings, quantitative rulers and intervals. Offline vector detail proofs expose individual instances and grayscale alongside the printed composition.",
     "Ordinary figures use recursive scopes, orthogonal routes, reusable authored motifs, individual concept commissions, linked signal keys, focus proofs and measured column or spread layout trials.",
     "Edition 9 plans evidence, mechanism and object changes in the original sketch turn. Keep object identity through local comparisons and selection histories. Reconcile both first reads per mechanism. Offline compose-flow --plan binds excerpts but cannot approve a study.",
     "Develop decisive distinctions inside an object at print scale. Edition 8 binds local studies to manuscript facts and reuses author-defined contours and type roles. compose-flow --reuse-art imports paper-local vocabulary without the prior layout.",
@@ -139,6 +145,7 @@
     "One-pass proof and offline usage accounting from user-specified event logs",
     "Graph-derived composition choices, manuscript-language and formula accountability, legend coverage, concept-only generation and evidence verification.",
     "Local evidence-backed subject and operation detection, adaptive visual marks and ranked spatial partitions, bound to method proposals",
+    "Paper-specific imprint shared by method scopes, vector glyphs, illustration briefs and editable concept redraws",
     "Agent-authored method figures with page and passage provenance, native vector expression, optional blueprint realization and mandatory independent review",
     "Divergent method design with 6–10 evidence-anchored concepts, 3–4 native sketches, a blind board critique and replayable proof of selected features",
     "Publication-width manuscript-matched lettering, independent label/prose review and reproducible OpenType outlines for short native labels",
@@ -171,7 +178,7 @@
     },
     "figure_review_contract_version": 2,
     "mechanism": "Coordinate-free source-derived nodes, dependencies, contribution paths and independent source inventory",
-    "blueprint": "Scientific bindings, art_direction, and explanation v1 (paths, alternatives, language, formulae, legend). Empty asset_slots allowed.",
+    "blueprint": "Scientific bindings, art_direction with imprint (stock, inks, craft, containers) and visual_treatments[].frame, and explanation v1 (paths, alternatives, language, formulae, legend). Empty asset_slots allowed.",
     "object_search": "PDF with selectable text and optional figure selector, or source-bound mechanism. Add both before using the planning study with design-options.",
     "flow": "For methods, bind visible input and output labels, typed arrows, conditions, join semantics and complete original dependencies. Require independent end-to-end readback.",
     "studio": "Evidence-led visual question, authored SVG and optional pinned data with declared units, scales, provenance and missingness. Both reviewers evaluate actual thumbnail and grayscale proof.",
@@ -180,6 +187,7 @@
     "figure_desk": "Manuscript, source-linked operations, authored boundaries, independent bindings for non-evidence artwork, typed signals and measured publication constraints. Optional authorized TeX copy and exact placeholder mapping for reflow."
   },
   "output_contract": {
+    "figure_study_overview": ["overview.json", "overview.image_requests for the host", "trials.pdf when appearances are mounted", "overview.pdf and first page overview.png when marks exist", "Local author artifacts excluded from blind review"],
     "deliverable_partitions": [
       "deliverables/patched_paper/",
       "deliverables/figures/",

@@ -8,16 +8,14 @@ import hashlib
 import json
 import sys
 
-from .design_run import invoke, method_text, parse, tally
 from .production import store, read
 from .review_contracts import need
-from .method_reading import sha
-from . import narrative
+from .method_reading import method_text, sha
 
 
 def add_parser(commands):
     p=commands.add_parser('figures', help='Start a multi-figure design desk or request independent draft readers')
-    p.add_argument('action',choices=['start','direct','mount','study','revise','paint','fit','review','recheck'])
+    p.add_argument('action',choices=['start','issue','direct','mount','study','revise','paint','fit','review','recheck'])
     p.add_argument('--tex-dir',type=Path,help='Authorized TeX source for separate blank layout trials')
     p.add_argument('--compiled',type=Path,help='Map trial names to compiled blank PDFs for fit')
     p.add_argument('--source',type=Path)
@@ -27,7 +25,7 @@ def add_parser(commands):
     p.add_argument('--desk',type=Path,help='Work folder created by start')
     p.add_argument('--part',help='Independent detail or refinement ID for direct and mount')
     p.add_argument('--spec',type=Path,help='Study or plate JSON')
-    p.add_argument('--study',help='Commit the spatial composition previewed by study')
+    p.add_argument('--study',help='Use the draft as a parent for revise or compose it with paint')
     p.add_argument('--image',type=Path,help='Inspected native concept sheet, never scientific evidence')
     p.add_argument('--edition',help='Identity returned by paint')
     p.add_argument('--codex-readers',action='store_true',help='Authorize sending these images and the selected paper pages to two Codex readers')
@@ -45,13 +43,17 @@ def start(source,out,page=1,pages=None):
     from .composition import measure, type_area
     from .visual_studies import plate
     from .scientific_typesetting import match
+    from .editorial_color import paper_ink, print_inks
     text=manuscript(source,pages)
     need(any(text.values()),'Need readable evidence. Supply source text or approved transcripts.')
     layout=measure(source,page)
     layout['type_height']=type_area(source,layout)
     style=match(source)
+    anchor=paper_ink(source)
+    proposed=print_inks(anchor,{'imprint':{}})
+    inks=proposed['inks']
     out.mkdir(parents=True,exist_ok=False)
-    store(out/'paper.json',dict(style=style,layout=layout))
+    store(out/'paper.json',dict(style=style,layout=layout,press=anchor))
     for key,body in text.items():
         (out/f'p{key}.txt').write_text(body,encoding='utf8')
     (out/'studies.png').write_bytes(plate())
@@ -70,8 +72,10 @@ def start(source,out,page=1,pages=None):
         body_pt=style['body_pt'],family=style['label'],title=style['title'],
         columns_pt=[a['width_pt'] for a in layout.get('columns',[])],
         spread_pt=layout.get('width_pt'),type_height=layout['type_height'],placement='study only',
+        press=dict(**anchor,main=inks['main'],focus=inks['focus'],
+                   imprint=dict(stock=proposed['stock'],inks=proposed['selected'])),
         page_starts=index,external_review=os.environ.get('PAPER_FIGURE_EXTERNAL_REVIEW')=='1',
-        next='Read START.md. At print size, sketch the hardest transformation or numerical comparison with its actual symbols, edges and scale. For concept artwork use direct, native image_gen and mount. Study the print and vector details before paint.')
+        next='Read START.md. Choose the method imprint, shared contours, module roles and object family before sketching. In figures direct draft the native under layer and anonymous illustrate concepts for useful removable appearances. Keep facts, states and connections native. Compose in study. Act on overview.image_requests with built-in image_gen. Inspect, mount each part once and revise the study. Compare the complete proofs and trials.pdf before paint.')
 
 
 BLIND="""You are a first-time reader of anonymous paper figures in image order. No article, caption,
@@ -80,8 +84,12 @@ detail. Identify the contrasted quantities and reference populations, branches, 
 exceptions, which objects persist or travel elsewhere, and what leaves the method. State where the
 eye gets lost. Follow one visible node at a time. Where does each pointer land, what does its
 frame enclose, and which child changes next? Check repeated items, the key, the rejoin and
-the last returned object. State which illustrations distinguish actions and which alternative interpretation
-remains possible. Give each image an entry in order. JSON {"readings":[{"seen":["one observation per
+the last returned object. Follow one instance across contexts. What distinguishes presence from
+selection, or gain from loss? Where does appearance suggest a false identity or unsupported change?
+Which actions can you infer from the illustrations? Flag any object suggesting
+an unintended input modality, human operator, material, or domain. What draws attention first?
+Flag colors that imply false links across figures or require hue alone to follow a branch.
+Give each image an entry in order. JSON {"readings":[{"seen":["one observation per
 independently visible relation, in English"],"unknown":["uncertainties, or empty list"]}]}."""
 AUDIT="""Independently derive a source inventory from the paper below, without author intent. For
 each pictured figure, use the section and its equations, exceptions, tables and captions to find
@@ -125,9 +133,13 @@ def directions(reports):
     return '\n'.join(doc)+'\n'
 
 
-def jury(source,images,out,pages=None,caller=invoke):
+def jury(source,images,out,pages=None,caller=None):
     """Two isolated readers. Seal both before either receives the paper. No author keys."""
+    from .design_run import invoke, parse, tally
+    from .narrative import source_read
     from PIL import Image
+    if caller is None:
+        caller=invoke
     need(0<len(images)<=8,'Provide ordered figure PNGs')
     text=manuscript(source,pages)
     need(150<sum(map(len,text.values()))<=68000,'Select actual evidence pages with --pages')
@@ -165,7 +177,7 @@ def jury(source,images,out,pages=None,caller=invoke):
                 need(current==sid,'Reader identity changed')
                 checks=parse(raw)['figures']
                 store(out/(role+'-audit.json'),dict(thread=sid,first=sha(out/(role+'-first.json')),figures=checks))
-                return narrative.source_read(rows,checks,text)
+                return source_read(rows,checks,text)
             reports=dict(zip(roles,pool.map(audit,roles)))
         decision=all(d['accepted'] for d in reports.values())
         result=dict(status='pass',draft_decision='accept' if decision else 'revise',approved=False,
@@ -178,9 +190,12 @@ def jury(source,images,out,pages=None,caller=invoke):
         store(out/'costs.json',tally(out))
 
 
-def recheck(source,images,out,caller=invoke):
+def recheck(source,images,out,caller=None):
     """One informed follow-up with the original pair. Never a fresh blind reading."""
     import shutil
+    from .design_run import invoke, parse, tally
+    if caller is None:
+        caller=invoke
     prior=read(out/'review.json')
     evidence=prior['evidence']
     current=[sha(p) for p in images]
@@ -232,6 +247,8 @@ def command(a):
         need(a.source and a.out,'Use --source PDF --out NEW')
         return start(a.source,a.out,a.page,a.pages)
     need(a.desk and (a.desk/'paper.json').is_file(),'Set --desk to the start folder')
+    if a.action=='issue':
+        return issue(a.desk.resolve(),read(a.spec))
     art_root=a.desk
     if getattr(a,'part',None):
         from .concept_art import component
@@ -243,6 +260,13 @@ def command(a):
         brief=read(a.spec)
         if art_root!=a.desk:
             need(len(brief['art'])==1 and brief.get('bindings'),'Name the one detail and its role')
+            parent=a.desk/'direction.json'
+            commission=read(parent) if parent.is_file() else {}
+            if 'print_profile' in commission:
+                # A detail belongs to the same paper. Share pigments, never its evidence.
+                from .editorial_color import plate_palette
+                brief['palette']={**plate_palette(commission),**brief.get('palette',{})}
+                brief.setdefault('inks',commission.get('inks',['print.main','print.focus']))
         return direct(art_root,brief)
     if a.action=='mount':
         from .concept_art import mount
@@ -255,9 +279,11 @@ def command(a):
             return plates.paint(a.desk,choice)
     if a.action=='revise':
         need(a.spec and a.spec.is_file(),'Supply the local edits as --spec')
-        edition=a.edition or read(a.spec).get('from')
-        need(edition,'Use --edition or the edit.json supplied after review')
-        return plates.studies(a.desk,a.spec,edition)
+        patch=read(a.spec)
+        edition=a.edition or patch.get('from')
+        draft=a.study or patch.get('from_study')
+        need(edition or draft,'Use --study for a draft or --edition for an edition')
+        return plates.studies(a.desk,patch,edition,draft=draft)
     if a.action in ('study','paint'):
         need(a.spec and a.spec.is_file(),'Supply --spec JSON')
         return (plates.studies if a.action=='study' else plates.paint)(a.desk,a.spec)
@@ -294,3 +320,304 @@ def command(a):
     return dict(status=report['status'],draft_decision=report['draft_decision'],approved=False,
                 report=str(a.out/'review.json'),costs=str(a.out/'costs.json'),
                 edits=str(a.out/'edit.json') if report['draft_decision']=='revise' else None)
+
+
+def reference(path):
+    path=Path(path).resolve(strict=True)
+    return dict(path=str(path),sha256=sha(path))
+
+
+def _gate(plan):
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'paper-figure-workflow/scripts'))
+    try:
+        from workflow_guard import Gate
+    finally:
+        sys.path.pop(0)
+    g=Gate(plan)
+    g.validate()
+    return g
+
+
+def issue_plan(desk,req):
+    """One desk per placement. Draft material never enters the official tree."""
+    import re
+    from .plates import book
+    src=reference(req['source'])
+    base=reference(req['blank'])
+    need(src['sha256']==book(desk)['source'],'Desk is for another manuscript')
+    name=req['figure']
+    author=req['author']
+    source,science,visual=req['reviewers']
+    need(len({author,source,science,visual})==4,'Source, blind readers and author must be independent')
+    need(re.fullmatch('[A-Za-z0-9_-]+',name),'Use a short figure ID')
+    work=desk/'issue'
+    dest=Path(req['destination']).resolve()
+    need(not dest.exists() and not work.exists() and desk not in dest.parents,'Use a new delivery directory outside the desk')
+    qa=dest/'qa_and_advisory'
+    edit=dest/'editable_sources'
+    pdf=dest/'patched_paper'/Path(src['path']).name
+    rules=Path(__file__).resolve().parents[1]/'paper-figure-workflow/SKILL.md'
+    guard=dict(mode='figures_only',protected_inputs=[src,base],
+               allowed_write_paths=[dict(path=str(p),kind='directory') for p in (desk,dest)],
+               deliverables_root=str(dest),preservation=dict(source=base['path'],outputs=[str(pdf)],incremental_pdf=True))
+    steps=[]
+    def step(key,files,checks,**kw):
+        if key!='release' and 'required_reviewers' not in kw:kw['deterministic_gate']=True
+        steps.append(dict(id=key,owner=author,outputs=list(map(str,files)),required_checks=checks,
+                          depends_on=[steps[-1]['id']] if steps else [],status='planned',**kw))
+    contract=dict(figure_id=name,mechanism=str(work/'mechanism.json'))
+    design=dict(contract,blueprint=str(work/'blueprint.json'))
+    canvas=dict(design,format='plate',scene=str(work/'scene.json'),figure=str(work/(name+'.png')))
+    sc=['connector_semantics','mechanism_completeness','dependency_coverage']
+    vi=['visual_inventory','beautification_comparison','icon_enrichment','art_direction','visual_slot_fulfillment']
+    step('survey',[work/'survey.json'],['type_area','placement'])
+    step('mechanism',[contract['mechanism']],['source_reconstruction',*sc[1:]],
+         required_reviewers=[source],mechanism_reviews=[contract])
+    step('blueprint',[design['blueprint']],['semantic_layout','art_direction','visual_slot_reservation'],
+         blueprint_contracts=[design])
+    files=[name+s for s in ('.pdf','.svg','.png')]
+    step('canvas',[canvas['scene'],*(work/f for f in files)],sc+vi,figure_reviews=[canvas],
+         required_reviewers=[science,visual],reviewer_checks={science:sc,visual:vi})
+    step('approved_figures',[*(dest/'figures'/f for f in files),edit/'desk.zip',edit/'mechanism.json',
+         edit/'blueprint.json',qa/'placements.json',qa/'reviews.zip'],['editable_package','approved_copies'])
+    step('patch',[pdf,qa/'placed.png'],['placement','page_proof'])
+    step('release',[qa/'release.json'],['preservation','signed_outputs'])
+    plan=dict(schema_version=1,revision=1,task_id=req['task'],plan_owner=author,workflow=reference(rules),
+              scope=guard,authorization=dict(source=req['authorization']),workflow_profile='fast',
+              figure_review_contract_version=2,figures=[dict(id=name,page=req['page'],roi_pt=req['roi_pt'])],steps=steps)
+    store(work/'plan.json',plan)
+    return _gate(work/'plan.json')
+
+
+def issue(desk,req):
+    """Guard owns state and receipts. Accept authored observations, never invent a reader."""
+    import shutil,fitz
+    from . import plates
+    w=desk/'issue'
+    stage=req['stage']
+    if stage=='seal':return seal_reads(_gate(w/'plan.json'),req['files'])
+    if stage=='plan':
+        g=issue_plan(desk,req)
+        return dict(status="pass",plan=str(g.plan_path),next='survey')
+    g=_gate(w/'plan.json')
+    step=g.steps[stage]
+    owner=step['owner']
+    scope=g.plan['scope']
+    root=Path(scope['deliverables_root'])
+    src,base=scope['protected_inputs']
+    row=g.plan['figures'][0]
+    key=row['id']
+    dest=list(map(Path,step['outputs']))
+    if stage=='release':
+        g.release(stage,owner,str(dest[0]),req['audit'])
+        return dict(status="pass",**g.verify_release())
+    if step['status']=='planned':
+        g.begin(stage,owner,[],[])
+        step=g.steps[stage]
+    if req.get('begin'):return dict(status='pass',stage=stage,state='in_progress')
+    need(step['status'] in ('in_progress','review_pending'),'This step is closed')
+    produce=not req.get('submit_only') and step['status']=='in_progress'
+    if stage=='patch':
+        g.verify_passed(g.steps['canvas'])
+        g.verify_passed(g.steps['approved_figures'])
+        placement=read(root/'qa_and_advisory/placements.json')['placements']
+        paper=root/'figures'/(key+'.pdf')
+        need(len(placement)==1 and placement[0]==dict(figure_id=key,page=row['page'],roi_pt=row['roi_pt'],
+             figure_pdf='../figures/'+key+'.pdf',figure_sha256=sha(paper)) and sha(paper)==sha(w/paper.name),
+             'Patch only the approved figure in the approved slot')
+    if stage=='survey' and produce:
+        with fitz.open(base['path']) as doc:
+            page=doc[row['page']-1]
+            r=fitz.Rect(row['roi_pt'])
+            need(not r.is_empty and r in page.rect and not page.get_text('words',clip=r),
+                 'Choose a measured blank slot without body text')
+            store(dest[0],dict(paper=plates.book(desk),slot=row,baseline=base))
+    elif stage in ('mechanism','blueprint') and 'file' in req:
+        source=Path(req['file'])
+        if not dest[0].exists():shutil.copyfile(source,dest[0])
+        need(sha(source)==sha(dest[0]),'Frozen input changed')
+    elif stage=='canvas' and req.get('edition'):
+        need(step['status']=='in_progress','Reopen a submitted canvas before revising it')
+        if dest[0].exists():
+            need(req.get('revision_reason'),'Keep the old edition and describe the revision')
+            previous=read(dest[0])
+            archive=w/'prior'/previous['edition']
+            archive.mkdir(parents=True,exist_ok=False)
+            for file in dest:shutil.copyfile(file,archive/file.name)
+            store(archive/'revision.json',dict(reason=req['revision_reason']))
+        folder=desk/'editions'/req['edition']
+        plates.selected(desk,req['edition'],Path(src['path']))
+        for f in dest[1:]:shutil.copyfile(folder/f.name,f)
+        if dest[0].exists():dest[0].unlink()
+        store(dest[0],dict(edition=req['edition'],desk=str(desk),source=src,
+                           mechanism=reference(w/'mechanism.json'),blueprint=reference(w/'blueprint.json')))
+    elif stage=='approved_figures' and produce:
+        g.verify_passed(g.steps['canvas'])
+        package_plate(desk,root,g)
+    elif stage=='patch' and produce:
+        from .pdf_patcher import patch_pdf
+        dest[0].parent.mkdir(parents=True,exist_ok=True)
+        patch_pdf(Path(base['path']),root/'qa_and_advisory/placements.json',dest[0])
+        with fitz.open(dest[0]) as doc:
+            doc[row['page']-1].get_pixmap(dpi=180).save(dest[1])
+    if req.get('prepare'):return dict(status='pass',stage=stage,outputs=step['outputs'])
+    if 'observations' in req or 'proof' in req:
+        actor=req['reviewer']
+        independent=actor!=owner
+        observations=req.get('observations',{})
+        proof=Path(req['proof']).resolve()
+        evidence=reference(proof)
+        content=read(proof) if proof.suffix=='.json' else {}
+        if independent or stage in ('mechanism','canvas'):
+            need(content.get('reviewer')==actor and content.get('status')=='pass','Supply the actual signed review')
+        if stage=='canvas' or independent:
+            observations=content['observations']
+        refs=[]
+        if stage=='mechanism':
+            refs=[dict(mechanism_reviews=[dict(mechanism=str(dest[0]),review=str(proof))])]
+        if stage=='canvas':
+            refs=[dict(figure_reviews=[dict(scene=str(dest[0]),figure=str(w/(key+'.png')),review=str(proof))])]
+        report=dict(task_id=g.plan['task_id'],step_id=stage,reviewer=actor,attempt=step.get('attempt',1),
+                    artifact_hashes=g.outputs(step),status='pass',checks=[
+                    dict(id=k,status='pass',evidence=[dict(evidence,summary=v)]) for k,v in observations.items()],
+                    **(refs[0] if refs else {}))
+        path=w/'receipts-in'/(sha(proof)+'-'+stage+'-'+str(step.get('attempt',1))+'.json')
+        if not path.exists():store(path,report)
+        need(report==read(path),'Report identity already bound')
+        if independent:g.review(stage,actor,str(path))
+        else:g.finish(stage,actor,str(path))
+    return dict(status='pass',stage=stage,state=g.steps[stage]['status'])
+
+
+def seal_reads(g,files):
+    """Freeze the first interpretations together, before revealing any source material."""
+    stage=g.steps['canvas']
+    need(stage['status']=='in_progress','Seal first reads during the canvas')
+    image=g.path(stage['figure_reviews'][0]['figure'])
+    first={}
+    for path in files:
+        doc=read(Path(path))
+        need(doc['image_sha256']==sha(image) and doc['reading'].strip() and isinstance(doc['issues'],list),
+             'Initial read needs the actual anonymous print and open issues')
+        first[doc['reviewer']]=reference(path)
+    need(set(first)==set(stage['required_reviewers']),'Separate first reads required from both readers')
+    store(g.base/'blind.json',dict(image=reference(image),readers=first))
+    return dict(status='pass',sealed=sorted(first))
+
+
+def verify_plate(g,stage,contract,row,reviewer,evidence):
+    """Match the reader's interpretation with the ports, marks and physical print in the selected edition."""
+    from . import plates
+    from .review_contracts import checked_ref
+    from .mechanism_contracts import validate_blueprint
+    from .production import sha
+    import fitz
+    key=contract['figure_id']
+    scene=g.path(contract['scene'])
+    selected=read(scene)
+    desk=Path(selected['desk'])
+    source=checked_ref(selected['source'],scene.parent)
+    bp=checked_ref(selected['blueprint'],scene.parent,g.path(contract['blueprint']))
+    mp=checked_ref(selected['mechanism'],scene.parent,g.path(contract['mechanism']))
+    b,m=validate_blueprint(bp)
+    need(selected['source'] in m['sources'] and m['figure_id']==key,'Source or target was changed')
+    image=g.path(contract['figure'])
+    folder=desk/'editions'/selected['edition']
+    record=read(folder/'edition.json')
+    # Cache only within a single guard operation, never across CLI runs.
+    cache=getattr(g,'_selected_prints',set())
+    identity=(str(desk),selected['edition'],sha(folder/'edition.json'),sha(source))
+    if identity not in cache:
+        plates.selected(desk,selected['edition'],source)
+        cache.add(identity)
+        g._selected_prints=cache
+    for ext in ('.pdf','.svg','.png'):
+        path=image.with_suffix(ext)
+        need(str(path.resolve()) in g.outputs(stage) and sha(path)==record['files'][key+ext],
+             'The delivery file differs from the reviewed edition')
+    with fitz.open(image.with_suffix('.pdf')) as doc:
+        proof=fitz.Pixmap(str(image))
+        need(len(doc)==1 and doc[0].get_pixmap(dpi=proof.xres).digest==proof.digest,
+             'Review the actual raster of the placed PDF')
+    data=read(desk/'studies'/record['study']/'source.json')['data']
+    method=data['method']
+    need(method['mechanism']==sha(mp) and method['blueprint']==sha(bp),'Rebuild from the approved design')
+    labels={n['id']:n['scene_ids'][0] for n in b['node_bindings']}
+    ed=read(folder/'editorial.json')[key]
+    walk={r['step']:r for r in ed['reviewer']['walk']}
+    need(labels==method['nodes'] and len(walk)==len(m['dependencies']),'Incomplete reader path')
+    for dep in m['dependencies']:
+        route=walk[dep['id']]
+        need(route['framed'] and route['connections'] and
+             (route['start'],route['end'])==(labels[dep['source']],labels[dep['target']]),
+             'Unbound or reversed mechanism step '+dep['id'])
+    for slot in b['art_direction']['asset_slots']:
+        need(any(item['material']==slot['id'] and item['in_frame']==slot['parent']
+                 and all(x>=y for x,y in zip(item['print_pt'],slot['min_size_pt']))
+                 for item in ed['artist']['objects_in_use']),'Artwork moved from the approved module')
+    review=g.path(row['review'])
+    need((g.key(review),sha(review)) in evidence,'Bind the actual reader report')
+    doc=read(review)
+    need(doc['reviewer']==reviewer and doc['status']=='pass' and doc['image_sha256']==sha(image)
+         and doc['source_sha256']==sha(source),'Reader must judge this paper and this print')
+    checks=stage.get('reviewer_checks',{}).get(reviewer,stage['required_checks'])
+    need(all(doc['observations'][k].strip() for k in checks),'Missing reader observations')
+    seal=checked_ref(doc['seal'],scene.parent,scene.parent/'blind.json')
+    first=read(seal)
+    for actor in stage['required_reviewers']:
+        blind=read(checked_ref(first['readers'][actor],seal.parent))
+        need(blind['reviewer']==actor and blind['image_sha256']==first['image']['sha256'],'First read changed')
+    if first['image']['sha256']!=sha(image):
+        need(any(sha(f)==first['image']['sha256'] for f in (scene.parent/'prior').glob('*/'+image.name)),
+             'Archive the anonymously reviewed print')
+        need(doc.get('informed_revision'),'Revised figures require an explicit informed reread')
+    if reviewer!=stage['owner']:
+        need(doc.get('source_findings') and doc.get('response'),'Address the paper and first-read issues')
+        for finding in doc['source_findings']:
+            page=str(finding['page'])
+            need(finding['quote'] and finding['quote'] in (desk/('p'+page+'.txt')).read_text(encoding='utf8')
+                 and finding['observation'].strip(),'Provide a located source observation')
+
+
+def package_plate(desk,root,g):
+    from zipfile import ZipFile,ZIP_DEFLATED
+    import shutil
+    w=desk/'issue'
+    item=g.plan['figures'][0]
+    key=item['id']
+    qa=root/'qa_and_advisory'
+    edit=root/'editable_sources'
+    for path in [qa,edit,root/'figures']:path.mkdir(exist_ok=True,parents=True)
+    for ext in ('.pdf','.png','.svg'):
+        shutil.copyfile(w/(key+ext),root/'figures'/(key+ext))
+    for f in ('mechanism.json','blueprint.json'):shutil.copyfile(w/f,edit/f)
+    folder=desk/'editions'/read(w/'scene.json')['edition']
+    study=desk/'studies'/read(folder/'edition.json')['study']
+    with ZipFile(edit/'desk.zip','w',ZIP_DEFLATED) as z:
+        for entry in [desk/'paper.json',desk/'direction.json',desk/'art',desk/'details',
+                      study/'source.json',study/'board.png',folder,*desk.glob('p[0-9]*.txt')]:
+            for path in entry.rglob('*') if entry.is_dir() else [entry]:
+                if path.is_file():z.write(path,path.relative_to(desk))
+    with ZipFile(qa/'reviews.zip','w',ZIP_DEFLATED) as z:
+        z.write(w/'blind.json','blind.json')
+        for path in (w/'prior').glob('*/*'):
+            if path.suffix in ('.png','.json'):z.write(path,path.relative_to(w))
+        for actor,row in read(w/'blind.json')['readers'].items():
+            z.write(row['path'],'blind/'+actor+'.json')
+        for stage in ('mechanism','canvas'):
+            step=g.steps[stage]
+            approved=[g.step_receipt(step['finish'],step,'finish')['self_check']]
+            approved.extend(g.step_receipt(v,step,'review')['report'] for v in step['reviews'].values())
+            for receipt in approved:
+                g.check_receipt(receipt)
+                r=read(g.path(receipt['path']))
+                report=g.path(r[stage.replace('canvas','figure')+'_reviews'][0]['review'])
+                z.write(report,stage+'/'+r['reviewer']+'.json')
+                if stage=='mechanism':
+                    z.write(read(report)['source_inventory']['path'],stage+'/'+r['reviewer']+'-inventory.json')
+    placement=dict(figure_id=key,page=item['page'],roi_pt=item['roi_pt'],
+                   figure_pdf='../figures/'+key+'.pdf',figure_sha256=sha(w/(key+'.pdf')))
+    manifest=qa/'placements.json'
+    plan=dict(source_sha256=g.plan['scope']['protected_inputs'][1]['sha256'],placements=[placement])
+    if not manifest.exists():store(manifest,plan)
+    need(read(manifest)==plan,'Existing placement differs from the frozen print')

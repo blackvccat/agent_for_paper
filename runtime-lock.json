@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "module_id": "paper-figure-in-place-patcher",
-  "module_version": "3.43.0-harness",
+  "module_version": "3.51.1-harness",
   "python": {
     "minimum": "3.9",
     "tested": "3.9.6",

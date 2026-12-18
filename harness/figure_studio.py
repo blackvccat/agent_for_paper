@@ -123,6 +123,20 @@ class Plate:
         self.dx = self.dy = 0
         self.labels = []
         self.ids = set()
+        self.alternatives = {}
+
+    @contextmanager
+    def native_carrier(self):
+        """Keep the authored fallback for ink/withdrawal proofs, never double its rim."""
+        editable,outline,_=self.parents
+        i,j=len(editable),len(outline)
+        yield
+        group=outline.get('id')
+        if not group or group in self.alternatives:
+            raise ValueError('Give each carrier its own named drawing group')
+        self.alternatives[group]=list(outline)[j:]
+        del editable[i:]
+        del outline[j:]
 
     @contextmanager
     def group(self, name, x=0, y=0):
@@ -200,6 +214,8 @@ class Plate:
 
     def line(self,points,color=None,sw=.9,arrow=0,dash=None):
         pts=list(points)
+        if getattr(self,'method',False):
+            self.__dict__.setdefault('rules',[]).append([(x+self.dx,y+self.dy) for x,y in pts])
         color=color or self.ink
         if arrow:
             x,y=pts[-1]
@@ -238,10 +254,16 @@ class Plate:
         else:self.path('M'+' L'.join(f'{x} {y}' for x,y in pts),None,color,sw,dash)
 
     def width(self,s,size=9,bold=False,serif=False):
+        if hasattr(self,'lettering'):
+            size=self.lettering['title' if serif else 'body']
+            bold=serif
         return _type(self.title if serif else self.family,bold).width(str(s),size)
 
     def text(self,x,y,s,size=9,color=None,bold=False,align='start',serif=False):
         """Anchor at baseline. Record actual glyph ink for proof, never shrink to fit."""
+        if hasattr(self,'lettering'):
+            size=self.lettering['title' if serif else 'body']
+            bold=serif
         font=_type(self.title if serif else self.family,bold)
         s=str(s)
         color=color or self.ink
@@ -293,6 +315,20 @@ class Plate:
                 'data-concept':asset['name'],'{http://www.w3.org/1999/xlink}href':url})
         return u,v,a,b
 
+    def withdrawn(self,names=None):
+        """Restore just the requested native appearances in the same full plate."""
+        import copy
+        plain=copy.deepcopy(self.layers[1])
+        for node in plain.iter():
+            for image in list(node):
+                if 'data-concept' not in image.attrib:continue
+                if names is not None and image.get('data-concept') not in names:continue
+                index=list(node).index(image)
+                node.remove(image)
+                for i,mark in enumerate(self.alternatives.get(node.get('id'),[])):
+                    node.insert(index+i,copy.deepcopy(mark))
+        return ET.tostring(plain,encoding='utf-8')
+
     def export(self, dest, dpi=180):
         import fitz
         from PIL import Image
@@ -315,22 +351,27 @@ class Plate:
             with fitz.open(stream=blob,filetype='svg') as doc:
                 if mode=='.outline':
                     with fitz.open(stream=doc.convert_to_pdf(),filetype='pdf') as pdf:
+                        if getattr(self,'method',False):
+                            # An all-white SVG alpha mask needlessly changes the transparency
+                            # group of a whole journal page in some PDF rasterizers.
+                            for xref,mask,*_ in pdf[0].get_images():
+                                if mask and set(pdf.xref_stream(mask))=={255}:
+                                    pdf.xref_set_key(xref,'SMask','null')
                         pdf.save(str(dest)+'.pdf',garbage=4,deflate=True)
-                        pix=pdf[0].get_pixmap(dpi=dpi)
+                        if getattr(self,'method',False):
+                            with fitz.open(str(dest)+'.pdf') as printed:
+                                pix=printed[0].get_pixmap(dpi=dpi)
+                        else:
+                            pix=pdf[0].get_pixmap(dpi=dpi)
                         pix.save(str(dest)+'.png')
                         im=Image.frombytes('RGB',(pix.width,pix.height),pix.samples)
                         im.convert('L').resize((round(self.w*1.6),round(self.h*1.6))).save(str(dest)+'.gray.png')
                 else:
                     doc[0].get_pixmap(dpi=120).save(base+'.png')
-        artwork=[n.get('data-concept') for n in self.layers[1].iter('image')]
+        artwork=[n.get('data-concept') for n in self.layers[1].iter() if 'data-concept' in n.attrib]
         if artwork:
             # Same coordinate system, including all labels, with illustrations switched off.
-            import copy
-            plain=copy.deepcopy(self.layers[1])
-            for node in plain.iter():
-                for image in node.findall('image'):
-                    node.remove(image)
-            with fitz.open(stream=ET.tostring(plain,encoding='utf-8'),filetype='svg') as doc:
+            with fitz.open(stream=self.withdrawn(),filetype='svg') as doc:
                 doc[0].get_pixmap(dpi=144).save(str(dest)+'.vector.png')
         return dict(name=dest.name,size=[self.w,self.h],**({'art':artwork} if artwork else {}),smallest=min((z[1] for z in self.labels),default=None),
                     collisions=issues)

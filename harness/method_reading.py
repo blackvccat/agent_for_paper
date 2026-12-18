@@ -21,6 +21,38 @@ def clean(text):
     return " ".join(re.sub(r"(?<=[a-z])-\s*\n(?=[a-z])", "", text).split())
 
 
+def method_text(page):
+    """Discard only sustained, aligned runs of small, isolated outer line numbers."""
+    from collections import defaultdict
+    candidates=defaultdict(list)
+    lines=[]
+    w=page.rect.width
+    for block in page.get_text('dict',flags=0)['blocks']:
+        for line in block.get('lines',[]):
+            spans=line['spans']
+            text=''.join(s['text'] for s in spans)
+            x,y,u,v=line['bbox']
+            digits=text.strip()
+            if (len(spans)==1 and spans[0]['size']<=9 and re.fullmatch('[0-9]{1,5}',digits)
+                    and (u<w*.085 or x>w*.915)):
+                side='left' if u<w*.085 else 'right'
+                candidates[(side,spans[0]['font'],round(spans[0]['size'],1))].append(
+                    (y,len(lines),int(digits),x,u))
+            lines.append(text)
+    margins=set()
+    for items in candidates.values():
+        run=[]
+        for item in sorted(items):
+            if run and not (item[2]==run[-1][2]+1 and 5<item[0]-run[-1][0]<40
+                    and min(abs(item[k]-run[-1][k]) for k in (3,4))<3):
+                run=[]
+            run.append(item)
+            if len(run)==6:margins.update(a[1] for a in run)
+            if len(run)>6:margins.add(item[1])
+    if not margins:return clean(page.get_text())
+    return clean('\n'.join(s for i,s in enumerate(lines) if i not in margins))
+
+
 def read_pages(source, pages):
     import fitz
     with fitz.open(source) as doc:

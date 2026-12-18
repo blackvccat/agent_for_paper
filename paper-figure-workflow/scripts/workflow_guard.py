@@ -574,6 +574,13 @@ class Gate:
             row = bound[self.key(contract["scene"])]
             need(self.key(row.get("figure", "")) == self.key(contract["figure"]), "Figure review PNG mismatch")
             evidence = {(self.key(e["path"]), e["sha256"]) for c in report["checks"] for e in c["evidence"]}
+            if contract.get("format") == "plate":
+                from harness.figures import verify_plate
+                try:
+                    verify_plate(self, s, contract, row, reviewer, evidence)
+                except (ValueError, TypeError, KeyError, OSError) as error:
+                    raise GateError(f"Plate review failed: {error}") from error
+                continue
             proof_fields = []
             if "connector_semantics" in required or set(required) & SCIENCE_CHECKS:
                 proof_fields.append("semantic_review")

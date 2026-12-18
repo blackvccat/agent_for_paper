@@ -441,10 +441,24 @@ class ColorEvidenceTests(unittest.TestCase):
             color_intent=dict(roles={"b":"focus"}))
 
     def test_frames_beat_unrelated_plot_cycle(self):
+        from harness.editorial_color import paper_ink, print_inks, plate_palette
+        anchor=paper_ink(self.source)
         out=sc.bind(self.layout,self.e)
         sel=out["color_profile"]["selection"]
         self.assertEqual(sel["reason"],"repeated_frames")
         self.assertEqual(len(sel["source_colors"]),1)
+        self.assertEqual(anchor['reference'],sel['source_colors'][0])
+        self.assertTrue(anchor['pages'])
+        for mode in ('pair','single','mono'):
+            spec=dict(mode=mode,bind={'result':'focus'})
+            profile=print_inks(anchor,spec)
+            table=plate_palette(dict(print_profile=profile,press=spec,palette={'fixed':'#379Ab3'}))
+            self.assertEqual(table['fixed'],'#379Ab3')
+            self.assertEqual(table['result'],table['print.focus'])
+            self.assertGreaterEqual(profile['gray_gap'],10)
+            self.assertGreaterEqual(profile['text_min'],4.5)
+            if mode=='mono':
+                self.assertTrue(all(len(set(sc.rgb(v)))==1 for v in profile['inks'].values()))
         self.assertNotIn(sel["source_colors"][0],["#1F77B4","#FF7F0E"])
         check_bindings(out,self.source)
         self.assertEqual(sc.bind(out,self.e),out)

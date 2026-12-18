@@ -11,6 +11,7 @@ from .figure_studio import Bounds, Plate, elbow_route
 from .production import read, store
 from .method_reading import clean, sha
 from .review_contracts import need
+from .editorial_color import plate_palette, print_inks
 
 
 def tint(color, amount=.12):
@@ -19,7 +20,8 @@ def tint(color, amount=.12):
 
 def icon(p,w,h,kind,color,ink,letter=''):
     """Media and geometry, not a lookup from a paper topic to a layout."""
-    pale=tint(color,.17)
+    stock=getattr(p,'stock',None)
+    pale=stock['tint' if color==stock['focus'] else 'wash'] if stock else tint(color,.17)
     m=w/2
     if kind=='leaf':
         for i in range(2,-1,-1):
@@ -40,7 +42,7 @@ def icon(p,w,h,kind,color,ink,letter=''):
         for i in (2,1,0):
             y=i*h*.2
             p.path(f'M0 {y+h*.28} L{m} {y} {w} {y+h*.28} {m} {y+h*.56}Z',
-                   pale if i==0 else tint(color,.8-.19*i),color,.75)
+                   pale if i==0 else (stock['paper'] if stock else tint(color,.8-.19*i)),color,.75)
         h*=.56
     elif kind in ('disc','ring'):
         p.dot(m,h/2,m-.4,pale if kind=='ring' else color,color,.8)
@@ -67,12 +69,14 @@ def icon(p,w,h,kind,color,ink,letter=''):
 def book(desk):
     sheet=read(desk/'paper.json')
     return dict(style=sheet['style'],layout=sheet['layout'],width=sheet['layout'].get('width_pt'),
-                source=sheet['style']['source_sha256'])
+                source=sheet['style']['source_sha256'],press=sheet.get('press'))
 
 
 class Score:
     def __init__(self,style,palette,w,h,assets=None):
         self.assets=assets or {}
+        self.imprint=None
+        self.redraw={}
         self.palette=palette
         self.ink=self.color('ink')
         self.p=Plate(w,h,self.ink,style['label'],style['title'])
@@ -95,18 +99,48 @@ class Score:
         self.transitions=[]
         self.scales={}
         self.extents=[]
+        self.frame_roles=None
+        self.legacy_frames=False
+        self.focus_face='paper'
+        self.glyph_runs=[]
+        self.sites=[]
+        self.operations=[]
+        self.prefix=''
+        self.sources={}
+        self.primitives=[]
+        self.in_glyph=False
+        self.letter_spaces={}
+        self.miniatures={}
 
     def studio(self,data,name):
+        apply_lettering(self,data,name)
+        if not data.get('directed') or name in data['directed']:
+            self.imprint=data.get('press',{}).get('imprint')
+            # Only replays of the original v2 imprint use tinted focus frames.
+            if data.get('frame_version')==2:self.focus_face='tint'
+            if data.get('frame_version')==2 and self.imprint and name in self.imprint.get('scopes',{}):
+                self.imprint=dict(self.imprint,modules=self.imprint['scopes'][name])
+        self.redraw=data.get('redraw',{})
+        if self.imprint is not None:
+            self.ink=self.p.ink=self.palette['print.text']
+            self.p.stock=data['print_profile']['inks']
         self.symbols=data.get('logic',{}).get(name,{}).get('signals',{})
         self.motifs=data.get('motifs',{})
         self.glyphs=data.get('glyphs',{})
+        self.miniatures=data.get('miniatures',{})
         self.finishes=data.get('finishes',{})
+        if 'print_profile' in data:
+            self.frame_roles=data.get('press',{}).get('frames',{}).get(name,{})
 
     def detail(self,role,name,x,y,w,h):
-        self.details.append((role,str(name),[x+self.p.dx,y+self.p.dy,w,h]))
+        rows=self.primitives if role in ('line','dot','panel') else self.details
+        rows.append((role,str(name),[x+self.p.dx,y+self.p.dy,w,h]))
 
-    def glyph(self,kind,w,h,color,letter=''):
+    def glyph(self,kind,w,h,color,letter='',*,site='mark'):
         """A paper-specific original at print size. The key uses the same drawing."""
+        self.glyph_runs.append(kind)
+        self.sites.append(dict(family=kind,at=[self.p.dx,self.p.dy,w,h],site=site,path=self.prefix+site.partition(':')[2],
+                               ink=color,label=str(letter)))
         if kind not in self.glyphs:
             return icon(self.p,w,h,kind,color,self.ink,letter)
         shape=self.glyphs[kind]
@@ -114,16 +148,39 @@ class Score:
         need(all(m[0] in ('line','path','dot','box','t') for m in layers(shape)),
              'Use native ink and lettering in a glyph')
         local=Score.__new__(Score)
-        local.__dict__={**self.__dict__,'refs':{},'extents':[],'scales':{}}
+        local.__dict__={**self.__dict__,'refs':{},'extents':[],'scales':{},'in_glyph':True}
         palette={'$ink':color,'$letter':letter}
-        local.draw([[op,*[palette.get(a,a) if isinstance(a,str) else a for a in args]]
-                    for op,*args in layers(shape)])
+        def draw(rows):
+            local.draw([[op,*[palette.get(a,a) if isinstance(a,str) else a for a in args]]
+                        for op,*args in rows])
+        start=len(self.p.labels)
+        marks=layers(shape)
+        proposal=self.miniatures.get(kind,{})
+        asset=self.assets.get(kind)
+        if proposal.get('part') and asset and asset.get('component')==proposal['part']:
+            # Register the actual trimmed master against the author's contact point.
+            # Lettering, signals and all external ports are independent of this layer.
+            from .concept_art import fit_miniature
+            fit=fit_miniature(proposal,asset)
+            if fit['use']:
+                with self.p.native_carrier():draw(shape['under'])
+                local.draw([['art','surface',kind,*fit['bounds']]])
+                marks=shape.get('marks',[])
+        draw(marks)
+        if shape.get('surface'):
+            for _,_,(a,b,u,v) in self.p.labels[start:]:
+                x,y=self.p.dx,self.p.dy
+                self.letter_spaces.setdefault(kind,[]).append((a-x,b-y,u-x,v-y))
 
     def color(self,name):
         if not name or name=='-':return None
+        if self.imprint is not None and name.startswith('~'):return self.palette['print.ground']
         if name.startswith('~'):return tint(self.color(name[1:]))
         value=self.palette.get(name,name)
         need(re.fullmatch('#[0-9a-fA-F]{6}',value),'Define ink '+name)
+        if self.imprint is not None and value not in self.p.stock.values():
+            from .editorial_color import spot_colour
+            return spot_colour(value,self.p.stock)
         return value
 
     def register(self,name,x,y,w,h):
@@ -149,15 +206,43 @@ class Score:
         self.p.physical_dashes=True
         self.register(key,x,y,w,h)
         if 'finish' in style:style={**self.finishes[style['finish']],**style}
+        role=None
+        if self.frame_roles is not None:
+            # Keep authored scientific frames unless deliberately assigned a paper role.
+            role=self.frame_roles.get(key,style.get('role',self.frame_roles.get('*')))
+            if not role and not ('fill' in style or 'ink' in style):role='plain'
+            if role and role!='preserve':
+                rules={'plain':('line','paper',.75),'group':('rule','ground',.72),
+                       'main':('main','paper',.95),
+                       'focus':('focus','tint' if self.legacy_frames else 'paper',1.08),
+                       'aside':('rule','paper',.72)}
+                need(role in rules,'Unknown print frame role '+str(role))
+                edge,face,sw=rules[role]
+                style=dict(style,ink='print.'+edge,fill='print.'+face,weight=sw,
+                           radius=min(2,style.get('radius',1.5)))
+        if self.imprint is not None:
+            design=self.imprint
+            role=design.get('modules',{}).get(self.prefix+key,
+                 design.get('containers',{}).get(self.prefix+key,role or style.get('role','plain')))
+            edge,face,weight={
+                'main':('main','paper',.95),'group':('rule','ground',.75),
+                'focus':('focus',self.focus_face,1),'outline':('focus','paper',1),'aside':('line','paper',.75)
+            }.get(role,('text','paper',.75))
+            style=dict(style,ink='print.'+edge,fill='print.'+face,weight=weight,
+                       radius=design.get('radius',0) if design.get('radius') in (2,2.5,3) else 0,
+                       dash='3 2' if role=='aside' or (role=='group' and design.get('group_dash')) else None)
         ink=self.color(style.get('ink','ink'))
+        heading='print.text' if role in ('group','aside') else style.get('ink','ink')
         paper=self.color(style.get('fill','-'))
         p=self.p
         cut=style.get('cut',0)
         weight=style.get('weight',.92)
+        dash=style.get('dash','3 2' if role=='aside' else None) if role else None
         if cut:
             need(0<cut<min(w,h)/2,'Cut inside the frame')
             u,v=x+w,y+h
-            p.path(f'M{x+cut} {y} H{u-cut} L{u} {y+cut} V{v-cut} L{u-cut} {v} H{x+cut} L{x} {v-cut} V{y+cut} Z',paper,ink,weight)
+            p.path(f'M{x+cut} {y} H{u-cut} L{u} {y+cut} V{v-cut} L{u-cut} {v} H{x+cut} L{x} {v-cut} V{y+cut} Z',paper,ink,weight,dash)
+        elif dash:p.path(f'M{x} {y} h{w} v{h} h{-w} Z',paper,ink,weight,dash)
         else:p.rect(x,y,w,h,paper,ink,weight,style.get('radius',3))
         # An author can quote a material or a visual hierarchy at the corners,
         # leaving the long edges (and the live ports) clear.
@@ -170,16 +255,18 @@ class Score:
             kind,label=style['index']
             g=self.glyphs[kind]
             self.draw([['mark',key+'_index',x+style.get('margin',3),y+(style['header']-g['h'])/2,
-                        kind,g['w'],g['h'],style.get('ink','ink'),label]])
+                        kind,g['w'],g['h'],heading,label]])
         title=style.get('title')
         if title:
             size=style.get('pt',10)
             inset=style.get('inset',6)
             if isinstance(title,dict):title=self.caption(title,size,'hb')
-            p.text(x+inset,y+size+1.5,title,size,ink,True,serif=style.get('serif',True))
+            p.text(x+inset,y+size+1.5,title,size,self.color(heading),
+                   True,serif=style.get('serif',True))
         self.frames[key]=dict(title=title or '',ink=ink)
+        if role:self.frames[key].update(role=role,fill=paper,weight=weight,dash=dash)
         if cut:self.frames[key]['cut']=cut
-        if 'opening' in style:
+        if self.legacy_frames and 'opening' in style:
             gap,paper=style['opening']
             self.frames[key]['opening']=[gap,self.color(paper),weight]
         if style.get('art'):
@@ -187,6 +274,12 @@ class Score:
             u,v,a,b=style['window']
             self.draw([['art',key+'_art',asset,x+u,y+v,a,b]])
             self.frames[key]['material']=asset
+        for design,u,v in style.get('views',[]):
+            # The illustration travels with this operation, including its live ports.
+            obj=self.motifs[design]
+            need(0<=u<=w-obj['w'] and 0<=v<=h-obj['h'],f'{design} needs room inside {key}')
+            self.draw([['item',key+'_'+design,design,x+u,y+v,{}]])
+            self.frames[key].setdefault('views',[]).append(design)
 
     def hierarchy(self):
         """Smallest enclosing frame owns a child, regardless of drawing order."""
@@ -209,7 +302,7 @@ class Score:
             length,h=g.get('w',12),g.get('h',12)
             top=y-3-h/2 if g else y-9
             with self.p.group('key'+str(len(self.p.ids)),x,top):
-                self.glyph(s['shape'],length,h,color,s.get('letter',''))
+                self.glyph(s['shape'],length,h,color,s.get('letter',''),site='key:'+signal)
         else:
             length=20
             self.p.line([(x,y-3),(x+length,y-3)],color,s.get('weight',1),s.get('tip',4),s.get('dash'))
@@ -357,9 +450,15 @@ class Score:
         with p.group('part'+str(len(p.ids)),x,y):
             sub=Score.__new__(Score)
             sub.__dict__={**self.__dict__,'refs':{},'pending':[],'scales':{},'extents':[],'tracks':{},
-                          'paths':[],
+                          'paths':[],'prefix':self.prefix+key+'_',
                           'frames':{},'area':(study['w'],study['h'])}
-            sub.draw([[op,*apply(args)] for op,*args in layers(study)])
+            rows=layers(study)
+            if study.get('replace_under') and study.get('actor'):
+                n=len(study['under'])
+                with p.native_carrier():
+                    sub.draw([[op,*apply(args)] for op,*args in rows[:n]])
+                rows=rows[n:]
+            sub.draw([[op,*apply(args)] for op,*args in rows])
             sub.route()
         for path in sub.paths:
             if sub.frames or self.frames:path['ports']=[key+'_'+port for port in path['ports']]
@@ -371,6 +470,28 @@ class Score:
         for name,meta in sub.frames.items():
             self.frames[key+'_'+name]=meta
         self.register(key,x,y,study['w'],study['h'])
+
+    def accent(self,tracks,signal,mode='shared',anchor=(.5,0),offset=(0,0)):
+        """Place an authored symbol by identity, even after tracks change order."""
+        from collections import Counter
+        need(len(tracks)>=2 and len(set(tracks))==len(tracks),'Compare distinct tracks')
+        groups=[self.tracks[k] for k in tracks]
+        counts=Counter(k for row in groups for k in row)
+        if mode in ('shared','unique'):
+            matches=[(name,k) for name,row in zip(tracks,groups) for k in row
+                     if (counts[k]>1)==(mode=='shared')]
+        else:
+            need(len(groups)==2 and mode in ('removed','introduced','retained'),
+                 'Compare two ordered tracks for a change of state')
+            i=int(mode!='removed')
+            matches=[(tracks[i],k) for k in groups[i] if (k in groups[1-i])==(mode=='retained')]
+        shape=self.glyphs[self.symbols[signal]['shape']]
+        w,h=shape['w'],shape['h']
+        for name,k in matches:
+            ref=self.refs[name+'_'+k]
+            x=ref.x+ref.w*anchor[0]+offset[0]-w/2
+            y=ref.y+ref.h*anchor[1]+offset[1]-h/2
+            self.draw([['symbol',name+'_'+k+'_'+signal,x,y,w,h,signal]])
 
     def draw(self,rows,studies=None):
         p=self.p
@@ -400,6 +521,8 @@ class Score:
                 elif op=='item':
                     key,design,x,y,aliases=args
                     motif=self.motifs[design]
+                    self.operations.append(dict(name=design,site=self.prefix+key,
+                        at=[p.dx+x,p.dy+y,motif['w'],motif['h']]))
                     need(all(mark[0]!='item' for mark in layers(motif)),'A motif must be a leaf')
                     self.place(key,motif,x,y,aliases)
                     self.detail('object',key,x,y,motif['w'],motif['h'])
@@ -410,9 +533,22 @@ class Score:
                 elif op=='art':
                     name,key,x,y,w,h=args
                     need(key in self.assets,'Mount the concept material first: '+str(key))
-                    u,v,a,b=p.illustration(self.assets[key],x,y,w,h)
+                    recut=self.redraw.get(key)
+                    if recut:
+                        # The agent draws a new, editable silhouette from an inspected anonymous
+                        # reference. No automatic trace, imported lettering or raster evidence.
+                        with p.group('recut'+str(len(p.ids)),x,y):
+                            for layer in p.parents[:2]:layer.set('data-concept',key)
+                            need(all(m[0] in ('box','line','path','dot','mark') and
+                                     (m[0]!='line' or not m[3]) for m in recut['marks']),
+                                 'Keep type and directed relations in the scientific layer')
+                            self.draw(recut['marks'])
+                        u,v,a,b=x,y,w,h
+                    else:
+                        u,v,a,b=p.illustration(self.assets[key],x,y,w,h)
                     self.register(name,u,v,a,b)
-                    self.illustrations.append(dict(material=key,at=[u+p.dx,v+p.dy,a,b]))
+                    self.illustrations.append(dict(material=key,at=[u+p.dx,v+p.dy,a,b],
+                         **({'vector_from_concept':recut['feature']} if recut else {})))
                 elif op=='strip':
                     self.strip(*args)
                 elif op=='stream':
@@ -438,9 +574,12 @@ class Score:
                         need(key not in series,'Use a distinct identity per occurrence')
                         series[key]=col
                         self.draw([['mark',name+'_'+key,x+i*dx,y+i*dy,kind,w,h,col,*label]])
+                elif op=='accent':
+                    self.accent(*args)
                 elif op=='carry':
                     left,right,depart,arrive,*opts=args
                     before,after=self.tracks[left],self.tracks[right]
+                    self.sources.setdefault(self.prefix+left,[]).append(self.prefix+right)
                     keep=[k for k in before if k in after]
                     self.transitions.append(dict(stages=[left,right],retained=keep,
                         removed=[k for k in before if k not in after],
@@ -461,7 +600,11 @@ class Score:
                     p.path(d,c(fill),c(o[0]),o[1])
                 elif op=='line':
                     col,sw,tip,pts,*dash=args
+                    need(not tip or not getattr(p,'method',False),'Assign a named dependency to this arrow')
                     p.line(pts,c(col),sw,tip,*dash)
+                    if not self.in_glyph and pts:
+                        xs,ys=zip(*pts)
+                        self.detail('line',col,min(xs),min(ys),max(xs)-min(xs),max(ys)-min(ys))
                     if tip:
                         for u,v in (pts[0],pts[-1]):
                             self.detail('tip',col,u-6,v-6,12,12)
@@ -477,6 +620,7 @@ class Score:
                         o+=['-','-',.8,0][len(o):]
                         p.rect(x,y,w,h,c(o[0]),c(o[1]),o[2],o[3])
                         if name!='-':self.detail('box',name,x,y,w,h)
+                        elif not self.in_glyph:self.detail('panel',name,x,y,w,h)
                     if op=='frame':
                         col,title=o
                         p.rect(x,y,w,h,None,c(col),.84,4)
@@ -487,6 +631,7 @@ class Score:
                     name,x,y,r,col,*o=args
                     self.register(name,x-r,y-r,2*r,2*r)
                     p.dot(x,y,r,c(col),c(o[0]) if o else None)
+                    if not self.in_glyph:self.detail('dot',name,x-r,y-r,2*r,2*r)
                 elif op in ('mark','row'):
                     name,x,y,kind,w,h,*rest=args
                     if op=='mark':
@@ -502,7 +647,7 @@ class Score:
                         self.register(key,u,v,w,h)
                         self.detail('glyph',kind+' · '+key,u,v,w,h)
                         with p.group('m'+str(len(p.ids)),u,v):
-                            self.glyph(kind,w,h,c(col),*label)
+                            self.glyph(kind,w,h,c(col),*label,site=op+':'+str(key))
                 else:
                     raise ValueError('Unknown brush '+str(op))
             except (IndexError,KeyError,TypeError,ValueError,AttributeError) as e:
@@ -521,11 +666,11 @@ class Score:
                 return text
         raise ValueError('Widen label or provide a faithful shorter form: '+forms[0])
 
-    def openings(self,points):
-        """Interrupt a parent rule only where a perpendicular connector crosses it."""
+    def frame_crossings(self,points):
+        """Index perpendicular crossings for inspection without erasing the frame."""
         for key,meta in self.frames.items():
-            if 'opening' not in meta:continue
-            gap,ground,weight=meta['opening']
+            if self.legacy_frames and 'opening' not in meta:continue
+            gap,ground,weight=meta.get('opening',(0,None,0))
             rect=self.refs[key]
             for (x,y),(u,v) in zip(points,points[1:]):
                 if x!=u and y!=v:continue
@@ -535,8 +680,9 @@ class Score:
                 if min(along-lo,lo+span-along)<meta.get('cut',0)+gap/2:continue
                 for edge in ((rect.y,rect.y+rect.h) if vertical else (rect.x,rect.x+rect.w)):
                     if min(a,b)<edge<max(a,b):
-                        pts=[(t,edge) if vertical else (edge,t) for t in (along-gap/2,along+gap/2)]
-                        self.p.line(pts,ground,weight+.55)
+                        if self.legacy_frames:
+                            pts=[(t,edge) if vertical else (edge,t) for t in (along-gap/2,along+gap/2)]
+                            self.p.line(pts,ground,weight+.55)
                         i,j=(x,edge) if vertical else (edge,y)
                         self.detail('crossing',key,i-6,j-6,12,12)
 
@@ -558,7 +704,8 @@ class Score:
                 via=([(mid,y),(mid,v)] if axis=='x' else [(x,mid),(u,mid)])
                 via=[pt for pt in via if pt not in ((x,y),(u,v))]
                 if len(via)==2 and via[0]==via[1]:via=[]
-            if via is not None:self.openings([start.at(),*via,end.at()])
+            if via is not None or not self.legacy_frames:
+                self.frame_crossings([start.at(),*(via or []),end.at()])
             self.p.connect(start,end,self.color(color),sw,tip,via,dash)
             self.paths.append(dict(ports=[a,b],ends=[[z.x+self.p.dx,z.y+self.p.dy] for z in (start,end)]))
             if self.frames and via is not None:
@@ -587,25 +734,33 @@ def _designs(data):
 def editable(desk,spec,study=False):
     """Expand a sparse edit over an immutable edition. Store a self-contained new source."""
     patch=spec if isinstance(spec,dict) else read(spec)
-    if not isinstance(patch,dict) or 'from' not in patch:
+    draft=study and isinstance(patch,dict) and 'from_study' in patch
+    if not draft and (not isinstance(patch,dict) or 'from' not in patch):
         return patch
-    key=patch['from']
-    need(re.fullmatch('[0-9a-f]{16}',key),'Choose an edition to edit')
-    base=read(desk/'editions'/key/'edition.json')
-    data=base['source']
-    need(identity(data)[:16]==key and base['paper']==book(desk)['source'],'Unrelated edition')
+    if draft:
+        need('from' not in patch,'Select one parent study or edition')
+        data=dict(study=patch['from_study'])
+    else:
+        key=patch['from']
+        need(re.fullmatch('[0-9a-f]{16}',key),'Choose an edition to edit')
+        base=read(desk/'editions'/key/'edition.json')
+        data=base['source']
+        need(identity(data)[:16]==key and base['paper']==book(desk)['source'],'Unrelated edition')
     if study:
         key=data['study']
         need(re.fullmatch('[0-9a-f]{16}',key),'Invalid study reference')
-        data=read(desk/'studies'/key/'source.json')['data']
-        need(identity(data)[:16]==key,'Unrelated studies')
+        saved=read(desk/'studies'/key/'source.json')
+        data=saved['data']
+        need(identity(data)[:16]==key and saved['paper']==book(desk)['source'],'Unrelated studies')
         data['palette'].update(patch.get('palette',{}))
-        for field in ('details','motifs','finishes','glyphs'):
+        for field in ('details','motifs','finishes','glyphs','redraw'):
             for key,value in patch.get(field,{}).items():
                 if value is None:
                     data[field].pop(key)
                     if field=='details':data.get('detail_hashes',{}).pop(key,None)
                 else:data.setdefault(field,{})[key]=value
+        for field in ('ports','lettering'):
+            if field in patch:data.setdefault(field,{}).update(patch[field])
         for field in ('layout','logic','publication'):
             for name,delta in patch.get(field,{}).items():
                 need(name in data['figures'],'Unknown figure '+name)
@@ -691,25 +846,34 @@ def spread(data):
     return plates
 
 
-def compose(desk,data,name,scene,settings,assets):
+def excerpt(desk,pages,source,what):
+    def norm(s):
+        return re.sub(r'[\s\u00ad-]+','',clean(s)).casefold()
+    page,quote=source
+    page=str(int(page))
+    if page not in pages:
+        pages[page]=norm((desk/f'p{page}.txt').read_text(encoding='utf8'))
+    need(norm(quote) and norm(quote) in pages[page],f'{what}: missing excerpt on p{page}')
+    return page,quote
+
+
+def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
     """Compile one source-backed drawing for both the proof and the final print."""
-    score=Score(settings['style'],data['palette'],scene['w'],scene['h'],assets)
+    score=Score(settings['style'],plate_palette(data),scene['w'],scene['h'],assets)
+    score.legacy_frames=legacy_frames
     graph=data.get('logic',{}).get(name,{})
     score.studio(data,name)
     score.draw(scene['marks'],data['figures'][name])
+    if score.p.method:
+        need(not score.pending and not score.paths,'Author the transfer in the mechanism, then assign its ports')
+        need(set(data.get('method',{}).get('nodes',{}).values())<=score.frames.keys(),'Every method node needs a visible scope')
     facts=[]
     arcs=[]
     routes={}
     inherited={}
     pages={}
-    def norm(s):
-        return re.sub(r'[\s\u00ad-]+','',clean(s)).casefold()
     for key,entry in graph.get('facts',{}).items():
-        page,quote=entry['source']
-        page=str(int(page))
-        if page not in pages:
-            pages[page]=norm((desk/f'p{page}.txt').read_text(encoding='utf8'))
-        need(norm(quote) and norm(quote) in pages[page],f'{name}/{key}: missing excerpt on p{page}')
+        page,quote=excerpt(desk,pages,entry['source'],name+'/'+key)
         item=dict(id=key,page=page,quote=quote,meaning=entry['meaning'])
         if 'at' in entry:
             need(entry['at'] in score.refs,'Unknown visible object '+entry['at'])
@@ -771,6 +935,21 @@ def compose(desk,data,name,scene,settings,assets):
                         longest=sorted((s for s,_,_ in dimensions),key=len,reverse=True)[:3],
                         smallest_pt=min((z[1] for z in dimensions),default=None)))
     if score.measurements:roles['researcher']['intervals']=score.measurements
+    if 'print_profile' in data:roles['artist']['press']=data['print_profile']
+    if score.imprint is not None:roles['artist']['imprint']=score.imprint
+    if score.miniatures:
+        from collections import Counter
+        appearances=Counter(score.glyph_runs)
+        placed=Counter(x['material'] for x in score.illustrations)
+        roles['artist']['miniatures']={k:dict(plan,uses=appearances[k],mounted=placed[k])
+            for k,plan in score.miniatures.items() if appearances[k]}
+        for k,plan in roles['artist']['miniatures'].items():
+            if plan.get('part'):
+                from .concept_art import fit_miniature
+                if k in assets and plan['part']==assets[k].get('component'):
+                    plan['fit']=fit_miniature(plan,assets[k])
+                    plan['reason']=plan['fit']['reason']
+                else:plan['reason']='native without master'
     if score.frames or score.symbols:
         parents=score.hierarchy()
         roles['artist'].update(scopes={k:dict(v,parent=parents[k],bounds=list(vars(score.refs[k]).values()))
@@ -805,6 +984,10 @@ def compose(desk,data,name,scene,settings,assets):
         roles['copyeditor']['fit']=print_choices(settings['layout'],[score.p.w,score.p.h],
               roles['copyeditor']['smallest_pt'],settings['style']['body_pt'],
               data.get('publication',{}).get(name))
+    if score.p.method:
+        label_routes(score)
+        need(not any(roles['reviewer'][k] for k in ('unreachable','dead_ends','off_path')),
+             'A dependency is disconnected from the reader path')
     return score,roles
 
 
@@ -902,31 +1085,362 @@ document.onkeydown=e=>{if(e.key==='ArrowRight')show(index+1);if(e.key==='ArrowLe
         .replace('ROWS',json.dumps(rows).replace('<','\\u003c')).replace('PIXELS',pixels),encoding='utf8')
 
 
-def studies(desk,spec,edition=None):
+def artwork_scope(score,box):
+    """Smallest enclosing operation, including nested motifs and panel headings."""
+    x,y,w,h=box
+    choices=[(b.w*b.h,k) for k in score.frames for b in [score.refs[k]]
+             if b.x<=x+.05 and b.y<=y+.05 and b.x+b.w>=x+w-.05 and b.y+b.h>=y+h-.05]
+    return min(choices)[1] if choices else 'page'
+
+
+def plan_page_art(desk,data,settings,assets,patch):
+    """Find carriers in actual page uses, even outside commissioned objects."""
+    from .concept_art import miniature_plan,component
+    shapes={k for k,g in data.get('glyphs',{}).items() if g.get('surface')}
+    if not shapes:return False
+    refs,owners,spaces={},{},{}
+    pages=spread(data) if data.get('layout') else {}
+    for name,parts in data['figures'].items():
+        scenes={'layout':pages[name]} if name in pages else parts
+        for group,scene in scenes.items():
+            q=Score(settings['style'],plate_palette(data),scene['w'],scene['h'],assets)
+            q.studio(data,name)
+            q.draw(layers(scene),parts)
+            for site in q.sites:
+                key=site['family']
+                if key not in shapes or key in owners:continue
+                refs[key]=dict(part=name,node=artwork_scope(q,site['at']),
+                               action='Shared visual carrier in '+group)
+                owners[key]=[key]
+            for k,boxes in q.letter_spaces.items():spaces.setdefault(k,[]).extend(boxes)
+    plans=data.get('miniatures',{})
+    fresh={k:v for k,v in owners.items() if k not in plans and k not in data.get('details',{})}
+    if fresh:
+        # Late discoveries still belong to the same art direction. Inherit only
+        # visual choices, never the manuscript, evidence notes or layout.
+        style={}
+        if (desk/'direction.json').is_file():
+            original=read(desk/'direction.json')
+            style={k:original[k] for k in ('medium','inks') if k in original}
+            style['palette']={**original.get('palette',{}),**data.get('palette',{})}
+        brief={**style,**data,'objects':refs}
+        if 'palette' in style:brief['palette']=style['palette']
+        if 'imprint' in brief.get('press',{}):
+            from .editorial_color import imprint_plan
+            imprint_plan(desk,brief)
+        plans.update(miniature_plan(desk,brief,fresh,spaces))
+        data['miniatures']=plans
+    changed=False
+    for k,plan in plans.items():
+        if k not in owners or not plan.get('part'):continue
+        if k in assets:assets[k].pop('mini_fit',None)
+        if spaces.get(k):
+            plan['letter_space']=[round(f(v),4) for f,v in
+                                  zip((min,min,max,max),zip(*spaces[k]))]
+        else:plan.pop('letter_space',None)
+        if k in patch.get('details',{}):
+            plan['withdrawn']=patch['details'][k] is None
+        if k not in assets and not plan.get('withdrawn') and (component(
+                desk,plan['part'])/'art/index.json').exists():
+            data.setdefault('details',{})[k]=plan['part']
+            changed=True
+    return changed
+
+
+def illustration_plan(desk,data,views,summary,prompts):
+    """Locate important operations from actual endpoints, independent of subject or layout."""
+    from collections import Counter
+    objects={v['study_object']:k for k,v in data.get('glyphs',{}).items() if v.get('study_object')}
+    choices=[]
+    for fig,(score,_) in views.items():
+        arrivals,departures=Counter(),Counter()
+        for path in score.paths:
+            src,dst=[p.partition('.')[0] for p in path['ports']]
+            departures[src]+=1
+            arrivals[dst]+=1
+        for obj in score.operations:
+            owner=artwork_scope(score,obj['at'])
+            name=obj['name']
+            art=objects.get(name)
+            motif=data['motifs'][name]
+            if motif.get('role','carrier')!='carrier' or motif.get('native_only') or not motif.get('allow_generation',True):continue
+            status=summary.get(art,{}).get('route','explore')
+            if motif.get('actor'):status='on sheet'
+            choices.append(dict(figure=fig,object=name,scope=owner,at=obj['at'],
+                                incoming=arrivals[owner],outgoing=departures[owner],
+                                route=status,material=art))
+    # Surface an interaction before a freestanding decoration. Order is a
+    # starting point for the author, never permission to send local text.
+    choices.sort(key=lambda z:(not(z['incoming'] and z['outgoing']),
+                               -z['incoming']-z['outgoing'],-z['at'][2]*z['at'][3]))
+    from .concept_art import host_requests
+    return choices,host_requests(desk,prompts,[s['material'] for s in choices if s['material']])
+
+
+def compare_illustrations(target,views,families,summary,data):
+    """Matched contextual crops. Preserve neighboring ink, labels, scale and ports."""
+    import fitz
+    from contextlib import ExitStack
+    from .scientific_typesetting import font_path
+    rows=[]
+    for tag,items in families.items():
+        if summary[tag]['route']!='mounted':continue
+        # One view per ink state in the body, before secondary examples in keys.
+        seen=set()
+        for s in sorted(items,key=lambda r:r['site'].startswith('key:')):
+            state=s['figure'],s['ink']
+            if state in seen:continue
+            seen.add(state)
+            rows.append((tag,s))
+    if not rows:return {}
+    with ExitStack() as stack:
+        book=stack.enter_context(fitz.open())
+        sources={}
+        for i,(tag,s) in enumerate(rows):
+            name=s['figure']
+            score,path=views[name]
+            if name not in sources:
+                tags={k for k,r in rows if r['figure']==name}
+                with fitz.open(stream=score.p.withdrawn(tags),filetype='svg') as doc:
+                    native=stack.enter_context(fitz.open(stream=doc.convert_to_pdf(),filetype='pdf'))
+                sources[name]=native,stack.enter_context(fitz.open(path.with_suffix('.pdf')))
+            if i%6==0:
+                page=book.new_page(width=504,height=34+88*min(6,len(rows)-i))
+                for x,label in [(9,'Object'),(121,'Native'),(313,'Illustrated')]:
+                    page.insert_text((x,18),label,fontname='Label',
+                        fontfile=str(font_path('SourceSans3-Bold')),fontsize=10,color=(.08,.25,.3))
+            y=26+88*(i%6)
+            page.draw_line((8,y),(496,y),width=.5,color=(.82,.84,.85))
+            display=data['glyphs'][tag].get('study_object',tag)
+            page.insert_text((9,y+32),display[:21],fontname='Label',fontsize=8)
+            page.insert_text((9,y+46),s['scope'][:23],fontname='Label',fontsize=7)
+            x,t,w,h=s['at']
+            pad=max(4,min(w,h)*.19)
+            clip=fitz.Rect(x-pad,t-pad,x+w+pad,t+h+pad)&sources[name][1][0].rect
+            if clip.is_empty:continue
+            for left,doc in zip((116,308),sources[name]):
+                page.show_pdf_page(fitz.Rect(left,y+4,left+180,y+84),doc,0,clip=clip)
+        book.save(target/'trials.pdf',garbage=3,deflate=True)
+        book[0].get_pixmap(matrix=fitz.Matrix(2,2)).save(target/'trials.png')
+    return dict(comparison=str(target/'trials.pdf'))
+
+
+def art_overview(desk,target,data,views):
+    """One cross-figure view of the actual marks. No author-supplied hit list."""
+    import fitz
+    from collections import Counter
+    from .concept_art import component
+    from .scientific_typesetting import font_path
+    families,other,stats={},{},{}
+    for name,(q,path) in views.items():
+        seen={}
+        for k in q.sources:
+            for identity in q.tracks[k]:seen.setdefault(identity,[]).append(k)
+        stats[name]=dict(frames=list(q.frames),labels=len(q.p.labels),links=len(q.paths),
+                         changes=q.transitions,legend=q.legends,tracks=q.tracks,
+                         carried_to=q.sources,repeated_in={k:v for k,v in seen.items() if len(v)>1})
+        for s in q.sites:
+            groups=families.setdefault(s['family'],[])
+            groups.append(dict(s,figure=name,scope=artwork_scope(q,s['at'])))
+        def add(role,key,b):
+            other.setdefault(role,[]).append(dict(figure=name,scope=artwork_scope(q,b),
+                                                 site=key,at=b))
+        for kind,k,b in q.details+q.primitives:
+            if kind!='glyph':add(kind,k,b)
+        for label,pt,(x,y,u,v) in sorted(q.p.labels,key=lambda entry:entry[1]):
+            add('lettering',str(label),[x,y,u-x,v-y])
+            other['lettering'][-1]['pt']=pt
+        for e in q.paths:
+            for port,(x,y) in zip(e['ports'],e['ends']):add('port',port,[x-5,y-5,10,10])
+        for k in q.frames:
+            r=q.refs[k]
+            add('frame',k,[r.x,r.y,r.w,r.h])
+        for a in q.illustrations:add('material',a['material'],a['at'])
+        # The PDF also contains text converted to outlines. Index the known
+        # bounds once, so a word does not show up as a row of unrelated icons.
+        masks={}
+        def cover(x,y,u,v):
+            for i in range(int((x-.6)//16),int((u+.6)//16)+1):
+                for j in range(int((y-.6)//16),int((v+.6)//16)+1):
+                    masks.setdefault((i,j),[]).append((x-.6,y-.6,u+.6,v+.6))
+        for _,_,box in q.p.labels:cover(*box)
+        for s in q.sites:
+            x,y,w,h=s['at']
+            cover(x,y,x+w,y+h)
+        # Include freehand silhouettes and data bands with no named object.
+        with fitz.open(path.with_suffix('.pdf')) as doc:
+            for drawing in doc[0].get_cdrawings():
+                rect=fitz.Rect(drawing['rect'])
+                if max(rect.width,rect.height)<1 or rect.is_infinite:continue
+                if len(drawing['items'])==1 and drawing['items'][0][0] in ('l','re'):continue
+                cell=(int(rect.x0//16),int(rect.y0//16))
+                if any(x<=rect.x0 and y<=rect.y0 and rect.x1<=u and rect.y1<=v
+                       for x,y,u,v in masks.get(cell,())):continue
+                add('contour',drawing['type'],[round(z,3) for z in (rect.x0,rect.y0,rect.width,rect.height)])
+    def rank(k):
+        rows=families[k]
+        return -len({(s['figure'],s['scope']) for s in rows}),-len(rows),k
+    families=dict(sorted(families.items(),key=lambda a:rank(a[0])))
+    summary={}
+    prompts={}
+    for k,items in families.items():
+        plan=data.get('miniatures',{}).get(k,{})
+        item=summary[k]=dict(uses=len(items),contexts=len({(s['figure'],s['scope']) for s in items}),
+                             labels=dict(Counter(s['label'] for s in items if s['label'])),
+                             in_key=any(s['site'].startswith('key:') for s in items),
+                             route='native')
+        part=plan.get('part')
+        if part and not plan.get('withdrawn'):
+            root=component(desk,part)
+            if k not in data.get('details',{}):
+                item['route']='optional'
+                prompts[k]=dict(part=part,prompt=read(root/'direction.json')['prompt'])
+            else:
+                item['route']='mounted' if any(a['material']==k for q,_ in views.values()
+                                               for a in q.illustrations) else 'native fallback'
+    # Sample different contexts first. Exact locations stay in the index for local edits.
+    rows=[(k,ss) for k,ss in families.items()]+[('/'+k,ss) for k,ss in other.items()]
+    operations,calls=illustration_plan(desk,data,views,summary,prompts)
+    icons=[k for k in summary if k not in prompts and k not in data.get('miniatures',{})
+           and data.get('glyphs',{}).get(k,{}).get('role','carrier')=='carrier'
+           and data.get('glyphs',{}).get(k,{}).get('allow_generation',True)]
+    record=dict(figures=stats,families=summary,instances=families,details=other,commissions=prompts,
+                operations=operations,icon_studies=icons)
+    (target/'overview.json').write_text(json.dumps(record,ensure_ascii=False,indent=1),encoding='utf8')
+    if not rows:return dict(index=str(target/'overview.json'))
+    docs={}
+    try:
+        book=fitz.open()
+        for i,(k,items) in enumerate(rows):
+            if i%10==0:
+                page=book.new_page(width=552,height=32+48*min(10,len(rows)-i))
+                page.insert_text((10,16),'Artwork    /    '+str(i//10+1),fontsize=11,
+                    fontname='Label',fontfile=str(font_path('SourceSans3-Bold')),color=(.12,.25,.29))
+            y=25+i%10*48
+            page.draw_line((10,y),(542,y),width=.5,color=(.80,.82,.81))
+            page.insert_text((10,y+17),k[:21],fontsize=8.4,fontname='Label',color=(.12,.25,.29))
+            page.insert_text((10,y+31),str(len(items))+' uses',fontsize=8,fontname='Label')
+            picks={}
+            for s in items:
+                context=(s['figure'],s['scope'],s['site'].split(':')[0]=='key')
+                picks.setdefault(context,s)
+            chosen=sorted(picks.values(),key=lambda s:not s['site'].startswith('key:'))
+            chosen.extend(s for s in items[:6] if s not in chosen)
+            for j,s in enumerate(chosen[:5]):
+                n=s['figure']
+                if n not in docs:docs[n]=fitz.open(views[n][1].with_suffix('.pdf'))
+                doc=docs[n]
+                x,z,w,h=s['at']
+                clip=fitz.Rect(x-4,z-4,x+w+4,z+h+4)&doc[0].rect
+                if clip.is_empty:continue
+                left=107+j*88
+                page.show_pdf_page(fitz.Rect(left,y+3,left+80,y+34),doc,0,clip=clip)
+                label=n+' / '+('key' if s['site'].startswith('key:') else s['scope'])
+                page.insert_text((left,y+43),label[:22],fontname='Label',fontsize=7.3,color=(.21,.25,.27))
+        book.save(target/'overview.pdf',deflate=True,garbage=3)
+        book[0].get_pixmap(matrix=fitz.Matrix(2,2)).save(target/'overview.png')
+        book.close()
+    finally:
+        for doc in docs.values():doc.close()
+    comparison=compare_illustrations(target,views,families,summary,data)
+    return dict(index=str(target/'overview.json'),sheet=str(target/'overview.pdf'),**comparison,
+                preview=str(target/'overview.png'),pages=(len(rows)+9)//10,
+                explore=list(dict.fromkeys(s['object'] for s in operations if s['route']=='explore')),
+                icon_studies=icons,
+                image_requests=calls,
+                shared={k:m['uses'] for k,m in list(summary.items())[:10] if m['uses']>1},
+                optional=list(prompts))
+
+
+def studies(desk,spec,edition=None,*,draft=None):
     """Build a physical catalog of actual, relocatable relations before page design."""
     settings=book(desk)
     from .concept_art import palette_assets, component
-    if edition:
-        patch=read(spec)
-        need(patch.get('from',edition)==edition,'Conflicting parent edition')
-        patch['from']=edition
+    if not (edition or draft):
+        spec=spec if isinstance(spec,dict) else read(spec)
+        draft=spec.get('from_study')
+    revised=edition or draft
+    if revised:
+        patch=spec if isinstance(spec,dict) else read(spec)
+        field='from' if edition else 'from_study'
+        need(not (edition and draft) and patch.get(field,revised)==revised,'Conflicting parent')
+        patch[field]=revised
         data=editable(desk,patch,study=True)
+        if patch.get('objects'):
+            from .concept_art import assemble_objects
+            assemble_objects(data,patch,replace=True)
+        # Replacing a glyph must not silently inherit the preceding object's art.
+        # A fresh direct commission can be attached to this edit without copying the page.
+        if patch.get('glyphs'):
+            brief=read(desk/'direction.json') if (desk/'direction.json').is_file() else {}
+            for key,shape in patch['glyphs'].items():
+                old=data.get('miniatures',{}).pop(key,None)
+                if old and old.get('part') and old['part']==data.get('details',{}).get(key):
+                    for field in ('details','detail_hashes','bindings'):data.get(field,{}).pop(key,None)
+                new=brief.get('miniatures',{}).get(key)
+                if new and shape and shape==brief.get('glyphs',{}).get(key):
+                    data.setdefault('miniatures',{})[key]=new
+                    part=new.get('part')
+                    if part and key not in patch.get('details',{}) and (component(desk,part)/'art/index.json').exists():
+                        data.setdefault('details',{})[key]=part
     else:
         data=editable(desk,spec,study=True)
     path=desk/'art'/'index.json'
-    if not edition and (desk/'direction.json').is_file():
+    if not revised and (desk/'direction.json').is_file():
         brief=read(desk/'direction.json')
+        if brief.get('objects'):
+            from .concept_art import assemble_objects
+            assemble_objects(data,brief)
+            if 'print_profile' in brief:
+                need(data.get('press',brief.get('press',{}))==brief.get('press',{}),
+                     'Set shared print inks in direct before drawing the objects')
+                data['press']=brief.get('press',{})
         if brief.get('details'):
             data['details']={**brief['details'],**data.get('details',{})}
+        if brief.get('miniatures'):
+            data['miniatures']=brief['miniatures']
+            for key,plan in brief['miniatures'].items():
+                part=plan.get('part')
+                if part and (component(desk,part)/'art/index.json').exists():
+                    data.setdefault('details',{}).setdefault(key,part)
         if brief.get('bindings'):
             need(path.is_file(),'Mount the commissioned concept sheet before composing')
             need(read(path)['direction']==sha(desk/'direction.json'),'The mounted direction changed')
             data['bindings']=brief['bindings']
+    choices=patch.get('illustrate',{}) if revised else data.pop('illustrate',{})
+    if choices:
+        from .concept_art import illustrate_objects
+        illustrate_objects(data,choices)
+    from .concept_art import icon_directions
+    icon_directions(data)
+    # Freeze the drawing convention with the study. Old editions remain
+    # reproducible, while any new study or revision uses continuous rules.
+    data['frame_version']=3
+    method_score(desk,data,settings)
+    data.setdefault('palette',{})
+    if revised and 'press' in patch:
+        data['press']=patch['press']
+    from .editorial_color import imprint_plan
+    if data.get('directed'):
+        data.setdefault('press',{}).setdefault('imprint',{})
+    if data.get('directed'):
+        # Drop per-layout colour budgets inherited from a pre-v3 study.
+        data['press']['imprint'].pop('scopes',None)
+    imprint_plan(desk,data)
+    if settings.get('press') or 'press' in data:
+        # Older desks carry no trusted hue. A deliberate revision can still pick one.
+        anchor=settings.get('press') or data.get('print_profile',{}).get('anchor')
+        if not anchor:
+            from .editorial_color import paper_ink
+            anchor=paper_ink(None)
+        data['print_profile']=print_inks(anchor,data.get('press',{}))
     if path.is_file() and 'materials' not in data:
         data['materials']=sha(path)
         for i,ink in enumerate(read(path)['pigments'],1):
             data['palette'].setdefault('pigment'+str(i),ink)
     assets=palette_assets(desk,data,draft=True)
+    if plan_page_art(desk,data,settings,assets,patch if revised else {}):
+        assets=palette_assets(desk,data,draft=True)
     for key,part in data.get('details',{}).items():
         root=component(desk,part)
         need(sha(root/'direction.json')==read(root/'art/index.json')['direction'],'Replaced detail brief')
@@ -938,7 +1452,7 @@ def studies(desk,spec,edition=None):
         catalog[name]={}
         for key,s in items.items():
             need(re.fullmatch('[a-zA-Z0-9_-]{1,48}',key),'Invalid study id')
-            score=Score(settings['style'],data['palette'],s['w'],s['h'],assets)
+            score=Score(settings['style'],plate_palette(data),s['w'],s['h'],assets)
             score.studio(data,name)
             score.draw(layers(s))
             score.route()
@@ -950,7 +1464,9 @@ def studies(desk,spec,edition=None):
             path=target/(name+'-'+key)
             score.p.export(path,144)
             panels=[]
-            for ext in ('.ink.png','.vector.png','.png'):
+            proofs=['.ink.png','.vector.png','.png']
+            if 'print_profile' in data:proofs.insert(-1,'.gray.png')
+            for ext in proofs:
                 f=path.with_suffix(ext)
                 if f.exists():
                     with Image.open(f) as im:
@@ -960,7 +1476,8 @@ def studies(desk,spec,edition=None):
     columns=max(len(panels) for _,panels in thumbs)
     width=min(1130//columns,max(thumb.width for _,panels in thumbs for thumb in panels))
     for _,panels in thumbs:
-        for im in panels:im.thumbnail((width,225))
+        limit=min(width,*(im.width for im in panels)) if 'print_profile' in data else width
+        for im in panels:im.thumbnail((limit,225))
     height=sum(max(im.height for im in panels)+30 for _,panels in thumbs)
     board=Image.new('RGB',(columns*(width+10)+8,height),'white')
     pen=ImageDraw.Draw(board)
@@ -969,6 +1486,7 @@ def studies(desk,spec,edition=None):
         for i,im in enumerate(panels):
             x=8+(width+10)*(columns-1 if i==len(panels)-1 else i)
             tag=label if i==0 else ('Print' if i==len(panels)-1 else 'Science alone')
+            if 'print_profile' in data and i==len(panels)-2:tag='Grayscale'
             pen.text((x,y+2),tag,fill='black')
             board.paste(im,(x,y+21))
         y+=max(im.height for im in panels)+30
@@ -977,13 +1495,17 @@ def studies(desk,spec,edition=None):
         store(target/'source.json',dict(data=data,paper=settings['source'],board=sha(target/'board.png')))
     result=dict(status='pass',board=str(target/'board.png'),study=target.name,
                 next='View the studies, then compose with use or select this layout.')
+    views={name+'_'+key:(score,target/(name+'-'+key)) for name,items in catalog.items()
+           for key,score in items.items()}
     if data.get('layout'):
         layout=spread(data)
+        views={}
         result['print_pt']={k:[v['w'],v['h']] for k,v in layout.items()}
         # Keep cross-part geometry live while exploring. Never create a final edition here.
         notes={}
         for key,scene in layout.items():
             pilot,notes[key]=compose(desk,data,key,scene,settings,assets)
+            views[key]=pilot,target/('proof-'+key)
             proof=pilot.p.export(target/('proof-'+key),108)
             detail_proof(target/('proof-'+key),pilot)
             focus_proof(target/('proof-'+key),notes[key])
@@ -997,6 +1519,18 @@ def studies(desk,spec,edition=None):
         result['walks']=[str(target/('proof-'+k+'.walk.html')) for k,v in notes.items()
                          if v['reviewer'].get('walk')]
         result['next']='Read the print, details, grayscale, ink and route proofs. Refine the drawing before committing with paint --study '+target.name
+    result['overview']=art_overview(desk,target,data,views)
+    result['next']='Inspect overview.png across all panels. Resolve shared designs with revise --study '+target.name+' --spec EDIT before paint. '+result['next']
+    if result['overview'].get('image_requests'):
+        result['next']=('Inspect the native proof. For each safe, authorized trial use the host image_gen '
+                        'with only its arguments. Inspect, mount --part PART, then revise --study '
+                        +target.name+' --spec EMPTY_JSON_OBJECT to compare the assembled alternatives.')
+    elif result['overview'].get('explore') or result['overview'].get('icon_studies'):
+        result['next']=('Explore both body actions and small carriers in overview.explore and icon_studies. '
+                        'Give eligible objects and icons anonymous illustrate concepts and native under layers. '
+                        'Keep exact information native. '+result['next'])
+    if 'comparison' in result['overview']:
+        result['next']+=' Read trials.pdf and the whole figure. Keep only the clearer variants.'
     return result
 
 
@@ -1017,16 +1551,25 @@ def paint(desk,spec):
     assets=palette_assets(desk,data)
     scenes,notes={},{}
     for name,plate in plan['figures'].items():
-        score,notes[name]=compose(desk,data,name,plate,settings,assets)
+        score,notes[name]=compose(desk,data,name,plate,settings,assets,
+                                  legacy_frames=data.get('frame_version',1)==1)
         need(score.used,'Compose from a selected object for '+name)
         scenes[name]=score
     revision=identity(plan)[:16]
     directory=desk/'editions'/revision
+    def manual_overview():
+        # Manual composition can add new sites after the object studies. Keep
+        # this author view out of anonymous editions and deterministic replay.
+        if data.get('layout') or not (target/'overview.json').exists():return {}
+        dest=target/revision
+        dest.mkdir(exist_ok=True)
+        return dict(overview=art_overview(desk,dest,data,{k:(s,directory/k) for k,s in scenes.items()}))
     if (directory/'edition.json').exists():
         d=read(directory/'edition.json')
         need(d['paper']==settings['source'] and d['source']==plan and all(
             Path(k).name==k and sha(directory/k)==h for k,h in d['files'].items()),'Changed existing edition')
-        return dict(status='pass',edition=revision,folder=str(directory),figures=d['figures'],approved=False)
+        return dict(status='pass',edition=revision,folder=str(directory),figures=d['figures'],
+                    approved=False,**manual_overview())
     report={}
     for name,score in scenes.items():
         proof=score.export(directory/name)
@@ -1034,6 +1577,7 @@ def paint(desk,spec):
         focus_proof(directory/name,notes[name])
         report[name]=dict(proof,studies=score.used)
         notes[name]['copyeditor']['collisions']=proof['collisions']
+    overview=manual_overview()
     store(directory/'editorial.json',notes)
     receipt=dict(paper=settings['source'],edition=revision,study=token,source=plan,
                  files={p.name:sha(p) for p in sorted(directory.iterdir())
@@ -1044,7 +1588,7 @@ def paint(desk,spec):
         raise ValueError('Write a fresh edition')
     store(directory/'edition.json',receipt)
     need(read(directory/'edition.json')==receipt,'Changed artwork in an existing edition')
-    return dict(status='pass',edition=revision,folder=str(directory),figures=report,approved=False)
+    return dict(status='pass',edition=revision,folder=str(directory),figures=report,approved=False,**overview)
 
 
 def selected(desk,edition,source):
@@ -1098,7 +1642,9 @@ def handoff(desk,edition,out):
     """The author gets editable inputs for one selected proof, never reader transcripts."""
     d=read(desk/'editions'/edition/'edition.json')
     obj=read(desk/'studies'/d['study']/'source.json')
-    store(out/'studies.json',obj['data'])
+    # Return editable intent. The frozen inks travel in source.json and editorial.json.
+    store(out/'studies.json',{k:v for k,v in obj['data'].items()
+                              if k not in ('print_profile','frame_version')})
     store(out/'plates.json',d['source'])
     store(out/'edit.json',{'from':edition,'figures':{}})
     # Preserve the selected composition, not just two unrelated arrays of drawing commands.
@@ -1114,3 +1660,82 @@ def handoff(desk,edition,out):
                     'are inherited. Use figures revise --desk DIR --spec edit.json. Read editorial.json '
                     'for the current traces, type and image placements. Compare the revised and prior '
                     'proofs before committing. Keep reader observations out of the printed labels.\n')
+
+
+def method_score(desk,data,settings):
+    """Compile approved topology into native, editable routes. Layout owns only the ports."""
+    from .figures import _gate
+    from .mechanism_contracts import validate_blueprint
+    plan=desk/'issue/plan.json'
+    if not plan.exists():
+        # Ordinary, unsigned desks also get two print roles and registered
+        # transfers. Infographics without directional logic retain their scales.
+        directed=[k for k,fig in data['figures'].items() if
+                  any(r[0]=='scope' for obj in fig.values() for r in layers(obj)) and
+                  (data.get('logic',{}).get(k,{}).get('inputs') or
+                   any(r[0]=='line' and r[3] for obj in fig.values() for r in layers(obj)))]
+        if not directed:return
+        data['directed']=directed
+        data.setdefault('lettering',type_roles(settings))
+        return
+    # A commissioned full-face image replaces the preliminary silhouette.
+    # Preserve that silhouette in the withdrawal proof only, even for a non-square crop.
+    for motif in data.get('motifs',{}).values():
+        if (motif.get('actor') and motif.get('under') and
+                motif.get('window')==[0,0,motif['w'],motif['h']]):
+            motif.setdefault('replace_under',True)
+    gate=_gate(plan)
+    gate.verify_passed(gate.steps['mechanism'])
+    gate.verify_passed(gate.steps['blueprint'])
+    need(gate.steps['canvas']['status']=='in_progress','Begin the canvas before drawing')
+    bp=plan.with_name('blueprint.json')
+    b,m=validate_blueprint(bp)
+    name=m['figure_id']
+    nodes={r['id']:r['scene_ids'][0] for r in b['node_bindings']}
+    links={r['id']:r for r in b['dependency_bindings']}
+    anchors={r['id']:r for r in m['source_anchors']}
+    data['method']={'blueprint':sha(bp),'mechanism':b['mechanism']['sha256'],'nodes':nodes}
+    data.setdefault('lettering',type_roles(settings))
+    graph=data.setdefault('logic',{}).setdefault(name,{})
+    facts={k:v for k,v in graph.get('facts',{}).items() if 'at' in v}
+    routes=data.get('ports',{})
+    need(set(routes)<=links.keys(),'Choose ports by dependency ID')
+    left,right=set(),set()
+    for edge in m['dependencies']:
+        key=edge['id']
+        a=anchors[edge['source_anchors'][0]]
+        u,v=nodes[edge['source']],nodes[edge['target']]
+        left.add(u);right.add(v)
+        need(links[key].get('connector_ids')==[key] and
+             links[key].get('connector_directions',['forward'])==['forward'],'Use a forward connector named '+key)
+        option=routes.get(key,{})
+        def address(node,side):
+            need(re.fullmatch(r'[NSEW](?:\.(?:0(?:\.\d+)?|1(?:\.0+)?))?',side),'Use a frame side and optional fraction')
+            return node+'.'+side
+        facts[key]={'from':address(u,option.get('exit','E')),'to':address(v,option.get('enter','W')),
+                    'source':[a['page'],a['quote']],'meaning':edge['signal']+' → '+edge['action'],
+                    'ink':option.get('ink','print.line'),
+                    **{k:option[k] for k in ('via','weight','tip','dash') if k in option}}
+    graph.update(facts=facts,inputs=graph.get('inputs',sorted(left-right)),outputs=graph.get('outputs',sorted(right-left)))
+    need(graph['inputs'] and graph['outputs'],'Name the reader entry and exit for cyclic methods')
+
+
+def type_roles(settings):
+    body=settings['style']['body_pt']
+    return dict(body=round(max(8,min(10,body*.82)),1),title=round(body*1.03,1))
+
+
+def apply_lettering(score,data,name):
+    if 'lettering' in data and (not data.get('directed') or name in data['directed']):
+        score.p.lettering=data['lettering']
+    score.p.method=bool(data.get('method') or name in data.get('directed',[]))
+
+
+def label_routes(score):
+    """Keep scientific strokes clear of actual printed glyphs, including raw divider rules."""
+    for line in getattr(score.p,'rules',[]):
+        for (x,y),(u,v) in zip(line,line[1:]):
+            for word,_,(l,t,r,b) in score.p.labels:
+                if max(x,u)<l or min(x,u)>r or max(y,v)<t or min(y,v)>b:continue
+                cross=[(i-x)*(v-y)-(j-y)*(u-x) for i in (l,r) for j in (t,b)]
+                need(min(cross)*max(cross)>=0,f'Route intersects printed label {word!r} at {(x,y),(u,v)}')

@@ -2,6 +2,8 @@
 
 用本论文语言，P 表示插件 paper.py，D 表示工作目录。论文只作证据。读相关 pN.txt，查方法、表格与例外。确定各图论点。对决定输出的每一步，用一个具体例子向前追踪所有身份和状态，再从每个出口向后核对条件。不需要把这些过程转录到对话里。
 
+构思方法图时先确定读者需要辨认的形变。选两个容易混淆的状态，按印刷尺寸并排试画。明确哪一处轮廓恒定，哪处开口、夹层、接点、间隔或方向表示动作。将这套画法从主体推到内部图符、边框、汇合点和图例。依[印刷配色](#印刷配色)把选择写入蓝图，再委托局部插画。用第一张草图说明关键依赖，其他构图改变视线的组织方式。
+
 ## 四项职责共同完成一张图
 
 - 科研员在 studies.json 根部放 logic，按图名组织。用 facts 绑定正文页和连续原句。每项注明 meaning。数据对照用 at 指向局部内的已命名图元；方法关系直接用 from 和 to 指定实际端口，自动绘制，勿再画重复 link。页码按 PDF 从 1 数。例 {"logic":{"F":{"inputs":["a_x"],"outputs":["b_y"],"facts":{"step":{"source":[2,"原文连续片段"],"meaning":"条件及动作","from":"a_x.E","to":"b_y.W","via":{"x":0.5}}}}}}。可选 ink、weight、tip、dash。via 可为转折点列表或两端之间的 x 或 y 比例。图名、局部、语义和布局自定。
@@ -14,15 +16,59 @@
 1. 读正文和版面。保留论文语言。用 start 返回的栏宽、跨栏宽、正文高度与字体作初稿边界。找图的首次讨论和前后浮动体。TBD 只标目标，不能照原空框缩字。
 2. 先画能顺着读的线稿。一个可独立叙述的操作用一个可寻址边界。跨模块箭头指向接收操作，组内再沿子框到对象。分叉的每一端带条件，汇合标清是比较、合并还是择一。反馈与前进线用线型区分。不得把同级节点都塞进大框，让读者猜着跳。
 3. 逐件做美术决定。入口物件、操作工具、重复单元、局部放大、异常项、被保留或删除的痕迹、分支接口、汇合处、返回对象和图例都要考虑。只选与本稿有关的部位。主要造型来自物件在方法中所做的事。用相同轮廓保留身份，用开合、切割、位移、笔触、色材变化表现状态。装饰集中在主体或边缘，不覆盖读数和留给端口的空间。缩小时无益的纹饰不要保留。不同论文自己选择视觉语言。
-4. 每个生图部件在 direction.json 的 bindings 中按素材名注明 node 和 action，只把匿名外观发给图像工具。先做主体纸，再逐项精修。检查原图和 art/print.png，分格裁切时检查邻格残片。计数、图例、身份、数值、所有科学关系和实际样本不能交给图像工具。精确图只用源数据和原生图元。
-5. study 先看实际校样，在 *.details.html 逐类看每个部件与接点，切换灰度，回到整图和逐步读图。修改共用设计后复核变化最大的实例。paint 只提交选中稿。整页版式试排和独立双审各自保留实物。作者的局部与逐步预览绝不发给盲读者。
+4. 用 figures direct 的 objects 将证据、图中动作和原生小稿关联。先装配获准图组的 study，再按下节决定需要的单件委托。精确图只用源数据和原生图元。
+5. 对照改前与改后整幅、去字、撤图、灰度与 *.details.html，沿 *.walk.html 回读分支。paint 只提交选中稿。整页版式试排和独立双审各自保留实物。作者预览与总览不进入盲读。
+
+## 全稿设计
+
+先看每张整图，问读者会先看哪儿、下一步到哪儿、能否从结果倒追回来源。用户指出的区域是线索。除非用户限定，主动联查同稿中更重要的遗漏和冲突。将用途相近的造型并排比较，再遮住文字，看能否认出同一对象、同一状态或不同操作。必要时改关系、取舍、轮廓或布局。不要为填满清单而统一所有形状。
+
+普通 study 在画面实际装配后输出 overview.pdf 和首页 overview.png。翻到最后一页看无名笔画、文字、数据标记与端口。表中为抽样，overview.json 的 instances、details 给出位置与所在框，figures 含轨迹和流向。repeated_in 是不同起点轨迹中相同 ID 的线索；不同空间可能重名。未画出的内容只能靠对照正文与整图发现。数据图要追到分母、尺度、参照、端点和误差；方法图要追到输入、状态变化、合流和所有出口。判断的依据始终是本论文。
+
+在新稿中就地试作最影响理解的改动。用 `python3 "$P" figures revise --desk "$D" --study ID --spec edit.json`，只传变动的 glyphs、motifs、figures、layout 或 logic。改一个共用图符，逐处看最拥挤位置、例外状态和图例。若同形异义，拆分图符。直接调用的图符也可补 role 和 surface。按 study 返回的 overview.image_requests 处理，装配后用新 ID 和空对象 {} 再 revise 一次。若撤图反而清楚，在 details 中以 null 撤下。定稿前看整张图及其对应文字，主动消除无效装饰、误导性色差和贴线小字。
+
+同一作用域中有可比较的 track 时，在这些轨迹之后用 `["accent",["上游","下游"],"信号名","retained",[0.5,0],[0,0]]`。位置由对象边界的相对锚点及 pt 偏移决定，信号在 logic 的 signals 中指定 shape、ink、label，图例 key 复用它。shared 或 unique 在两条以上轨迹中标出重复或独有的身份。removed 在前一条标出消失项，introduced 或 retained 在后一条标出新增或保留项。仅在论文允许跨轨迹追踪同一身份时使用。两条轨迹间仍以 carry 传递身份和画线，不能用标记代替关系。
+
+## 印刷配色
+
+start 的 press 列出参考页和建议墨色。复核参考页，排除无关图表。theme_fallback 表示原稿没有可靠框线色，按论文对象自选主色与重点色。先辨别要追踪的对比，让线型、直接标记和字重承担部分信息。避免每个阶段各铺一种底色。先看纸面与主线，再看局部。灰度下如有歧义，给路径加线型或在数据标记上加形状、纹理和直标。不要拿明度差替代复读。
+
+签发稿用蓝图 art_direction.imprint。普通方法草稿在 direct 根部写 press.imprint，纯矢量稿直接在 study 写。先看 start 的 press.imprint 建议，自主选择 stock 为 auto、monograph、mineral 或 swiss。不同论文可以选不同油墨、视角和造型。形态由作者构思，以下参数仅示意接口。
+
+```json
+{"imprint":{"stock":"mineral","inks":["slate","ochre"],"radius":2,"containers":{"part_outer":"group"},"craft":{"view":"Straight overhead","contour":"Clean dark edges and a narrow open notch","detail":"Repeat this cut at both printed scales"}}}
+```
+
+在每个 visual_treatments 条目中写 frame。plain 是白底黑框，main 是主干描边，focus 是关键操作，group 用暖灰容纳多个步骤，aside 表示辅助。容器用 containers 指向“局部名_框名”。普通稿也可在 scope 的 role 或 press.frames[图名][框名] 分配。普通框和重点框均用白底，至多两处重点通过实色描边、图符或字重识别。浅色仅用于有意义的局部细节。半径用 0、2、2.5 或 3 pt。承接箭头的边界要连续。group_dash 只给无端口辅助底框。
+
+正文、线、底纸、分组、主干、重点依次用 print.text、print.line、print.paper、print.ground、print.main、print.focus。palette 可给这些名字起局部别名。局部浅色使用同套 print.wash 或 print.tint。旧稿按封存版本重放。正式数据、原有色阶、原始观测和照片保留原义，单独绘制。新图表可取 print_profile.chart_series，表头可取 table_header。
+
+craft 仅写可公开的形式语言。按对象接触点和印刷大小确定 under、surface 和 window，工作台把相同墨色、轮廓与视角送入匿名委托。检查生成物。缩印后形体、线重或光影不合适时，在 study 或 revise 提交 redraw。键是挂载素材名，feature 说明借用的可辨特征，marks 从物件窗口左上角起，以 pt 重绘。可用 box、path、dot、mark 和无箭头 line。标注、数值、连接、方向和证据留在科学层。原稿随可编辑包保留。检查撤图稿、灰度和小尺寸稿，确认同一物件没有换身份。
+
+```json
+{"redraw":{"asset":{"feature":"Narrow open notch on the working edge","marks":[["path","M1 1 H13 V6 L10 8 L13 10 V15 H1 Z","print.paper","print.main",0.85]]}}}
+```
 
 ## 先做最难读的局部
 
 先在真实成图字号下试画最易混淆的一对状态、最拥挤的一次连接或最接近的一组数据。确定主次轮廓和留白、明暗关系与强调色的用途。用同一研究物件的细节贯穿全图。问清每条框线围住什么、每个符号在操作后哪里发生变化。装饰只留在不承担数值的部位，主图退回版心大小后再做取舍。插画、边线和标记的笔触应相互呼应。没有固定的配色、纹饰和排布。
 
-- 用顶层 finishes 为本稿不同职责的边框命名。在 scope 写 finish 引用，局部属性可覆盖。cut 为切角长度，inlay 为 [色名,内距,角线长度,笔宽]。父框 opening 为 [通道宽,纸色]，正交线路穿越直边时自动开口。index 为 [自绘图符名,序号]，配合 header、inset 和 margin 给文字留足位置。先保证线端归属，普通操作可保留素边。
+- 用顶层 finishes 为本稿不同职责的边框命名。在 scope 写 finish 引用，局部属性可覆盖。cut 为切角长度，inlay 为 [色名,内距,角线长度,笔宽]。跨框线在直边上正交穿越，框线保持连续，禁止白色遮挡或断口。旧稿 opening 在改稿时失效。index 为 [自绘图符名,序号]，配合 header、inset 和 margin 给文字留足位置。先保证线端归属，普通操作可保留素边。
 - 顶层 glyphs 自行命名图符，每个有 w、h 与 marks，尺寸用印刷点。用 path、line、dot、box、t 绘制局部，颜色和短字用 $ink、$letter 传入。用同名 shape 或 mark、track、row 按原尺寸实例化，key 自动共用。按实际概念设计轮廓、负形、开合、边缘和高光。非证据的复杂表面走单件加工。撤下插画、去掉颜色时仍须能看懂精确的标记。
+
+## 主体与图标一起试画
+
+把试画放在第一轮设计里。对照原文，选出最能讲清方法的形态变化，再向前后追踪同一物件。由对象的轮廓、材质、尺度和动作决定哪些位置值得试画。优先表现正在发生的操作，连同有辨识价值的小图标、次要分支和重复物件一起探索。若有多种有价值的候选，主动多试。不要因原生版能用就放弃创作，也不要指定数量。准确的符号、条件、连线、状态、文字、计数、实测标记与数据仍由程序绘制。任何真实影像、精确再现或观察证据必须使用原件。
+
+1. 在 direct 的 objects 下给局部的 drawing 写原生 under 轮廓与精确 marks。under 只含无标识的 box、dot、无箭头 line 或 path。图符在 glyphs 中同样分层。为有潜力的对象和图符各写一个 illustrate，值为对外匿名的一句话，或含 subject、view 的对象。例 `{"illustrate":{"subject":"匿名外形","view":"本文特有的视角、动作、材质、留白","window":[0,0,32,25]}}`。不写 window 时取整个对象。前景和端口永远留在 marks。主体外观可只占一部分，别遮挡判读区。精确图元用 role 为 measurement，原件可设 allow_generation 为 false。字段约束不能代替作者辨别证据。
+2. 按论文风格指定顶层 medium 和 inks。feature 为预想的最小特征宽度与短边之比，可按画法填写，默认主体 0.045、图标 0.075。通过 stroke_pt 设定制作预算，默认 0.65 pt，最低 0.6 pt。这些是本工作台的估算。anchor 为窗口内接触位置的水平与垂直比例，默认居中。原有 carrier 加 surface 仍可使用。轮廓过细时重想版面、简化剪影或放大位置，不能虚报特征宽度。
+3. 第一次 study 检视整幅原生稿和 overview。explore 按实际连线列出主体线索，icon_studies 列出仍未规划的图符。两者只在本地供创作判断。不漏掉无端口的次要对象，也不要因图例重复而另做一张。还没尝试的合适候选可用 revise --study 补齐。给已具备 under 的共用对象传 `{"illustrate":{"对象名":"匿名外观"}}`。修改图符用 glyphs 传该图符完整定义。主体缺少可撤除的外形时，先在 motifs 里补上，别让模型接管精确画面。
+4. 当有生图权限与工具时，作者在当前工作流直接执行 overview.image_requests。检查每项匿名性，只有 arguments 交给内置 image_gen。不要发送本地 action、论文文字和位置清单。主体单独试，兼容画风的小图标每批最多四种，画面分区只用于素材切分。不得再将 direct.miniatures 或 overview.json 的 commissions 重复提交。逐件检查物体、风格、空白、边界和文字污染，用 `python3 "$P" figures mount --desk "$D" --part PART --image FILE`。如分隔偏离，可用 --spec 指定各图符名对应的归一化窗口。先看原件再装配，避免把错误内容写入已固定的素材。没有内置工具时继续原生设计。
+5. 同批装完，用 `python3 "$P" figures revise --desk "$D" --study ID --spec empty.json` 复合，empty.json 内容为 {}。逐页看 trials.pdf 的原生与插画局部，退回完整印刷稿和灰度版检查拥挤、端口、文字及身份。局部对照会同时撤掉参与试画的外观。相邻状态混淆时可以单独撤除再对照。artist.miniatures 记录各件真实采用次数和原因。字面受挤时先调空间，复用原件。精确图形更清楚就撤下多余外观。用 `{"illustrate":{"对象名":null}}` 撤下主体，用 `{"details":{"图符名":null}}` 独立撤下图符。其余同批成员和旧版均保留。无效或者不合适的尝试无需反复重生成。
+
+## 小部件的印刷设计
+
+字形、图标、图例和对应信号统一做共用设计。让使用者一眼读出保留、替换或舍弃的实体。按最终印刷尺寸放大关键差异，保持必要负形与接线空间。看一组最容易混淆的状态，再决定取舍。使用上节的普通试画流程。
 
 ## 用设计回答数据问题
 
@@ -35,16 +81,16 @@
 
 在真实版心做一件有独立审美的作品。最难的操作是主角，读者要能追踪一个具体对象经历什么改变、走向哪个出口。为每个关键动作构思可画的局部。不把整幅方法图当作一个局部。先画实际对象的内部关系，后用工作台编排它们。
 
-普通方法图先用内置 image_gen 做主体委托，探索贯穿机制的物件家族。沿方法追踪同一载体，挑出有差异的状态或局部，为每种单独取景。自行选择数量、形态、构图、材质、风格、用色。让插画在主路径上占足够面积，留出叠加矢量细节的接口。抽象算法的载体也可以有独创的艺术处理。科学关系、数量、条件、公式、图表、精确对象和实验结果必须在可编辑层中单独成立。禁止委托生图生成这些事实或整幅图。
+先比较两种表达。可以画同一对象经历操作前后的差别，也可以放大真正影响决策的局部。遮住文字，陌生读者会认为输入是什么、谁在行动、什么发生了变化？把插画移到邻近步骤仍然合适，说明它只表达了泛泛的动作。优先把这个空间留给有区分度的对象、状态和转移。单个案例中的专有物件不能替代通用机制。数据图中的装饰不能变成虚构观测。
 
-写 direction.json。focus 是视觉焦点，vector 是精确层职责。medium 为英文美术指导，art 内的英文短 ID 对应匿名外观描述，columns 只管素材纸排布。不要把原文、身份或事实传给图像工具。
+先从论文版心、原有字体、插图线质与研究对象选定媒介、视角、轮廓和色彩。重复对象共享一套视觉语言，变化出现在影响判断的部位。用相同的高光、边角和负形维持识别。色彩与材质可以鲜明，缩小后应当先看清对象及转变。没有物理外观的计算过程可以直接画细致的文本、序列、结构、局部信号或其他实际输入，避免为抽象动词逐个配道具。
 
-```
-{"focus":"…","vector":"…","medium":"…","art":{"物件ID":"…"},"columns":列数}
-python3 "$P" figures direct --desk "$D" --spec direction.json
-```
-
-用返回的 prompt 调用本会话内置 image_gen 绘制主体纸。检查无水印、文字和瑕疵，用真实路径运行 `python3 "$P" figures mount --desk "$D" --image FILE`。自动分离素材和取色。需要手动分区时加 --spec windows.json，内容为 {"物件ID":[左,上,右,下]}，原图比例。查看返回的印刷样张，选用取样色 pigment1、pigment2 等或自定色。已经挂载时读 art/index.json 复用，不重复委托。仅定量绘图、无授权、缺工具、无安全素材时用矢量并说明。
+**方向文件与可编辑小稿**　写 direction.json。顶层给出 palette、可选 glyphs、objects。为每个局部起短英文 ID，在 objects 下写以下字段。
+- figure、part、node 分别对应 studies.json 的图名、局部名、该局部的 scope 名。offset 为相对该框左上的 [x,y]，单位 pt。source 为 [正文页码,连续原句]，action 说清该处的对象变化或案例作用。原文与本地动作留在工作台。
+- drawing 含 w、h、marks，可用 under 画底层。使用下面的原生图元，自行设计造型。优先画出影响判断的差异。先运行 `python3 "$P" figures direct --desk "$D" --spec direction.json`。检查返回的 print 和 ink。若使用 illustrate，先进入 study，由真实布局发起试画。工作台把这些图元装入对应 scope，自动写入事实定位，随父框移动。不要再在同处放 art 或重复画一次。
+- 已有不可拆分的整张素材委托可沿用 subject 和 surface，同一处勿与 illustrate 混用。subject 为可对外发送的匿名对象，surface 含 view（视角和可见外观）与 window（相对 drawing 的 [x,y,w,h]）。顶层 medium 描述本稿画风，inks 从 palette 选色名。重新 direct，只把返回的 prompt 发给内置 image_gen。提示中不得写私有原文与数据。图像只承载可移除的外观，身份、文字、线框、数量和条件仍用 marks。没有工具或授权时移除 surface，在原生小稿补足必要图形。
+- 检查原图后用 `python3 "$P" figures mount --desk "$D" --image FILE`。如需手动分区，加 --spec windows.json，值为原图比例 [左,上,右,下]。看 art/print.png 与撤插画稿。检查侧重点能否与正文、落点和附近符号对应。已挂载的合格素材可复用。
+- 局部改稿在 edit.json 的 objects 下只写受影响的对象，用原 ID 和原模块定位。figures revise 能原位替换该框的旧 art。去掉 surface 时保留原生绘制和已有走线。旧版 art、bindings 仍支持复绘和单件委托。
 
 定量图从原始数值复算，选择支持论点的视觉编码，画出比较本身和关键差异。体现分母、单位、对照与有据的不确定性。量相等不表示观测相同。
 
@@ -117,3 +163,17 @@ study 和 paint 会把各栏宽、实际字级和候选高度写入 editorial.js
 获准重排且有 LaTeX 源稿时，写 slots.json，按图名列 file、label、slot（占位符整行，不含缩进），可加 before 对象，以 file 和唯一 line 为候选插入点。运行 `python3 "$P" figures fit --desk "$D" --edition ID --source PDF --tex-dir SOURCE --spec slots.json --out TRIAL`。把 column、spread、preferred 下的改动文件分别覆盖到三个新的受信任源稿副本，按原稿规则禁用 shell escape 编译。核对整页、页数、引用距离、断栏、标题与表格。保留原文和图注。只移动浮动体和调整为其留出的空间。未授权时仅报告候选尺寸。此步骤只输出空位，不会执行稿件或回填。已授权且实际变更分页时把新底稿作为独立版本重新勘测和审阅，原位保真以锁定后的底稿为基准，另行报告重排造成的差异。
 
 编译后用 figures fit 再读实页。给原 slots 的各图补上 caption 和 discussion（原稿图注及核心讨论中的唯一短引文）。提供 trials.json，键为 column、spread、preferred，值为各自编译 PDF 相对于该 JSON 的路径。以 --compiled trials.json 替代 --tex-dir，--out 保持原试排目录。comparison.json 按实印字号和图文距离建议候选，preferred 只是移动浮动体的实验名。正文跟着图换页时重新定位。实际查看建议页、相邻版面和页数变化，核对提交限制。遇到多个匹配时重新选取片段。
+
+## 回填方法图时直接在工作台签发
+
+一个图位用一个新工作台。多图排版如需同步改变正文则走 production.md 的整稿路径。独立草图可以停在 paint。这里的弹性来自作者选对象、构图、材料和端口。程序从同一份已批准的机制构造每条信号，图例、条带、状态符号与小插画按对象设计。禁止先画匿名箭头再填依赖。优先横跨双栏，先实测浮动体和图注，缺少空位时先在授权源稿副本试排。不要覆盖原文。
+
+在 start 后用 `python3 "$P" figures issue --desk "$D" --spec request.json`。路径使用绝对路径。工作台把永久计划和回执放在 D/issue，沿用 workflow_guard。每次请求都有 stage。
+
+1. plan 给出 task、figure、author、reviewers（按原文审阅、科学盲读、美术盲读排序的三个独立身份）、authorization、source（原文 PDF）、blank（已获准的留空排版 PDF）、page（从 1 起）、roi_pt（左上原点的四个边坐标）、destination（新目录）。survey 记录版心与图位。确认原稿、题注和正文后再提交。原文读者先依据原文独立写 source_inventory。
+2. mechanism 的 file 为 v1 机制。每个 source_anchors 项额外给出 page、quote，对应 pN.txt 的连续原文。作者和原文读者分别使用冻结的 D/issue/mechanism.json 写机制审阅。blueprint 的 file 为含 explanation 的 v2 蓝图，指向冻结机制。每个 node_bindings 的第一个 scene_id 是组合后的局部名加下划线加 scope 名。每条依赖同名正向 connector。先按证据设计两种不同结构，选择后为局部留出空间，概念插画的槽名用 objects 的键，parent 为组合后的 scope。精确对象用原生图元。
+3. canvas 给 begin 为 true。按上文 direct、原生小稿、宿主内置 image_gen、mount、study、revise、paint 在同一工作台制作。为每个动作、条件、保留、排除与终点设置 scope，嵌套由几何推导。study 根部的 ports 按依赖 ID 写，例如 `{"transfer":{"exit":"S.0.25","enter":"N.0.75","via":{"y":0.45},"ink":"ink"}}`。省略时从东到西自动寻路。循环显式写 logic 的 inputs 和 outputs。全部正文由 lettering.body 统一，结构标题用 hb 和 lettering.title。字号默认从论文推导。普通有向方法草稿同样绑定字样，不能用穿字线表达删除。精确图形、图表和公式另按其证据与学科约定设计。避免以两行大小字代替操作。概念整图层装入后底稿只在撤图预览出现。
+4. canvas 给 edition 和 prepare 为 true。只将冻结 PNG 发给两个隔离读者。各写 reviewer、image_sha256、reading、issues 数组。seal 的 files 给两份首读路径。确认两人均已封存，再提供原文与印刷校样。审阅人自己写 reviewer、status、image_sha256、source_sha256、seal（指向 D/issue/blind.json 的 path 和 sha256）、response、source_findings（每项 page、quote、observation）及 observations。作者自己也填写上述自查。修订后给新 edition 和 revision_reason，再做知情复审，informed_revision 为 true。不得重用旧图签字。退回意见与原版一起保留。
+5. approved_figures 重建核准版本的 SVG、PDF、PNG、工作台材料和审稿包。patch 仅用签收的文件在计划图位上增量回填。两阶段先用 prepare 查看实际结果，复核后用 submit_only 为 true 交回自查。审计人独立执行 audit-preservation。release 的 audit 指向该报告。再执行 `python3 paper.py guard --plan "$D/issue/plan.json" verify-release`。须保留整个工作台、原文与审计材料供原地复验。
+
+提交自查和独立审阅时给 stage、reviewer、proof（实际证据文件）。每项观察用计划的 required_checks 或 reviewer_checks 里的键。确定性步骤的 observations 写在请求内。机制独审与所有画布审稿的 observations 由审稿人直接写进 proof。先作者自查，然后逐人独立提交。命令成功只表明本次操作成功，state 为 passed 才可推进。原始 PDF 小工具和独立草稿无签发权限。缺独立审阅时保留待审状态。

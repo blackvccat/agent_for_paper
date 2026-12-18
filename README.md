@@ -1,6 +1,6 @@
 # Agent for Paper
 
-**[v3.43.0-harness 正式版](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.43.0)** · [安装与升级](#第一次安装) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
+**[v3.51.1-harness 正式版](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.51.1)** · [安装与升级](#第一次安装) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
 
 把论文中的问题、方法与数据做成可编辑科研图。适合需要讲清方法、重画统计图，或在没有 LaTeX 源码时为 PDF 补图的作者。保留原论文语言。默认只做获准的图稿，正文、图注和排版调整需单独授权。
 
@@ -8,13 +8,47 @@
 
 ## 快速开始
 
-[下载固定版完整源码](https://github.com/blackvccat/agent_for_paper/archive/refs/tags/v3.43.0.zip) 或按[安装步骤](#第一次安装)获取发行目录。保留隐藏目录、字体、图形引擎和工作流。安装后在新的论文目录调用 `paper-figure-workflow`。
+[下载固定版完整源码](https://github.com/blackvccat/agent_for_paper/archive/refs/tags/v3.51.1.zip) 或按[安装步骤](#第一次安装)获取发行目录。保留隐藏目录、字体、图形引擎和工作流。安装后在新的论文目录调用 `paper-figure-workflow`。
 
 > 请阅读当前目录中的论文，按论文版心自主设计一张方法图和一张结果图。先画出关键操作和定量对比，再组合、检查并交付可编辑校样。没有完成两位读者的独立审阅前保留为草稿。
 
 普通调用使用 `figures` 工作台。宿主承担阅读、设计、观察与修订。只有宿主提供获准的图像工具时，才能生成非证据插画。缺少该能力时使用原生矢量并说明区别。科学数据、文字和连接关系由本地工具绘制。仓库不含用户论文、私人素材或模型账号。
 
 同一份稿源和素材可以复绘。另选论文重新设计时，作品仍需在实际印刷尺寸下审阅。跨设备交接须保留所选版本、工作台目录、原始素材与对应论文，并遵守材料授权。
+
+## v3.51 从构思到印刷共用一套画法
+
+用 `figures start` 取得原稿版心与印刷色建议。普通框和重点框均为纯白底，重点用实色轮廓与对象变化突出。宏观分组可用暖纸灰。旧版封存稿保留原有颜色。
+
+在蓝图中选定一套油墨，先试画同一物件的两种状态，分配模块、内部小图符和线条的角色。工作台将这份决定同时用于局部草稿、匿名素材委托与最终矢量绘制。小尺寸下可把概念稿的关键特征重绘成可编辑路径。原稿、撤图稿、灰度稿可随时对照。已有论文数据与原始照片不参与换色。
+
+[设计操作](paper-figure-workflow/references/ordinary.md#印刷配色) · [印刷色号和使用边界](paper-figure-workflow/references/color.md)
+
+## v3.50 从依赖画出方法图并签发
+
+普通工作台沿同一份原稿、机制、版心与美术蓝图走到交付。用 `figures issue` 创建单个方法图的回填计划。作者根据研究对象选择构图、局部插画和物件的变化，工作台把依赖变成真实端口间的连线，沿用两级印刷字样和连续框线。两名读者先各自封存匿名读图，再核对原文。修订保留首读和旧稿，明确区分知情复审。最后从批准的版本导出、增量回填并独立审计。
+
+[普通工作台与签发接口](paper-figure-workflow/references/ordinary.md)说明输入及次序。宿主负责安排隔离读者和执行获准的概念生图。普通独立草稿与底层 PDF 命令本身不产生发布回执。
+
+## v3.49 连续边框与重点用色
+
+跨模块连线直接穿过框线，保留交点供放大查看。方法图默认用实色描边突出重点，框内保留纸白。原有的科学色标和作者指定的原色仍可保留。旧画稿可原样重绘，修订时采用新规则。
+
+## v3.48 主体与图标一起试画
+
+读正文时就为难懂的操作及多个角色构思插画。通过 [illustrate](paper-figure-workflow/references/ordinary.md#主体与图标一起试画) 描述匿名外观。普通 study 找到画面中的实际用途，按画风合并小件并返回宿主生图请求。由宿主 Agent 调用内置工具、检查并装配。单独运行 Python 不会发起模型请求。trials.pdf 在同一位置比较原生与插画版本，每类可以独立撤回。没有生图能力时仍可完成原生绘制。
+
+## v3.47 全稿设计与草稿联动
+
+普通调用从原文和真实版心开始，先装配整组原生草稿。工作台按实际绘制位置汇总同一符号的各处用法，并采样框线、文字、端口和数据标记。作者对照整幅校样与 overview.pdf，在 overview.json 定位不同状态和图例，决定哪些位置应当共用设计、哪些关系需要区别。使用 `figures revise --study ID --spec EDIT.json` 直接修改草稿。可用 accent 根据对象身份自动排布共享或增减标记。[操作说明](paper-figure-workflow/references/ordinary.md#全稿设计)
+
+## v3.46 小部件与印刷尺寸
+
+把图符放到读者需要辨认的操作里。普通入口根据形态、实际尺寸和文字留白安排 [可选的单件委托](paper-figure-workflow/references/ordinary.md#小部件的印刷设计)。同一符号可以跨状态复用。宿主无生图工具或图像不适合最终尺寸时，原生标记独立可用。插件提供本地装配与匿名提示，由宿主调用内置工具，不会自行连接第三方。
+
+## v3.44 插画选材与原生小稿
+
+[普通工作台](paper-figure-workflow/references/ordinary.md)从方法正文和图中动作设计原生局部。每个局部自带实际图形、证据和目标位置，可在成图前看去字稿。只有需要非证据外观的对象才交给生图工具。案例专属插画留在案例里。
 
 ## v3.43 局部设计和数据比较
 
@@ -36,7 +70,7 @@
 
 ## v3.40 普通插图工作台
 
-按 [作者指南](paper-figure-workflow/references/ordinary.md) 在 start 与 study 之间执行 figures direct。它只生成供宿主使用的匿名插画委托，无网络调用。作者在宿主中直接使用内置 image_gen，检查结果后通过 figures mount --desk DIR --image FILE 导入本次素材，再将 art 和几何图元在同一坐标系中组合。宿主没有授权工具时保留矢量路线并说明限制。不得把实验图片、定量信息或科学关系交给图像模型。
+按 [作者指南](paper-figure-workflow/references/ordinary.md) 在 start 与 study 之间执行 figures direct。它在本地绘制对象稿，按需生成供宿主使用的匿名插画委托。作者在宿主中直接使用内置 image_gen，检查结果后通过 figures mount --desk DIR --image FILE 导入本次素材，再将 art 和几何图元在同一坐标系中组合。宿主没有授权工具时保留矢量路线并说明限制。不得把实验图片、定量信息或科学关系交给图像模型。
 
 工作台支持以物件为局部坐标系，在同一物件下方绘制 under、以 actor 放入素材、在上方叠加 marks。layout 支持任意横纵嵌套、不同尺寸和连线随局部移动。先用 study 比较实际效果，再执行 figures paint --desk DIR --study ID 保留所选构图。
 
@@ -67,20 +101,22 @@ python3 paper.py figures review --source paper.pdf --desk new-study --edition ID
 
 如需返修，review 只向上层返回决定和文件位置。交给全新作者上下文的材料为原稿、START.md、选中稿的 studies.json 与 plates.json、编号预览和 redesign.md。直接使用同一工作台目录，无需转发历史消息或读者日志。保存原稿和之前的 edition。仅在宿主确实会启动两位独立读者时，向制图进程显式传入 PAPER_FIGURE_EXTERNAL_REVIEW=1，此时作者只交接编号。这个变量不会启动读者。默认由宿主在授权后实际调用 review。工作台无法限制宿主在插件外单独绘图，外部图不能获得此入口的审阅记录。
 
+工作台随原稿提取可用的线框色相，在纸面、主干、重点和数据身份之间分配颜色。颜色不足时标明后备来源。单墨、双墨或灰阶的框线设计可在同一份图稿上比较，量值与科学色标独立保留。详见[印刷配色](paper-figure-workflow/references/color.md)。
+
 ## 第一次安装
 
-以下命令安装 v3.43.0。插件内部版本号为 `3.43.0-harness`。
+以下命令安装 v3.51.1。插件内部版本号为 `3.51.1-harness`。
 
 适用于能读写本地文件和执行命令的 Agent。推荐 Python 3.12、Git 和一份只含发行代码的目录。以下为 macOS / Linux 终端命令。可以直接下载上方标签的完整源码包，解压后从第二步开始。请勿只下载 SKILL.md。
 
 ### 1. 获取固定版本
 
 ```sh
-git clone --branch v3.43.0 --depth 1 https://github.com/blackvccat/agent_for_paper.git agent-for-paper-v343
-cd agent-for-paper-v343
+git clone --branch v3.51.1 --depth 1 https://github.com/blackvccat/agent_for_paper.git agent-for-paper-v3511
+cd agent-for-paper-v3511
 ```
 
-解压 ZIP 时请保留隐藏目录和 UTF-8 文件名。若系统解压工具提示字符编码错误，请在新目录运行 `python3 -m zipfile -e agent_for_paper-3.43.0.zip ./unpacked`，按实际文件名替换，进入含 `paper.py` 和 `入口核验.json` 的目录。
+解压 ZIP 时请保留隐藏目录和 UTF-8 文件名。若系统解压工具提示字符编码错误，请在新目录运行 `python3 -m zipfile -e agent_for_paper-3.51.1.zip ./unpacked`，按实际文件名替换，进入含 `paper.py` 和 `入口核验.json` 的目录。
 
 ### 2. 检查文件并创建独立环境
 
@@ -90,7 +126,7 @@ python3 paper.py setup
 python3 paper.py doctor --summary
 ```
 
-确认版本为 `3.43.0-harness`，状态为 `pass`。首次 setup 通过 pip 下载依赖，在用户目录创建独立环境，不需要 sudo，也不修改系统 Python。以后在同一账户下用 `python3 paper.py`，不必激活环境。离线可使用 `python3 paper.py setup --wheelhouse /path/to/wheels`，目录要包含当前系统、架构和 Python 版本的全部依赖包。已有兼容环境可以跳过 setup，设置 `PAPER_FIGURE_PYTHON` 指向解释器的绝对路径。
+确认版本为 `3.51.1-harness`，状态为 `pass`。首次 setup 通过 pip 下载依赖，在用户目录创建独立环境，不需要 sudo，也不修改系统 Python。以后在同一账户下用 `python3 paper.py`，不必激活环境。离线可使用 `python3 paper.py setup --wheelhouse /path/to/wheels`，目录要包含当前系统、架构和 Python 版本的全部依赖包。已有兼容环境可以跳过 setup，设置 `PAPER_FIGURE_PYTHON` 指向解释器的绝对路径。
 
 ### 3. 选择一个入口
 
@@ -128,7 +164,7 @@ gemini skills list
 也可直接从仓库安装扩展。两种方式只选一种，Python 依赖仍需按第二步配置。
 
 ```sh
-gemini extensions install https://github.com/blackvccat/agent_for_paper --ref v3.43.0
+gemini extensions install https://github.com/blackvccat/agent_for_paper --ref v3.51.1
 ```
 
 在论文所在目录运行 `gemini`，用 `/skills list` 确认存在 `paper-figure-workflow`。可直接输入「使用 paper-figure-workflow 阅读本目录 paper.pdf，先给出核心操作和证据，再画可编辑的方法图试稿，暂不回填。」首次使用时按提示确认技能和本地文件访问。扩展可用 `gemini extensions uninstall agent-for-paper` 卸载。

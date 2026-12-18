@@ -45,7 +45,7 @@ def contrast(a, b):
     return (high + .05) / (low + .05)
 
 
-def inspect_pdf(path, regions=None):
+def inspect_pdf(path, regions=None, *, sample_images=True):
     """Keep raster hints separate from repeated, unlinked page marks."""
     raw = Path(path).read_bytes()
     votes, pages, kinds = Counter(), defaultdict(set), Counter()
@@ -131,7 +131,7 @@ def inspect_pdf(path, regions=None):
                             sample("text", tuple(v / 255 for v in fitz.sRGB_to_rgb(span["color"])))
             # Limit the thumbnail to actual image footprints. A logo elsewhere on the page
             # must not turn blue reference text or antialiasing into raster evidence.
-            images = page.get_image_info()
+            images = page.get_image_info() if sample_images else []
             if images:
                 factor = 256 / max(page.rect.width, page.rect.height)
                 matrix = fitz.Matrix(factor, factor)
@@ -562,7 +562,7 @@ def _bind(scene, evidence, kind="auto", mode="auto", *, schema):
             if role == "focus_panel":
                 stroke = p["rule"]
             elif role == "focus":
-                fill, stroke = p["tint"], p["focus"]
+                fill, stroke = p["paper" if figure_type == "architecture" else "tint"], p["focus"]
             elif role == "structure":
                 fill, stroke = p["surface"], p["structure"]
             elif role == "neutral" or (role == "ink" and typ == "box" and figure_type == "architecture"):

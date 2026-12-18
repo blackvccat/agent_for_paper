@@ -223,14 +223,11 @@ def layout_routes(scene,boxes,pos,headings,metrics,info,profiles):
     ports=list(wires['ports'].values())
     need(all(math.dist(p,q)>=4.5 for i,p in enumerate(ports) for q in ports[:i]),'Signals need distinct boundary ports')
     rails=[]
-    # Cut real openings at frame crossings, including the notch for each title.
+    # A heading may interrupt a title rule. Wires never interrupt frame edges.
     def rule(vertical,fixed,start,end,colour):
-        cuts=sorted(k for axis,i,j,k in used if axis!=vertical and i-.1<=fixed<=j+.1 and start-3<k<end+3)
-        for part in cuts+[end+3]:
-            if part-3-start>.4:
-                coords=[fixed,start,fixed,part-3] if vertical else [start,fixed,part-3,fixed]
-                rails.append(['l',colour,.85,*coords])
-            start=max(start,part+3)
+        if end-start>.4:
+            coords=[fixed,start,fixed,end] if vertical else [start,fixed,end,fixed]
+            rails.append(['l',colour,.85,*coords])
     for name,(title,pt,col,ls) in headings.items():
         x,y,w,h=pos[name]
         if title:rule(False,y,x,x+6,col)
