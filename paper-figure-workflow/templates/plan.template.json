@@ -159,7 +159,11 @@
       "required_checks": [
         "semantic_layout",
         "art_direction",
-        "visual_slot_reservation"
+        "visual_slot_reservation",
+        "model_anchor",
+        "port_convergence",
+        "frame_hierarchy",
+        "example_binding"
       ],
       "deterministic_gate": true,
       "blueprint_contracts": [
@@ -206,7 +210,11 @@
         "mechanism_completeness",
         "dependency_coverage",
         "art_direction",
-        "visual_slot_fulfillment"
+        "visual_slot_fulfillment",
+        "model_anchor",
+        "port_convergence",
+        "frame_hierarchy",
+        "example_binding"
       ],
       "required_reviewers": [
         "science-blind-reader",
@@ -218,7 +226,10 @@
           "caption_alignment",
           "connector_semantics",
           "mechanism_completeness",
-          "dependency_coverage"
+          "dependency_coverage",
+          "model_anchor",
+          "port_convergence",
+          "example_binding"
         ],
         "visual-geometry-reviewer": [
           "pdf_geometry",
@@ -227,7 +238,9 @@
           "visual_inventory",
           "beautification_comparison",
           "art_direction",
-          "visual_slot_fulfillment"
+          "visual_slot_fulfillment",
+          "frame_hierarchy",
+          "port_convergence"
         ]
       },
       "figure_reviews": [

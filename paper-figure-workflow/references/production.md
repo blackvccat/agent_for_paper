@@ -74,9 +74,10 @@
 在 Scene 中声明标题、正文和公式角色，使用 `match-style --source ORIGINAL.pdf --scene DRAFT.json --out SCENE.json --engine lualatex` 将识别结果锁入新场景。不得从论文、场景或外部文档执行任意 TeX。正式公式用本地 LuaLaTeX 与 unicode-math，试排可显式选择 MathText。字族、字号或引擎切换后重新运行 `measure-text` 与完整渲染，禁止静默降级或缩小到项目下限以下。审核正斜体、索引、数学符号对应关系和最小字形。检查实色、叠色、灰度可辨性与真实尺寸的整图效果。字体不覆盖的字符需明确报告。常规回合仅读取摘要和变动局部，保留全量文件供独立审阅。
 
 以 ROI 物理尺寸设置 `canvas_pt`，以 `templates/scene.template.json`（v3 几何原语示例，不能直接当作已审科学结构）起步，绑定 Step 2 的机制与艺术蓝图，保留已预留的图标空间。**生成阶段与自动审计阶段必须严格遵守以下出版级设计红线**（完整逐项自查见 [design_self_prompt.md](design_self_prompt.md)）：
+- **方法图分层优先**。所有主题执行[画前规划和画后自检](method-quality.md)。L1 阶段用细虚线或极浅无边底，L2 核心卡用深实线，L3 次级分组用浅灰细线或无框对齐。正式 `publication_flat` 场景保持零投影，用明度、线型和留白实现三层权重。原生工作台的短阴影仅用于允许投影的 L2 卡片。
 - **四大顶会出版母版（`themes.py`）**：按目标发表媒介选一：`nature_editorial`（Nature/Science/Cell，分组 0 pt / 卡片 1.5 pt）、`neurips_ml`（NeurIPS/ICML/ICLR/CVPR，分组 2 pt / 卡片 2.5 pt）、`acl_compact`（ACL/EMNLP/KDD/SIGIR，分组 1.5 pt / 卡片 2 pt）、`ieee_systems`（IEEE/OSDI/SOSP/S&P，分组 0 pt / 卡片 1 pt，黑白灰度打印 100% 可读）。
 - **线框克制化（去渐变、去透明、控圆角、禁隐形锚点）**：
-  - 思维框、模块卡与阶段容器一律使用**纯平不透明哑光实色**（`gradient: false`, `opacity: 1.0`, `elevation: 0`），**禁用装饰性背景渐变、半透明底色与半透明投影栈**（渐变仅允许用于真正编码连续数值的 colorbar/热图），默认不用 SaaS 粗 `accent_bar`，改用细实线/虚线分组框（`0.6–0.85 pt`）与清晰无衬线标题层级；
+  - 思维框、模块卡与阶段容器一律使用**纯平不透明哑光实色**（`gradient: false`, `opacity: 1.0`, `elevation: 0`），**禁用装饰性背景渐变、半透明底色与半透明投影栈**（渐变仅允许用于真正编码连续数值的 colorbar/热图），默认不用 SaaS 粗 `accent_bar`，按上面的三级权重分配容器线型与留白；
   - 圆角严格受控：**分组框 `≤ 2.5 pt`（Nature/IEEE 用 `0–1.5 pt`），功能卡片 `≤ 3.0 pt`（推荐 `1.5–2.5 pt`）**，杜绝 6–10 pt 气泡/App 卡片大圆角；
   - **严禁隐形假锚点框与悬空伪总线**：禁止 `fill="none" + stroke="none"` 空 `box` 充当连线端点，禁止用无标签、上下出头的 `divider` 拼装多路总线；多路汇合/广播须使用 `operator` 算子微节点或带边框标题的实体共享池。
 - **逻辑链路极简规则（少折线、禁微台阶、禁牙签线与贴脸双线）**：

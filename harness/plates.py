@@ -11,7 +11,7 @@ from .figure_studio import Bounds, Plate, elbow_route
 from .production import read, store
 from .method_reading import clean, sha
 from .review_contracts import need
-from .editorial_color import plate_palette, print_inks
+from .editorial_color import plate_palette, print_inks, ACADEMIC, academic_frame, JADE, JADE_MAP, JADE_INKS, method_style
 
 
 def tint(color, amount=.12):
@@ -68,8 +68,20 @@ def icon(p,w,h,kind,color,ink,letter=''):
 
 def book(desk):
     sheet=read(desk/'paper.json')
+    if sheet['style'].get('venue')=='acl':
+        from .scientific_typesetting import _check_style
+        _check_style(sheet['style'])
     return dict(style=sheet['style'],layout=sheet['layout'],width=sheet['layout'].get('width_pt'),
                 source=sheet['style']['source_sha256'],press=sheet.get('press'))
+
+
+def structural_stroke(level,ink,weight):
+    """New method frames only. Use physical dashes for L1 even on PDF backends."""
+    if level=='L1':
+        return tint(ink,.62),.55,'3.2 2.1'
+    if level=='L3':
+        return '#B8C0C8',.4,None
+    return ink,max(1.125,weight),None
 
 
 class Score:
@@ -78,16 +90,22 @@ class Score:
         self.imprint=None
         self.redraw={}
         self.palette=palette
+        self.academic=None
+        self.structural_frames=False
+        self.secondary_groups=set()
         self.ink=self.color('ink')
         self.p=Plate(w,h,self.ink,style['label'],style['title'])
+        self.style=style
         self.refs={}
         self.used=[]
         self.pending=[]
         self.copy_edits=[]
         self.paths=[]
         self.illustrations=[]
+        self.grounds=[]
         self.tracks={}
         self.frames={}
+        self.contours={}
         self.motifs={}
         self.finishes={}
         self.glyphs={}
@@ -101,6 +119,7 @@ class Score:
         self.extents=[]
         self.frame_roles=None
         self.legacy_frames=False
+        self.physical_frames=False
         self.focus_face='paper'
         self.glyph_runs=[]
         self.sites=[]
@@ -111,9 +130,18 @@ class Score:
         self.in_glyph=False
         self.letter_spaces={}
         self.miniatures={}
+        self.interiors={}
+        self.local_steps=[]
+        self.witnesses={}
+        self.local_module=None
 
     def studio(self,data,name):
         apply_lettering(self,data,name)
+        self.interiors=data.get("modules",{}).get(name,{})
+        self.node_sources=data.get('method',{}).get('node_sources',{})
+        self.p.prepare_runs(self.style,[self.interiors,data.get('figures',{}).get(name),
+                                        data.get('glyphs'),data.get('motifs')])
+        self.physical_frames=data.get('frame_version',1)>=4
         if not data.get('directed') or name in data['directed']:
             self.imprint=data.get('press',{}).get('imprint')
             # Only replays of the original v2 imprint use tinted focus frames.
@@ -124,6 +152,40 @@ class Score:
         if self.imprint is not None:
             self.ink=self.p.ink=self.palette['print.text']
             self.p.stock=data['print_profile']['inks']
+        self.academic=data.get('academic',{}).get(name)
+        self.structural_frames=bool(data.get('structure_version') and
+                                    (data.get('method') or name in data.get('directed',[])))
+        if self.structural_frames:
+            plan=self.academic or {}
+            self.secondary_groups=set(plan.get('secondary_groups',[]))
+            need(not self.secondary_groups.intersection(plan.get('groups',[])),
+                 'A stage cannot also be a secondary group')
+        if self.academic is not None:
+            self.p.round_caps=self.academic.get('round_caps',False)
+            self.p.icon_cutout=self.academic.get('cutout',False)
+            self.p.photo_mount=self.academic.get('depth',True) and not self.p.icon_cutout
+            self.swatches=JADE_INKS if self.academic.get('profile')==JADE else ACADEMIC
+            self.remap=JADE_MAP if self.swatches is JADE_INKS else {}
+            override=self.academic.get('card_inks')
+            if override:
+                colors=set(self.academic['card_rgb'])|{'#FFFFFF'}
+                need(all(re.fullmatch(r'#[A-F0-9]{6}',v) for v in colors),'Expected exact RGB swatches')
+                need(set(override.values())<=colors and set(self.academic['card_fills'].values())<=colors,'Unknown swatch')
+                self.swatches={**self.swatches,**override}
+            self.ink=self.p.ink=self.swatches['ink']
+            if self.remap:
+                self.p.stock=dict(paper='#FFFFFF',focus=self.swatches['rose.line'],
+                                  tint=self.swatches['pink.outer'],wash=self.swatches['sky.outer'])
+            self.physical_frames=True
+            self.palette.update({'print.'+k:self.ink for k in ('text','line','focus','main','rule')})
+            self.palette.update({'print.paper':'#FFFFFF','print.ground':'#C4D4DD','ink':self.ink})
+        if self.structural_frames and data.get('hybrid_version'):
+            from .hybrid import pigments
+            from .editorial_color import method_icon_inks
+            colors=data.get('hybrid_palette') or (self.academic or {}).get('card_rgb')
+            self.p.hybrid_palette=pigments(colors or method_icon_inks(data,[]) or
+                [self.ink,'#9EB8CF','#C9DEDA','#E5DDC8','#E8C9CE'])
+            self.p.hybrid_assets={}
         self.symbols=data.get('logic',{}).get(name,{}).get('signals',{})
         self.motifs=data.get('motifs',{})
         self.glyphs=data.get('glyphs',{})
@@ -138,6 +200,25 @@ class Score:
 
     def glyph(self,kind,w,h,color,letter='',*,site='mark'):
         """A paper-specific original at print size. The key uses the same drawing."""
+        if self.academic and self.remap and kind=='step' and kind not in self.glyphs:
+            family=next((k.split('.')[0] for k,v in self.swatches.items()
+                         if v==color and k.endswith(('.core','.outer','.line'))
+                         and k.split('.')[0] not in ('positive','negative')),'sky')
+            self.p.rect(0,0,w,h,self.swatches[family+'.core'],self.swatches[family+'.line'],.7,min(w,h)*.2)
+            size=(getattr(self.p,'lettering',None) or {}).get('body',9)
+            self.p.text(w/2,h/2+.34*size,str(letter),size,self.ink,True,'middle')
+            return
+        if self.academic and self.remap and kind in ('affirm','deny') and kind not in self.glyphs:
+            # Only an explicit truth value earns a symbol. Never infer it from colour.
+            key='positive' if kind=='affirm' else 'negative'
+            line=self.swatches[key+'.line']
+            r=min(w,h)/2
+            self.p.dot(w/2,h/2,r-.4,self.swatches[key+'.fill'],line,.8)
+            paths=[[(-.5,0),(-.14,.37),(.53,-.4)]] if kind=='affirm' else [
+                [(-.39,-.39),(.39,.39)],[(-.39,.39),(.39,-.39)]]
+            for path in paths:
+                self.p.line([(w/2+x*r,h/2+y*r) for x,y in path],line,.95)
+            return
         self.glyph_runs.append(kind)
         self.sites.append(dict(family=kind,at=[self.p.dx,self.p.dy,w,h],site=site,path=self.prefix+site.partition(':')[2],
                                ink=color,label=str(letter)))
@@ -145,7 +226,7 @@ class Score:
             return icon(self.p,w,h,kind,color,self.ink,letter)
         shape=self.glyphs[kind]
         need((w,h)==(shape['w'],shape['h']),'Use the glyph at its authored point size')
-        need(all(m[0] in ('line','path','dot','box','t') for m in layers(shape)),
+        need(all(m[0] in ('line','path','dot','box','t','appearance') for m in layers(shape)),
              'Use native ink and lettering in a glyph')
         local=Score.__new__(Score)
         local.__dict__={**self.__dict__,'refs':{},'extents':[],'scales':{},'in_glyph':True}
@@ -174,6 +255,16 @@ class Score:
 
     def color(self,name):
         if not name or name=='-':return None
+        # A calibrated input, independent of the decorative palette.
+        if name=='reference.gray128':return '#808080'
+        if self.academic is not None:
+            if name in self.swatches:return self.swatches[name]
+            value=self.palette.get(name,name).upper()
+            if value in self.remap:return self.remap[value]
+            if value in self.swatches.values():return value
+            if name.startswith('~') or name in ('print.tint','print.wash'):return ACADEMIC['slate.outer']
+            if name in self.palette or re.fullmatch('#[A-F0-9]{6}',value):return self.ink
+            raise ValueError('Unknown academic ink '+name)
         if self.imprint is not None and name.startswith('~'):return self.palette['print.ground']
         if name.startswith('~'):return tint(self.color(name[1:]))
         value=self.palette.get(name,name)
@@ -193,7 +284,7 @@ class Score:
         name,side,*t=code.split('.',2)
         r=self.refs[name]
         f=float(t[0]) if t else .5
-        pt=r.port(side,f)
+        pt=r.port(side,f,self.frames.get(name,{}).get('taper'))
         cut=self.frames.get(name,{}).get('cut',0)
         if cut:
             from dataclasses import replace
@@ -238,12 +329,57 @@ class Score:
         cut=style.get('cut',0)
         weight=style.get('weight',.92)
         dash=style.get('dash','3 2' if role=='aside' else None) if role else None
-        if cut:
-            need(0<cut<min(w,h)/2,'Cut inside the frame')
-            u,v=x+w,y+h
-            p.path(f'M{x+cut} {y} H{u-cut} L{u} {y+cut} V{v-cut} L{u-cut} {v} H{x+cut} L{x} {v-cut} V{y+cut} Z',paper,ink,weight,dash)
-        elif dash:p.path(f'M{x} {y} h{w} v{h} h{-w} Z',paper,ink,weight,dash)
-        else:p.rect(x,y,w,h,paper,ink,weight,style.get('radius',3))
+        taper=style.get('taper')
+        need(not taper or not (cut or style.get('inlay')),'Keep the tapered outline intact')
+        group=role=='group'
+        secondary=self.prefix+key in self.secondary_groups
+        if self.academic is not None:
+            paper,group=academic_frame(self.academic,self.prefix+key,role)
+            if self.academic.get('card_inks'):
+                paper=self.academic['card_fills'][self.prefix+key]
+            ink=self.ink
+            weight=.78 if group else .7
+            style=dict(style,radius=3 if group else 2)
+            dash='3.2 2.1' if group else None
+            if self.academic.get('layered_cards'):
+                if paper.upper() == '#FFFFFF':
+                    paper = self.swatches['sky.outer' if group else 'sky.core']
+                need(paper.upper() != '#FFFFFF', 'Layered method cards require a tinted face')
+                if self.academic.get('card_inks'):
+                    from .scientific_color import contrast
+                    need(contrast(ink,paper)>=4.5,'Method card text contrast below 4.5:1')
+                if not (taper or cut) and not (self.structural_frames and (group or secondary)):
+                    scale = .72 if group else 1
+                    for dx,dy,opacity in ((1.5,2.1,.10),(1.1,1.7,.13),(.8,1.33,.16),(.5,.95,.18)):
+                        p._mark('rect',ink,None,0,x=x+dx*scale,y=y+dy*scale,
+                                width=w,height=h,rx=style['radius'],fill_opacity=opacity)
+            elif not (group or secondary or taper or cut) and self.academic.get('depth',True):
+                p.relief(x,y,w,h,2,ACADEMIC['slate.core'])
+            # Independent stroke roles leave the approved face and live ports intact.
+            rules=self.academic.get('strokes',{})
+            stroke=rules.get(self.prefix+key,rules.get('group' if group else 'card',{}))
+            weight=stroke.get('pt',weight)
+            ink=stroke.get('color',ink)
+            ink=self.remap.get(ink.upper(),ink)
+            dash=stroke.get('dash',dash)
+            style['radius']=stroke.get('radius',style['radius'])
+        if self.structural_frames:
+            level='L3' if secondary else 'L1' if group else 'L2'
+            ink,weight,dash=structural_stroke(level,self.ink,weight)
+        contour=(taper,paper,ink,weight,dash,cut,style.get('radius',3))
+        self.contours[self.prefix+key]=contour
+        self.outline(Bounds(x,y,w,h),*contour)
+        # A short operator belongs on its silhouette. Use the real type size
+        # and the centre of the usable face, independent of orientation.
+        if 'caption' in style:
+            dx,dy=w/2,h/2
+            if taper:
+                edge,inset=taper
+                dx+=({'W':1,'E':-1}.get(edge,0))*inset*w/6
+                dy+=({'N':1,'S':-1}.get(edge,0))*inset*h/6
+            pt=getattr(p,'lettering',{}).get('body',style.get('pt',9))
+            self.draw([['t',x+dx,y+dy+pt*.32,style['caption'],pt,
+                        style.get('caption_ink','print.text' if self.imprint else 'ink'),'r','m']])
         # An author can quote a material or a visual hierarchy at the corners,
         # leaving the long edges (and the live ports) clear.
         if 'inlay' in style:
@@ -260,11 +396,21 @@ class Score:
         if title:
             size=style.get('pt',10)
             inset=style.get('inset',6)
-            if isinstance(title,dict):title=self.caption(title,size,'hb')
-            p.text(x+inset,y+size+1.5,title,size,self.color(heading),
-                   True,serif=style.get('serif',True))
+            if isinstance(title,dict) and 'label' in title:
+                module=title.get('module',style.get('module',self.local_module))
+                title={**self.interiors[module]['labels'][title['label']],**title}
+            if isinstance(title,dict) and 'runs' in title:
+                p.typeset(title,size,True,(x+inset,y+size+1.5,self.color(heading),'start'))
+                title=p.readings[-1]['printed']
+            else:
+                if isinstance(title,dict):title=self.caption(title,size,'hb')
+                p.text(x+inset,y+size+1.5,title,size,self.color(heading),
+                       True,serif=style.get('serif',True))
         self.frames[key]=dict(title=title or '',ink=ink)
+        if self.structural_frames:
+            self.frames[key].update(level=level,fill=paper,weight=weight,dash=dash)
         if role:self.frames[key].update(role=role,fill=paper,weight=weight,dash=dash)
+        if taper:self.frames[key].update(taper=taper,fill=paper,weight=weight,dash=dash)
         if cut:self.frames[key]['cut']=cut
         if self.legacy_frames and 'opening' in style:
             gap,paper=style['opening']
@@ -281,6 +427,36 @@ class Score:
             self.draw([['item',key+'_'+design,design,x+u,y+v,{}]])
             self.frames[key].setdefault('views',[]).append(design)
 
+    def outline(self,bounds,taper,paper,ink,weight,dash,cut,radius):
+        p=self.p
+        x,y,w,h=bounds.x,bounds.y,bounds.w,bounds.h
+        if dash and self.physical_frames:
+            # The PDF backend may drop SVG dashes. Paint the same physical
+            # strokes for the module and its key, including oblique sides.
+            u,v=x+w,y+h
+            if taper:pts=bounds.corners(taper)
+            elif cut:
+                need(0<cut<min(w,h)/2,'Cut inside the frame')
+                pts=[(x+cut,y),(u-cut,y),(u,y+cut),(u,v-cut),(u-cut,v),(x+cut,v),(x,v-cut),(x,y+cut)]
+            else:pts=[(x,y),(u,y),(u,v),(x,v)]
+            if self.academic is not None and radius and not (cut or taper):
+                import math
+                r=min(radius,w/2,h/2)
+                pts=[(cx+r*math.cos(angle),cy+r*math.sin(angle))
+                     for j,(cx,cy) in enumerate(((u-r,y+r),(u-r,v-r),(x+r,v-r),(x+r,y+r)))
+                     for angle in [(j-1+t/8)*math.pi/2 for t in range(9)]]
+            p.path('M'+' L'.join(f'{a} {b}' for a,b in pts)+' Z',paper)
+            p.line([*pts,pts[0]],ink,weight,0,dash)
+        elif taper:
+            d='M'+' L'.join(f'{a} {b}' for a,b in bounds.corners(taper))+' Z'
+            p.path(d,paper,ink,weight,dash)
+        elif cut:
+            need(0<cut<min(w,h)/2,'Cut inside the frame')
+            u,v=x+w,y+h
+            p.path(f'M{x+cut} {y} H{u-cut} L{u} {y+cut} V{v-cut} L{u-cut} {v} H{x+cut} L{x} {v-cut} V{y+cut} Z',paper,ink,weight,dash)
+        elif dash:p.path(f'M{x} {y} h{w} v{h} h{-w} Z',paper,ink,weight,dash)
+        else:p.rect(x,y,w,h,paper,ink,weight,radius)
+
     def hierarchy(self):
         """Smallest enclosing frame owns a child, regardless of drawing order."""
         parents={}
@@ -288,7 +464,9 @@ class Score:
             b=self.refs[name]
             options=[(r.w*r.h,k) for k in self.frames for r in [self.refs[k]]
                      if r.w*r.h>b.w*b.h and r.x<=b.x and r.y<=b.y
-                     and r.x+r.w>=b.x+b.w and r.y+r.h>=b.y+b.h]
+                     and r.x+r.w>=b.x+b.w and r.y+r.h>=b.y+b.h
+                     and (not self.frames[k].get('taper') or
+                          r.encloses(b,self.frames[k]['taper'],self.frames[name].get('taper')))]
             parents[name]=min(options)[1] if options else None
         return parents
 
@@ -297,7 +475,15 @@ class Score:
         s=self.symbols[signal]
         color=self.color(s.get('ink','ink'))
         h=12
-        if 'shape' in s:
+        if 'frame' in s:
+            # Use the actual local frame's press ink and proportions, even after recolouring.
+            name=self.prefix+s['frame']
+            taper,paper,ink,weight,dash,cut,radius=self.contours[name]
+            length=19
+            source=self.refs[s['frame']]
+            scale=min(1,h/source.h,length/source.w)
+            self.outline(Bounds(x,y-3-h/2,length,h),taper,paper,ink,weight,dash,cut*scale,radius*scale)
+        elif 'shape' in s:
             g=self.glyphs.get(s['shape'],{})
             length,h=g.get('w',12),g.get('h',12)
             top=y-3-h/2 if g else y-9
@@ -385,7 +571,16 @@ class Score:
             obstacles.append((r.x-pad,r.y-pad,r.x+r.w+pad,r.y+r.h+pad))
         for _,_,(x,y,u,v) in self.p.labels:
             obstacles.append((x-self.p.dx-1,y-self.p.dy-1,u-self.p.dx+1,v-self.p.dy+1))
-        return elbow_route(self.port(a),self.port(b),*self.area,obstacles,tip)
+        def outside(code):
+            # Route outside the bounding box. Extend the same final straight
+            # segment to its real port on the sloping edge during painting.
+            from dataclasses import replace
+            name,side,*_=code.split('.',2)
+            p=self.port(code)
+            if not self.frames.get(name,{}).get('taper'):return p
+            edge=self.refs[name].port(side)
+            return replace(p,x=edge.x) if p.dx else replace(p,y=edge.y)
+        return elbow_route(outside(a),outside(b),*self.area,obstacles,tip)
 
     def strip(self,name,x,y,axis,unit,depth,parts):
         """A cut through a measured population. Every part gets its own geometric address."""
@@ -441,6 +636,30 @@ class Score:
                         wash[0] if wash else '~'+ink)
         self.transitions.append(dict(flow=name,margins=totals,observations=len(rows)))
 
+    def transfer(self,owner,step,objects=None):
+        """Trace a change *within* a mechanism node, in its own coordinates."""
+        a,b=step['from'],step['to']
+        u,v=(port.split('.')[0] for port in (a,b))
+        targets=self.frames if objects is None else objects
+        need(u in targets and v in targets and u!=v,'Connect two distinct local objects')
+        if self.node_sources:
+            if owner not in self.node_sources:
+                candidates=[k for k in self.node_sources if k.endswith('_'+owner)]
+                need(len(candidates)==1,'Choose an unambiguous local owner for '+owner)
+                owner=candidates[0]
+            source=self.node_sources[owner][step['anchor']]
+        else:
+            source=step.get('source') or self.interiors.get(self.local_module,{}).get('source')
+        need(source and step['action'].strip(),'Describe the observed transfer and its manuscript source')
+        self.pending.append([a,b,step.get('ink','print.line' if self.imprint else 'ink'),
+                             step.get('weight',.85),step.get('tip',3.1),step.get('via',[]),step.get('dash')])
+        self.route()
+        trace=self.paths.pop()
+        if objects:
+            trace['objects']=[[self.p.dx+r.x,self.p.dy+r.y,r.w,r.h] for r in (self.refs[u],self.refs[v])]
+        trace['ports']=[self.prefix+a,self.prefix+b]
+        self.local_steps.append(dict(owner=owner,action=step['action'],source=source,**trace))
+
     def place(self,key,study,x,y,aliases):
         """Reuse the actual drawing, varying local pigments and short labels by instance."""
         p=self.p
@@ -452,6 +671,7 @@ class Score:
             sub.__dict__={**self.__dict__,'refs':{},'pending':[],'scales':{},'extents':[],'tracks':{},
                           'paths':[],'prefix':self.prefix+key+'_',
                           'frames':{},'area':(study['w'],study['h'])}
+            sub.local_module=study.get("module",self.local_module)
             rows=layers(study)
             if study.get('replace_under') and study.get('actor'):
                 n=len(study['under'])
@@ -459,7 +679,17 @@ class Score:
                     sub.draw([[op,*apply(args)] for op,*args in rows[:n]])
                 rows=rows[n:]
             sub.draw([[op,*apply(args)] for op,*args in rows])
+            # A silhouette can own ports without adding a rectangular enclosure.
+            bodies=study.get('bodies',{})
+            for name,body in bodies.items():
+                bx,by,bw,bh=body['at']
+                sub.register(name,bx,by,bw,bh)
+                marks=study.get('symbols',{}).get(body.get('use'),body.get('marks'))
+                with p.group('body'+str(len(p.ids)),bx,by):
+                    sub.draw(marks)
             sub.route()
+            for step in study.get('transfers',[]):
+                sub.transfer(study['owner'],step,bodies or None)
         for path in sub.paths:
             if sub.frames or self.frames:path['ports']=[key+'_'+port for port in path['ports']]
             self.paths.append(path)
@@ -499,6 +729,15 @@ class Score:
         for j,row in enumerate(rows):
             try:
                 op,*args=row
+                if op=='pen':
+                    # Local linework. The stroke is independent of the fill palette.
+                    x,y,commands,ink,pt=args
+                    if ink in ACADEMIC or ink in JADE_INKS:ink=c(ink)
+                    elif self.academic:ink=self.remap.get(ink.upper(),ink)
+                    need(re.fullmatch('#[0-9a-fA-F]{6}',ink) and 0<pt<=3,'Use a valid detail stroke')
+                    with p.group('pen'+str(len(p.ids)),x,y):
+                        p.path(commands,None,ink,pt)
+                    continue
                 if op=='scale':
                     from .figure_studio import scale
                     key,domain,extent=args
@@ -512,7 +751,45 @@ class Score:
                             return self.scales[name](float(n))
                         return v
                     args=project(args)
-                if op=='use':
+                if op=='variant':
+                    module,branch,x,y=args
+                    view=self.interiors[module]['variants'][branch]
+                    # Inherit evidence only when the exact excerpt singles out a
+                    # unique scientific operation. Never infer it from a name.
+                    if view.get('transfers') and self.node_sources:
+                        matches=[(node,k) for node,refs in self.node_sources.items()
+                                 for k,quote in refs.items() if quote==view['source']]
+                        if len(matches)==1:
+                            node,k=matches[0]
+                            view=dict(view,owner=view.get('owner',node),transfers=[
+                                {'anchor':k,**step} for step in view['transfers']])
+                    self.place(branch,dict(view,module=module),x,y,{})
+                    self.operations.append(dict(name=branch,site=self.prefix+branch,
+                        source=view['source'],at=[p.dx+x,p.dy+y,view['w'],view['h']]))
+                elif op=='witness':
+                    module,obj,field,state,x,y=args
+                    record=self.interiors[module]['witnesses'][obj]
+                    view=record['fields'][field][state]
+                    need(all(m[0] in ('box','pen','path','t','dot','mark','stack','line')
+                             for m in view['marks']), 'Use native marks for an evidenced field')
+                    key=(module,obj,field)
+                    trace=self.witnesses.setdefault(key,dict(module=module,object=obj,
+                        field=field,question=record['question'],sites=[]))
+                    trace['sites'].append(dict(state=state,at=[p.dx+x,p.dy+y,view['w'],view['h']],
+                                               scope=self.prefix,source=view['source']))
+                    with p.group('witness'+str(len(p.ids)),x,y):
+                        self.draw(view['marks'])
+                elif op=='state':
+                    # Named pieces keep their exact local coordinates across views.
+                    module,model,x,y,replace=args
+                    pieces=self.interiors[module]['states'][model]
+                    need(set(replace)<=set(pieces),'Replace only a named part of the source object')
+                    marks=[m for name,base in pieces.items() for m in replace.get(name,base)]
+                    need(all(m[0] in ('path','dot','box','t','line','mark') for m in marks),
+                         'Use native scientific marks in a state')
+                    with p.group('state'+str(len(p.ids)),x,y):
+                        self.draw(marks)
+                elif op=='use':
                     key,x,y,*opts=args
                     need(studies is not None and key in studies,'Choose a real object study')
                     self.used.append(key)
@@ -530,8 +807,33 @@ class Score:
                     self.interval(*args)
                 elif op=='ruler':
                     self.ruler(*args)
+                elif op=='appearance':
+                    # No semantics travel with the raster. All ports, data,
+                    # labels and state marks are drawn by the enclosing score.
+                    key,x,y,w,h,under,*matte=args
+                    # Keep the original coordinate system of a reusable native
+                    # miniature when a tight caption changes its available slot.
+                    native=under if isinstance(under,dict) else None
+                    if native:under=native['marks']
+                    need(under and all(m[0]=='path' or (m[0]=='line' and not m[3]) or
+                         (m[0] in ('dot','box') and m[1]=='-') for m in under),
+                         'Keep labels and relationships outside the replaceable appearance')
+                    def draw_native():
+                        if not native:return self.draw(under)
+                        a,b=native['w'],native['h']
+                        need(min(a,b,w,h)>0,'Use positive miniature dimensions')
+                        scale=min(w/a,h/b)
+                        with p.group('miniature'+str(len(p.ids))):
+                            for layer in p.parents:
+                                layer.set('transform',f'translate({(w-a*scale)/2} {(h-b*scale)/2}) scale({scale})')
+                            self.draw(under)
+                    with p.group('appearance'+str(len(p.ids)),x,y):
+                        if key in self.assets:
+                            with p.native_carrier():draw_native()
+                            self.draw([['art','-',key,0,0,w,h,*matte]])
+                        else:draw_native()
                 elif op=='art':
-                    name,key,x,y,w,h=args
+                    name,key,x,y,w,h,*matte=args
                     need(key in self.assets,'Mount the concept material first: '+str(key))
                     recut=self.redraw.get(key)
                     if recut:
@@ -547,7 +849,14 @@ class Score:
                     else:
                         u,v,a,b=p.illustration(self.assets[key],x,y,w,h)
                     self.register(name,u,v,a,b)
+                    # An anonymous inner card may be in front of its owning scope.
+                    # Keep the matte local to this placement, not the reused master.
+                    ground=None
+                    if getattr(p,'icon_cutout',False):
+                        ground=c(matte[0]) if matte else next((fill for X,Y,W,H,fill in reversed(self.grounds)
+                            if X<=u+p.dx and Y<=v+p.dy and u+p.dx+a<=X+W and v+p.dy+b<=Y+H),None)
                     self.illustrations.append(dict(material=key,at=[u+p.dx,v+p.dy,a,b],
+                         **({'ground':ground} if ground else {}),
                          **({'vector_from_concept':recut['feature']} if recut else {})))
                 elif op=='strip':
                     self.strip(*args)
@@ -557,6 +866,13 @@ class Score:
                     self.flow(*args)
                 elif op=='scope':
                     self.enclosure(*args)
+                    key,x,y,w,h,style=args
+                    if style.get('inside'):
+                        # Children share the drawing's identity and route registry.
+                        # Keep the parent fixed while editing its local coordinates.
+                        self.place(key+'_in',dict(w=w,h=h,marks=style['inside'],
+                                   owner=self.prefix+key,transfers=style.get('transfers',[]),
+                                   module=style.get('module',self.local_module)),x,y,{})
                 elif op=='key':
                     self.key(*args)
                 elif op=='symbol':
@@ -591,6 +907,12 @@ class Score:
                     x,y,s,*o=args
                     o+= [9,'ink','r','s'][len(o):]
                     size,col,mode,align=o
+                    if isinstance(s,dict) and 'label' in s:
+                        module=s.get('module',self.local_module)
+                        s={**self.interiors[module]['labels'][s['label']],**s,'module':module}
+                    if isinstance(s,dict) and 'runs' in s:
+                        p.typeset(s,size,'h' in mode,(x,y,c(col),dict(s='start',m='middle',e='end')[align]))
+                        continue
                     if isinstance(s,dict):
                         s=self.caption(s,size,mode)
                     p.text(x,y,s,size,c(col),'b' in mode,dict(s='start',m='middle',e='end')[align],'h' in mode)
@@ -608,6 +930,19 @@ class Score:
                     if tip:
                         for u,v in (pts[0],pts[-1]):
                             self.detail('tip',col,u-6,v-6,12,12)
+                elif op=='stack':
+                    # The stated count is explicit, independent of the paper's topic.
+                    name,x,y,w,h,dx,dy,count,face,side,top=args
+                    need(min(w,h)>0 and dx>=0 and dy>=0 and isinstance(count,int) and count>0,
+                         'Positive stack dimensions and layer count required')
+                    self.register(name,x,y,w+dx*count,h+dy*count)
+                    if self.academic is not None and self.academic.get('depth',True):
+                        p.relief(x,y+dy*count,w,h,0,ACADEMIC['slate.core'])
+                    for z in reversed(range(count)):
+                        a,b=x+z*dx,y+(count-z)*dy
+                        p.path(f'M{a} {b} l{dx} {-dy} h{w} l{-dx} {dy} Z',c(top),self.ink,.5)
+                        p.path(f'M{a+w} {b} l{dx} {-dy} v{h} l{-dx} {dy} Z',c(side),self.ink,.5)
+                        p.rect(a,b,w,h,c(face),self.ink,.55)
                 elif op=='band':
                     role,*g=args
                     p.band(*g,fill=c(role))
@@ -619,6 +954,8 @@ class Score:
                     if op=='box':
                         o+=['-','-',.8,0][len(o):]
                         p.rect(x,y,w,h,c(o[0]),c(o[1]),o[2],o[3])
+                        if getattr(p,'icon_cutout',False) and c(o[0]):
+                            self.grounds.append((x+p.dx,y+p.dy,w,h,c(o[0])))
                         if name!='-':self.detail('box',name,x,y,w,h)
                         elif not self.in_glyph:self.detail('panel',name,x,y,w,h)
                     if op=='frame':
@@ -630,7 +967,7 @@ class Score:
                 elif op=='dot':
                     name,x,y,r,col,*o=args
                     self.register(name,x-r,y-r,2*r,2*r)
-                    p.dot(x,y,r,c(col),c(o[0]) if o else None)
+                    p.dot(x,y,r,c(col),c(o[0]) if o else None,o[1] if len(o)>1 else .8)
                     if not self.in_glyph:self.detail('dot',name,x-r,y-r,2*r,2*r)
                 elif op in ('mark','row'):
                     name,x,y,kind,w,h,*rest=args
@@ -655,6 +992,8 @@ class Score:
 
     def caption(self,copy,size,mode):
         """Typeset author-approved alternatives, preserving quantities at a fixed point size."""
+        if hasattr(self.p,'lettering'):
+            size=self.p.lettering['title' if 'h' in mode else 'body']
         forms=copy['forms']
         need(forms and all(isinstance(s,str) and s.strip() for s in forms),'Supply label forms')
         tokens=lambda s:re.findall(r'[≤≥<>±=×%−+]|(?<!\w)-?\d+(?:[.,]\d+)*',s)
@@ -678,7 +1017,12 @@ class Score:
                 a,b,lo,span=(y,v,rect.x,rect.w) if vertical else (x,u,rect.y,rect.h)
                 along=x if vertical else y
                 if min(along-lo,lo+span-along)<meta.get('cut',0)+gap/2:continue
-                for edge in ((rect.y,rect.y+rect.h) if vertical else (rect.x,rect.x+rect.w)):
+                if meta.get('taper'):
+                    t=(along-lo)/span
+                    edges=[rect.port(side,t,meta['taper']).at()[int(vertical)]
+                           for side in ('NS' if vertical else 'WE')]
+                else:edges=(rect.y,rect.y+rect.h) if vertical else (rect.x,rect.x+rect.w)
+                for edge in edges:
                     if min(a,b)<edge<max(a,b):
                         if self.legacy_frames:
                             pts=[(t,edge) if vertical else (edge,t) for t in (along-gap/2,along+gap/2)]
@@ -708,7 +1052,7 @@ class Score:
                 self.frame_crossings([start.at(),*(via or []),end.at()])
             self.p.connect(start,end,self.color(color),sw,tip,via,dash)
             self.paths.append(dict(ports=[a,b],ends=[[z.x+self.p.dx,z.y+self.p.dy] for z in (start,end)]))
-            if self.frames and via is not None:
+            if (self.frames or self.refs) and via is not None:
                 self.paths[-1]['bends']=[[x+self.p.dx,y+self.p.dy] for x,y in via]
         self.pending.clear()
 
@@ -752,6 +1096,8 @@ def editable(desk,spec,study=False):
         saved=read(desk/'studies'/key/'source.json')
         data=saved['data']
         need(identity(data)[:16]==key and saved['paper']==book(desk)['source'],'Unrelated studies')
+        if 'academic' in patch:data['academic']=patch['academic']
+        if 'hybrid_palette' in patch:data['hybrid_palette']=patch['hybrid_palette']
         data['palette'].update(patch.get('palette',{}))
         for field in ('details','motifs','finishes','glyphs','redraw'):
             for key,value in patch.get(field,{}).items():
@@ -761,7 +1107,7 @@ def editable(desk,spec,study=False):
                 else:data.setdefault(field,{})[key]=value
         for field in ('ports','lettering'):
             if field in patch:data.setdefault(field,{}).update(patch[field])
-        for field in ('layout','logic','publication'):
+        for field in ('layout','logic','publication','modules'):
             for name,delta in patch.get(field,{}).items():
                 need(name in data['figures'],'Unknown figure '+name)
                 target=data.setdefault(field,{}).setdefault(name,{})
@@ -781,6 +1127,18 @@ def editable(desk,spec,study=False):
                 # Marks are an ordered drawing. Changing them does not discard the actor,
                 # its viewing window, or the underpainting. An explicit null retires it.
                 obj=data['figures'][name].setdefault(part,{})
+                # Address paint only. Never replace the coordinates or the rest of a scope.
+                if 'reink' in delta:
+                    delta=dict(delta)
+                    for change in delta.pop('reink'):
+                        row=obj
+                        for item in change['at']:row=row[item]
+                        slots={'box':{'fill':6,'stroke':7},'dot':{'fill':5,'stroke':6},
+                               'pen':{'stroke':4},'t':{'fill':5},'path':{'fill':2,'stroke':3}}
+                        for role,col in change['paint'].items():
+                            j=slots[row[0]][role]
+                            need(j<len(row),'Recolour only a present paint channel')
+                            row[j]=col
                 obj.update({k:v for k,v in delta.items() if k!='wording'})
                 # Address existing labels simultaneously, before typesetting and without
                 # requiring the author to reissue unchanged geometry or the illustration.
@@ -789,7 +1147,7 @@ def editable(desk,spec,study=False):
                     matches={k:[] for k in wording}
                     for row in layers(obj):
                         if row[0]!='t':continue
-                        key=row[3] if isinstance(row[3],str) else row[3]['forms'][0]
+                        key=row[3] if isinstance(row[3],str) else row[3].get('label') or row[3].get('forms',[None])[0]
                         if key in matches:matches[key].append(row)
                     for key,found in matches.items():
                         need(len(found)==1,'Choose a unique label in '+part+': '+key)
@@ -836,6 +1194,19 @@ def arrange(node,parts):
         for row in marks:row[3]+=dy
         marks.insert(0,['scope',frame['id'],0,0,w,h,frame])
     return w,h,marks
+
+
+def spread_lock(layout, width, height, sizes, minimum, body):
+    """Validate the actual composed canvas and its size across both text columns."""
+    from math import isfinite
+    need(all(isinstance(x,(int,float)) and not isinstance(x,bool) and isfinite(x) and x>0
+             for x in (width,height,layout.get('width_pt'))), 'Invalid spread dimensions')
+    need(abs(width*9-height*16)<.001, 'Double-column methods require 16:9. Reflow the marks without stretching.')
+    scale=layout['width_pt']/width
+    need(sizes and min(sizes)*scale>=minimum-.001 and max(sizes)*scale<body,
+         'Recompose labels for the full text width')
+    return dict(aspect=[16,9],mode='spread',width_pt=layout['width_pt'],
+                height_pt=layout['width_pt']*9/16,scale=scale)
 
 
 def spread(data):
@@ -889,6 +1260,8 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
                 inherited[key]=entry['carry']
                 item['carry']=entry['carry']
             else:
+                if score.academic is not None and key in score.academic.get('auxiliary',[]):
+                    entry=dict(entry,dash='2.5 1.8',ink='print.line')
                 routes[key]=[len(score.paths)+len(score.pending)]
                 score.draw([['link',a,b,entry.get('ink','ink'),entry.get('weight',1),
                              entry.get('tip',4),entry.get('via',route),entry.get('dash')]])
@@ -934,8 +1307,25 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
         copyeditor=dict(labels=len(dimensions),edits=score.copy_edits,
                         longest=sorted((s for s,_,_ in dimensions),key=len,reverse=True)[:3],
                         smallest_pt=min((z[1] for z in dimensions),default=None)))
+    if score.p.readings:
+        roles['copyeditor']['readings']=score.p.readings
+        for item in score.p.readings:
+            if item.get('thread'):
+                if item.get('source'):excerpt(desk,pages,item['source'],item['thread'])
+                roles['reviewer'].setdefault('threads',{}).setdefault(item['thread'],[]).append(item)
+    if score.witnesses:
+        roles['reviewer']['witnesses']=list(score.witnesses.values())
+        for trace in score.witnesses.values():
+            for site in trace['sites']:
+                excerpt(desk,pages,site['source'],trace['field'])
+    if score.local_steps:
+        for step in score.local_steps:
+            excerpt(desk,pages,step['source'],step['owner'])
+        roles['reviewer']['local_steps']=score.local_steps
     if score.measurements:roles['researcher']['intervals']=score.measurements
     if 'print_profile' in data:roles['artist']['press']=data['print_profile']
+    if score.academic is not None:
+        roles['artist']['press']=dict(style=score.academic.get('profile','Clean Academic Diagram'),palette=score.swatches,plan=score.academic)
     if score.imprint is not None:roles['artist']['imprint']=score.imprint
     if score.miniatures:
         from collections import Counter
@@ -950,6 +1340,10 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
                     plan['fit']=fit_miniature(plan,assets[k])
                     plan['reason']=plan['fit']['reason']
                 else:plan['reason']='native without master'
+    if name in data.get('modules',{}):
+        roles['artist']['modules']=data['modules'][name]
+    if name in data.get('precedents',{}):
+        roles['artist']['precedents']=data['precedents'][name]
     if score.frames or score.symbols:
         parents=score.hierarchy()
         roles['artist'].update(scopes={k:dict(v,parent=parents[k],bounds=list(vars(score.refs[k]).values()))
@@ -964,6 +1358,12 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
             roles['artist']['objects_in_use'].append(dict(material=tag,
                 in_frame=min(r)[1] if r else None,print_pt=[round(w,2),round(h,2)],
                 purpose=data.get('bindings',{}).get(tag)))
+        # Resolve each placement independently: one glyph may sit on several inks.
+        if score.academic and (score.p.icon_cutout or (score.academic.get('opaque_print') and not score.academic.get('depth', True))):
+            score.p.print_mounts=[
+                (site['material'],image.get('ground') or score.frames.get(site['in_frame'],{}).get('fill') or '#FFFFFF')
+                for image,site in zip(score.illustrations,roles['artist']['objects_in_use'])
+                if 'vector_from_concept' not in image and not getattr(score.p,'hybrid_palette',None)]
         # Each fork is read from the same origin. Re-entry closes an existing loop.
         from collections import deque
         queue=deque(graph.get('inputs',[]))
@@ -979,11 +1379,47 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
                     visited.add(v)
                     queue.append(v)
         roles['reviewer']['walk']=walk
+    checked = score.p.method and data.get('method_quality_version') == 1
     if 'type_height' in settings['layout']:
         from .composition import print_choices
+        options=dict(data.get('publication',{}).get(name) or {})
+        if data.get('method',{}).get('slot_pt'):
+            options['slot_pt']=data['method']['slot_pt']
+        if checked:
+            options['largest_pt']=max((pt for _,pt,_ in dimensions),default=None)
+        if settings['style'].get('venue')=='acl':
+            options.setdefault('minimum_pt',settings['style']['figure_body_pt'])
+            roles['copyeditor']['text_basis']=settings['style']['text_basis']
         roles['copyeditor']['fit']=print_choices(settings['layout'],[score.p.w,score.p.h],
-              roles['copyeditor']['smallest_pt'],settings['style']['body_pt'],
-              data.get('publication',{}).get(name))
+              roles['copyeditor']['smallest_pt'],settings['style']['body_pt'] or 10,options)
+    if checked:
+        from .method_quality import inspect_method
+        roles['method_quality']=inspect_method(graph,roles,dimensions,settings['style']['body_pt'],
+                                               data.get('method',{}).get('slot_pt') or
+                                               (data.get('publication',{}).get(name) or {}).get('slot_pt'))
+    if checked and data.get('visual_plan_version') == 1:
+        from .method_quality import representation_audit
+        plans, gaps = representation_audit(roles['artist'].get('modules'), roles['artist'])
+        roles['method_quality']['visual_plans'] = plans
+        roles['method_quality']['gaps'].extend(gaps)
+        if data.get('frame_review_version') == 1:
+            from .method_quality import frame_audit
+            frames, issues = frame_audit(graph, roles['artist'], roles['reviewer'], dimensions)
+            if data.get('primitive_version'):
+                from .method_quality import primitive_gaps, stage_card_gaps
+                plan=(score.academic or {})
+                issues.extend(stage_card_gaps(roles['artist'].get('scopes',{}),
+                                              plan.get('groups',[]),graph.get('atomic_reason')))
+                mapping=graph.get('primitive_map')
+                if data.get('hybrid_version') and mapping:
+                    from .hybrid import route_frames
+                    routes,missing=route_frames(mapping,{a['material'] for a in score.illustrations})
+                    roles['method_quality']['hybrid_routes']=routes
+                    issues.extend(missing)
+                issues.extend(primitive_gaps(mapping,frames))
+                roles['method_quality']['primitive_map']=mapping
+            roles['method_quality']['frames'] = frames
+            roles['method_quality']['gaps'].extend(issues)
     if score.p.method:
         label_routes(score)
         need(not any(roles['reviewer'][k] for k in ('unreachable','dead_ends','off_path')),
@@ -999,7 +1435,7 @@ def detail_proof(path,score):
     for key in score.frames:
         rows.append(('frame',key,list(vars(score.refs[key]).values())))
     for item in score.illustrations:rows.append(('art',item['material'],item['at']))
-    for edge in score.paths:
+    for edge in score.paths+score.local_steps:
         for name,(x,y) in zip(edge['ports'],edge['ends']):
             rows.append(('port',name,[x-6,y-6,12,12]))
         for x,y in edge.get('bends',[]):
@@ -1048,14 +1484,39 @@ def focus_proof(path,roles):
     art=roles['artist']
     labels={item['id']:item['meaning'] for item in roles['researcher']['sources']}
     rows=[]
+    # Show the actual printed evidence together. Do not invent a flow edge between
+    # alternatives or disjoint examples that answer the same question.
+    for trace in roles['reviewer'].get('witnesses',[]):
+        sites=trace['sites']
+        rows.append([trace['question']+' / '+trace['field'],[s['at'] for s in sites],[]])
+    for question,items in roles['reviewer'].get('threads',{}).items():
+        boxes=[]
+        for item in items:
+            x,y,u,v=item['bounds']
+            boxes.append([x-3,y-2,u-x+6,v-y+4])
+        rows.append([question,boxes,[]])
+    inside={}
+    for trace in roles['reviewer'].get('local_steps',[]):
+        a,b=trace['ends']
+        scopes=trace.get('objects') or [art['scopes'][port.split('.')[0]]['bounds'] for port in trace['ports']]
+        inside.setdefault(trace['owner'],[]).append(
+            [trace['action'],scopes,[[a,*trace.get('bends',[]),b]]])
     for step in walk:
+        rows.extend(inside.pop(step['start'],[]))
         lines=[]
         for idx in step['connections']:
             route=art['connections'][idx]
             a,b=route['ends']
             lines.append([a,*route.get('bends',[]),b])
         frames=[art['scopes'][k]['bounds'] for k in (step['start'],step['end']) if k in art['scopes']]
-        rows.append([labels[step['step']],frames,lines])
+        text=labels[step['step']]
+        for part in art.get('modules',{}).values():
+            if part.get('device') and any(edge['id']==step['step']
+                    for edges in part.get('ports',{}).values() for edge in edges):
+                text+='  ·  '+part['device']
+        rows.append([text,frames,lines])
+        rows.extend(inside.pop(step['end'],[]))
+    for local in inside.values():rows.extend(local)
     pixels=base64.b64encode(path.with_suffix('.png').read_bytes()).decode()
     w,h=art['print_pt']
     content="""<!DOCTYPE html><meta charset=utf-8><meta name=viewport content="width=device-width">
@@ -1159,6 +1620,7 @@ def illustration_plan(desk,data,views,summary,prompts):
             departures[src]+=1
             arrivals[dst]+=1
         for obj in score.operations:
+            if "source" in obj:continue  # A sourced mechanism is native. Its nested actors are recorded separately.
             owner=artwork_scope(score,obj['at'])
             name=obj['name']
             art=objects.get(name)
@@ -1304,10 +1766,11 @@ def art_overview(desk,target,data,views):
     icons=[k for k in summary if k not in prompts and k not in data.get('miniatures',{})
            and data.get('glyphs',{}).get(k,{}).get('role','carrier')=='carrier'
            and data.get('glyphs',{}).get(k,{}).get('allow_generation',True)]
+    requests=([data['pending_sheet']] if data.get('pending_sheet') else [])+calls
     record=dict(figures=stats,families=summary,instances=families,details=other,commissions=prompts,
-                operations=operations,icon_studies=icons)
+                operations=operations,icon_studies=icons,image_requests=requests)
     (target/'overview.json').write_text(json.dumps(record,ensure_ascii=False,indent=1),encoding='utf8')
-    if not rows:return dict(index=str(target/'overview.json'))
+    if not rows:return dict(index=str(target/'overview.json'),image_requests=requests)
     docs={}
     try:
         book=fitz.open()
@@ -1347,7 +1810,7 @@ def art_overview(desk,target,data,views):
                 preview=str(target/'overview.png'),pages=(len(rows)+9)//10,
                 explore=list(dict.fromkeys(s['object'] for s in operations if s['route']=='explore')),
                 icon_studies=icons,
-                image_requests=calls,
+                image_requests=requests,
                 shared={k:m['uses'] for k,m in list(summary.items())[:10] if m['uses']>1},
                 optional=list(prompts))
 
@@ -1385,9 +1848,31 @@ def studies(desk,spec,edition=None,*,draft=None):
                         data.setdefault('details',{})[key]=part
     else:
         data=editable(desk,spec,study=True)
+        # Import only decisions made by the local author, never gallery geometry.
+        # Freeze them on first composition. Edits remain specific to this study.
+        for name in data['figures']:
+            if not re.fullmatch('[A-Za-z0-9_-]+',name):continue
+            card=desk/'references'/(name+'.json')
+            if not card.exists():continue
+            design=read(card)
+            for key,part in design.get('modules',{}).items():
+                # Preserve the approved decisions only, not unrelated gallery leads.
+                data.setdefault('modules',{}).setdefault(name,{}).setdefault(key,
+                    {k:v for k,v in part.items() if k not in ('examples','widths_pt')})
+            if design['use']:
+                data.setdefault('precedents',{}).setdefault(name,design['use'])
+                for key,finish in design['finishes'].items():
+                    data.setdefault('finishes',{}).setdefault(name+'_'+key,finish)
     path=desk/'art'/'index.json'
     if not revised and (desk/'direction.json').is_file():
         brief=read(desk/'direction.json')
+        if 'method_style' in brief:data.setdefault('method_style',brief['method_style'])
+        if brief.get('hybrid_palette'):
+            need(data.setdefault('hybrid_palette',brief['hybrid_palette'])==brief['hybrid_palette'],
+                 'Use the commissioned paper palette in the study')
+        for key,plan in brief.get('academic',{}).items():
+            if key in data['figures']:
+                data.setdefault('academic',{}).setdefault(key,plan)
         if brief.get('objects'):
             from .concept_art import assemble_objects
             assemble_objects(data,brief)
@@ -1404,8 +1889,11 @@ def studies(desk,spec,edition=None,*,draft=None):
                 if part and (component(desk,part)/'art/index.json').exists():
                     data.setdefault('details',{}).setdefault(key,part)
         if brief.get('bindings'):
-            need(path.is_file(),'Mount the commissioned concept sheet before composing')
-            need(read(path)['direction']==sha(desk/'direction.json'),'The mounted direction changed')
+            if not path.is_file() and brief.get('image_request'):
+                data['pending_sheet']=brief['image_request']
+            else:
+                need(path.is_file(),'Mount the commissioned concept sheet before composing')
+                need(read(path)['direction']==sha(desk/'direction.json'),'The mounted direction changed')
             data['bindings']=brief['bindings']
     choices=patch.get('illustrate',{}) if revised else data.pop('illustrate',{})
     if choices:
@@ -1415,8 +1903,27 @@ def studies(desk,spec,edition=None,*,draft=None):
     icon_directions(data)
     # Freeze the drawing convention with the study. Old editions remain
     # reproducible, while any new study or revision uses continuous rules.
-    data['frame_version']=3
+    data['frame_version']=4
     method_score(desk,data,settings)
+    if data.get('directed') or data.get('method'):
+        data['method_quality_version']=1
+        data['visual_plan_version']=1
+        data['frame_review_version']=1
+        data['primitive_version']=1
+        data['structure_version']=1
+        data['hybrid_version']=1
+        from .method_quality import primitive_gaps
+        for figure in (data['figures'] if data.get('method') else data['directed']):
+            logic=data.get('logic',{}).get(figure,{})
+            missing=primitive_gaps(logic.get('primitive_map'),logic.get('frame_review',{}))
+            need(not missing,figure+' | '+' | '.join(missing))
+        if len(settings.get('layout',{}).get('columns',[]))==2:
+            data['double_column_version']=1
+    if not revised or 'method_style' in patch:
+        if revised:data['method_style']=patch['method_style']
+        method_style(data,data['figures'] if data.get('method') else data.get('directed',[]))
+    if 'figure_title_pt' in settings['style']:
+        if 'lettering' in data:data['lettering']=type_roles(settings)
     data.setdefault('palette',{})
     if revised and 'press' in patch:
         data['press']=patch['press']
@@ -1435,6 +1942,8 @@ def studies(desk,spec,edition=None,*,draft=None):
             anchor=paper_ink(None)
         data['print_profile']=print_inks(anchor,data.get('press',{}))
     if path.is_file() and 'materials' not in data:
+        if data.pop('pending_sheet',None):
+            need(read(path)['direction']==sha(desk/'direction.json'),'The mounted direction changed')
         data['materials']=sha(path)
         for i,ink in enumerate(read(path)['pigments'],1):
             data['palette'].setdefault('pigment'+str(i),ink)
@@ -1512,6 +2021,8 @@ def studies(desk,spec,edition=None,*,draft=None):
             notes[key]['copyeditor']['collisions']=proof['collisions']
         (target/'editorial.json').write_text(json.dumps(notes,ensure_ascii=False,indent=2),encoding='utf8')
         result['editorial']=str(target/'editorial.json')
+        from .method_quality import review_gaps
+        result['method_gaps']={k:review_gaps(v) for k,v in notes.items() if 'method_quality' in v}
         result['fit']={k:v['copyeditor']['fit']['recommend'] for k,v in notes.items()
                        if 'fit' in v['copyeditor']}
         result['proofs']=[str(target/('proof-'+key+'.png')) for key in layout]
@@ -1520,10 +2031,14 @@ def studies(desk,spec,edition=None,*,draft=None):
                          if v['reviewer'].get('walk')]
         result['next']='Read the print, details, grayscale, ink and route proofs. Refine the drawing before committing with paint --study '+target.name
     result['overview']=art_overview(desk,target,data,views)
+    if data.get('hybrid_version'):
+        result['hybrid']=dict(native='text, math, dimensions, frames, ports, matrices and operators',
+            commissions=len(result['overview'].get('image_requests',[])),
+            mounted=sorted(assets),output='hybrid/<figure>/4_final.svg')
     result['next']='Inspect overview.png across all panels. Resolve shared designs with revise --study '+target.name+' --spec EDIT before paint. '+result['next']
     if result['overview'].get('image_requests'):
         result['next']=('Inspect the native proof. For each safe, authorized trial use the host image_gen '
-                        'with only its arguments. Inspect, mount --part PART, then revise --study '
+                        'with only its arguments. Inspect and mount (omit --part for the main sheet), then revise --study '
                         +target.name+' --spec EMPTY_JSON_OBJECT to compare the assembled alternatives.')
     elif result['overview'].get('explore') or result['overview'].get('icon_studies'):
         result['next']=('Explore both body actions and small carriers in overview.explore and icon_studies. '
@@ -1532,6 +2047,28 @@ def studies(desk,spec,edition=None,*,draft=None):
     if 'comparison' in result['overview']:
         result['next']+=' Read trials.pdf and the whole figure. Keep only the clearer variants.'
     return result
+
+
+def page_study(desk,directory):
+    """A private print proof, never an approved insert or part of the blind packet."""
+    import fitz
+    plan=desk/'issue'/'plan.json'
+    if not plan.exists():return {}
+    data=read(plan)
+    base=data['scope']['protected_inputs'][1]
+    pages={}
+    for item in data['figures']:
+        name=item['id']
+        figure=directory/(name+'.pdf')
+        if not figure.exists():continue
+        target=desk/'proofs'/directory.name/(name+'.png')
+        target.parent.mkdir(exist_ok=True,parents=True)
+        with fitz.open(base['path']) as paper,fitz.open(figure) as art:
+            page=paper[item['page']-1]
+            page.show_pdf_page(fitz.Rect(item['roi_pt']),art,0,keep_proportion=True)
+            page.get_pixmap(dpi=135).save(target)
+        pages[name]=str(target)
+    return dict(page_studies=pages)
 
 
 def paint(desk,spec):
@@ -1554,6 +2091,17 @@ def paint(desk,spec):
         score,notes[name]=compose(desk,data,name,plate,settings,assets,
                                   legacy_frames=data.get('frame_version',1)==1)
         need(score.used,'Compose from a selected object for '+name)
+        if data.get('double_column_version') == 1 and 'method_quality' in notes[name]:
+            opts=data.get('publication',{}).get(name,{})
+            size=notes[name]['artist']['print_pt']
+            quality=notes[name]['method_quality']
+            quality['spread_lock']=spread_lock(settings['layout'],*size,quality['native_pt'],
+                opts.get('minimum_pt',settings['style'].get('figure_body_pt',8.5)),quality['body_pt'])
+            need(notes[name]['copyeditor']['fit']['recommend']=='spread',
+                 'Double-column method figure needs a full-width slot')
+        if data.get('frame_review_version') == 1 and 'method_quality' in notes[name]:
+            issues=notes[name]['method_quality']['gaps']
+            need(not issues,'Resolve method artwork before paint: '+' | '.join(issues))
         scenes[name]=score
     revision=identity(plan)[:16]
     directory=desk/'editions'/revision
@@ -1569,10 +2117,27 @@ def paint(desk,spec):
         need(d['paper']==settings['source'] and d['source']==plan and all(
             Path(k).name==k and sha(directory/k)==h for k,h in d['files'].items()),'Changed existing edition')
         return dict(status='pass',edition=revision,folder=str(directory),figures=d['figures'],
-                    approved=False,**manual_overview())
+                    approved=False,**page_study(desk,directory),**manual_overview())
     report={}
     for name,score in scenes.items():
         proof=score.export(directory/name)
+        if getattr(score.p,'hybrid_palette',None):
+            from .hybrid import export_desk
+            export_desk(directory,name,score.p,assets)
+            proof['hybrid']='hybrid/'+name
+        if notes[name].get('method_quality',{}).get('spread_lock'):
+            import fitz
+            from xml.etree import ElementTree
+            with fitz.open(directory/(name+'.pdf')) as doc:
+                rect=doc[0].rect
+                need(abs(rect.width*9-rect.height*16)<.01,'PDF aspect drift')
+            for ext in ('.svg','.outline.svg'):
+                root=ElementTree.parse(directory/(name+ext)).getroot()
+                _,_,w,h=map(float,root.get('viewBox').split())
+                need(abs(w*9-h*16)<.001 and root.get('preserveAspectRatio','xMidYMid meet')!='none','SVG aspect drift')
+            with Image.open(directory/(name+'.png')) as preview:
+                need(preview.width*9==preview.height*16,'Use a 16:9 canvas that yields whole pixels at 216 dpi')
+            need(not proof['outside'] and not proof['collisions'],'Reflow the spread to avoid clipping or overlaps')
         detail_proof(directory/name,score)
         focus_proof(directory/name,notes[name])
         report[name]=dict(proof,studies=score.used)
@@ -1583,12 +2148,15 @@ def paint(desk,spec):
                  files={p.name:sha(p) for p in sorted(directory.iterdir())
                         if p.suffix in ('.png','.pdf','.svg','.html') or p.name=='editorial.json'},
                  figures=report)
+    if (directory/'hybrid').is_dir():
+        receipt['hybrid_files']={str(p.relative_to(directory)):sha(p) for p in
+                                 sorted((directory/'hybrid').rglob('*')) if p.is_file()}
     if (directory/'edition.json').exists():
         # PDF trailer IDs may be regenerated. Immutable editions are replayed in memory at selection.
         raise ValueError('Write a fresh edition')
     store(directory/'edition.json',receipt)
     need(read(directory/'edition.json')==receipt,'Changed artwork in an existing edition')
-    return dict(status='pass',edition=revision,folder=str(directory),figures=report,approved=False,**overview)
+    return dict(status='pass',edition=revision,folder=str(directory),figures=report,approved=False,**page_study(desk,directory),**overview)
 
 
 def selected(desk,edition,source):
@@ -1598,6 +2166,10 @@ def selected(desk,edition,source):
     need(d['paper']==sha(source) and identity(d['source'])[:16]==edition,'Wrong artwork or paper')
     for name,expected in d['files'].items():
         need(Path(name).name==name and sha(path/name)==expected,'Artwork changed: '+name)
+    for name,expected in d.get('hybrid_files',{}).items():
+        item=path/name
+        need((path/'hybrid').resolve() in item.resolve().parents and sha(item)==expected,
+             'Changed hybrid component: '+name)
     # Never accept arbitrary previews, including a swapped PNG with a refreshed file index.
     # Recompose the selected marks without executing any designer-supplied code.
     import tempfile
@@ -1619,6 +2191,10 @@ def selected(desk,edition,source):
             shutil.copytree(component(desk,part),component(clean,part))
         pages={str(int(f['source'][0])) for g in data.get('logic',{}).values()
                for f in g.get('facts',{}).values()}
+        for anchors in data.get('method',{}).get('node_sources',{}).values():
+            pages.update(str(int(loc[0])) for loc in anchors.values())
+        for report in read(path/'editorial.json').values() if (path/'editorial.json').exists() else []:
+            pages.update(str(int(row['source'][0])) for row in report.get('reviewer',{}).get('local_steps',[]))
         if pages:
             from .figures import manuscript
             for page,text in manuscript(source,','.join(sorted(pages))).items():
@@ -1674,7 +2250,16 @@ def method_score(desk,data,settings):
                   any(r[0]=='scope' for obj in fig.values() for r in layers(obj)) and
                   (data.get('logic',{}).get(k,{}).get('inputs') or
                    any(r[0]=='line' and r[3] for obj in fig.values() for r in layers(obj)))]
-        if not directed:return
+        for name in data['figures']:
+            if name not in directed and ((desk/'references'/(name+'.json')).exists() or
+                    data.get('logic',{}).get(name,{}).get('chains') or
+                    data.get('logic',{}).get(name,{}).get('atomic_reason') or
+                    any(r[0]=='scope' and r[6].get('transfers') for part in data['figures'][name].values()
+                        for r in layers(part))):
+                directed.append(name)
+        if not directed:
+            if settings['style'].get('venue')=='acl':data.setdefault('lettering',type_roles(settings))
+            return
         data['directed']=directed
         data.setdefault('lettering',type_roles(settings))
         return
@@ -1694,7 +2279,12 @@ def method_score(desk,data,settings):
     nodes={r['id']:r['scene_ids'][0] for r in b['node_bindings']}
     links={r['id']:r for r in b['dependency_bindings']}
     anchors={r['id']:r for r in m['source_anchors']}
-    data['method']={'blueprint':sha(bp),'mechanism':b['mechanism']['sha256'],'nodes':nodes}
+    x,y,r,bottom=gate.plan['figures'][0]['roi_pt']
+    data['method']={'blueprint':sha(bp),'mechanism':b['mechanism']['sha256'],'nodes':nodes,
+                    'slot_pt':[round(r-x,5),round(bottom-y,5)]}
+    data['method']['node_sources']={
+        nodes[n['id']]:{k:[anchors[k]['page'],anchors[k]['quote']] for k in n['source_anchors']}
+        for n in m['nodes']}
     data.setdefault('lettering',type_roles(settings))
     graph=data.setdefault('logic',{}).setdefault(name,{})
     facts={k:v for k,v in graph.get('facts',{}).items() if 'at' in v}
@@ -1721,12 +2311,19 @@ def method_score(desk,data,settings):
 
 
 def type_roles(settings):
-    body=settings['style']['body_pt']
-    return dict(body=round(max(8,min(10,body*.82)),1),title=round(body*1.03,1))
+    if 'figure_title_pt' in settings['style']:
+        return dict(body=settings['style']['figure_body_pt'],title=settings['style']['figure_title_pt'])
+    from .scientific_typesetting import figure_sizes
+    return figure_sizes(settings['style']['body_pt'])
 
 
 def apply_lettering(score,data,name):
-    if 'lettering' in data and (not data.get('directed') or name in data['directed']):
+    if data.get('method_quality_version') and (data.get('method') or name in data.get('directed',[])):
+        from .scientific_typesetting import figure_sizes
+        score.p.lettering=figure_sizes(score.style.get('body_pt'))
+    elif 'figure_title_pt' in score.style:
+        score.p.lettering=type_roles(dict(style=score.style))
+    elif 'lettering' in data and (not data.get('directed') or name in data['directed']):
         score.p.lettering=data['lettering']
     score.p.method=bool(data.get('method') or name in data.get('directed',[]))
 

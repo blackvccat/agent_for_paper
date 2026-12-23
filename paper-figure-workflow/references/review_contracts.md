@@ -1,5 +1,7 @@
 # 机制完整性、逐箭头语义与艺术设计验收契约（v2）
 
+方法图先封存首读。核对原文时逐图填写[八维评分](method-quality.md)的 scores。每位读者每项独立达到 8 分及以上才可通过。图内全部文字实印须严格小于原文正文。保留原有证据和否决条件。
+
 用于 Step 2、3.5、4。门禁验证覆盖和证据身份；独立审阅人判断看图是否真能理解、前后是否真有收益。几何 PASS 不等于语义或美学 PASS。
 
 ## 原文先行的机制契约与先后门禁
@@ -9,6 +11,8 @@
 1. `mechanism_reviews: [{figure_id, mechanism}]`，输出无坐标图级 `mechanism.json`（由证据决定规模，保持图级抽象）。required checks 至少包含 `source_reconstruction / mechanism_completeness / dependency_coverage`，必须由独立原文审阅人签收（可与作者同步并行启动，先读原文保存 完整原文义务清单）。
 2. `blueprint_contracts: [{figure_id, mechanism, blueprint}]`，依赖上一步通过。required checks 至少包含 `semantic_layout / art_direction / visual_slot_reservation`；`workflow_profile: "fast"` 下允许 `deterministic_gate: true`（由 `check-blueprint` 确定性门禁通过，最终艺术质量在 Step 4 由独立视觉审阅人对着实测渲染图签收），`strict` 模式保留独立设计审阅人。
 3. `figure_reviews: [{figure_id, mechanism, blueprint, scene, figure, baseline_scene, before_figure}]`，依赖蓝图通过。科学角色增加 `mechanism_completeness / dependency_coverage`，视觉角色增加 `art_direction / visual_slot_fulfillment`，两路独立审阅强制并行执行；必须有至少两位非作者，科学检查与视觉检查分别由不同审阅人完整覆盖。
+
+方法图的蓝图和画布步骤还必须逐项提交[结构检查证据](method-quality.md)。作者覆盖 `model_anchor`、`port_convergence`、`frame_hierarchy`、`example_binding`。科学读者核查锚点、端口与实例，视觉读者核查端口与层级。两位读者都核查端口，分别关注科学含义和实际落点。无具体样例时写明对原文及成图的核查结果，不能省去检查记录。
 
 Plan 模板已经包含这些步骤和审阅角色。`begin` 校验依赖步骤的当前证据及会签；伪造一个不依赖机制步骤的蓝图会在 `check-plan` 失败。
 

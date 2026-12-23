@@ -177,6 +177,8 @@ def print_inks(anchor, intent):
 def plate_palette(data):
     """Resolve last, so re-inking an edition does not destroy its original pigments."""
     palette = data.get('palette',{})
+    if data.get('method_style')==JADE and 'figures' not in data:
+        palette={**JADE_INKS,**palette}
     if 'print_profile' not in data:
         return palette
     inks = data['print_profile']['inks']
@@ -356,3 +358,108 @@ def spot_colour(code,inks):
                    key=lambda v:abs(l-_lightness(v)))
     return min((inks[k] for k in ('main','focus')),
                key=lambda v:abs((h-_polar(v)[1]+180)%360-180))
+
+# Clean Academic Diagram. Pairs are explicit print swatches, never computed tints.
+ACADEMIC_PAIRS = {
+    'green': ('#E2F1D9','#C7E4B3'), 'yellow': ('#FFF1C9','#FDE694'),
+    'sand': ('#FFE8BE','#F8DF91'), 'blue': ('#E4F6FC','#99CCFF'),
+    'sky': ('#E4F6FC','#A8CFE8'), 'pink': ('#FDF0F3','#FBDCE0'),
+    'rose': ('#FDF0F3','#ECC6D6'), 'slate': ('#C4D4DD','#899FA5')
+}
+ACADEMIC_INK = '#303030'
+ACADEMIC = {f'{family}.{tone}':value for family,pair in ACADEMIC_PAIRS.items()
+            for tone,value in zip(('outer','core'),pair)}
+# Separate printing inks for outlines, never generated tints of the ground.
+ACADEMIC.update({family+'.line':ink for family,ink in dict(
+    green='#38603B',yellow='#775923',sand='#81552A',blue='#305A85',
+    sky='#355C72',pink='#894659',rose='#793F5F',slate='#455B63').items()})
+ACADEMIC.update(accent='#F8CDAC',ink=ACADEMIC_INK,paper='#FFFFFF')
+
+
+# Versioned method inks. Never mutate the palette used to replay saved editions.
+JADE = 'jade-iris-v1'
+JADE_MAP = {
+    '#303030':'#233346', '#E2F1D9':'#E1F2EC', '#C7E4B3':'#B9DFD1',
+    '#FDF0F3':'#F9EDF2', '#FBDCE0':'#F1D6E2', '#ECC6D6':'#E0BFD1',
+    '#E4F6FC':'#EBF0FC', '#A8CFE8':'#B8C9EB', '#99CCFF':'#A1BAE5',
+    '#F8DF91':'#F4DE99', '#FFF1C9':'#FFF4D8', '#F8CDAC':'#F7C9A6',
+    '#F4C09D':'#E2AD84', '#38603B':'#146051', '#894659':'#863853',
+    '#566B55':'#426C61', '#915730':'#88492C', '#856A2D':'#78562D',
+    '#355C72':'#314F80', '#FFE8BE':'#FFF4D8', '#FDE694':'#F4DE99',
+    '#793F5F':'#863853', '#305A85':'#314F80', '#775923':'#78562D',
+    '#81552A':'#88492C'
+}
+JADE_INKS = {k:JADE_MAP.get(v,v) for k,v in ACADEMIC.items()}
+JADE_INKS.update(**{'positive.fill':JADE_INKS['green.outer'], 'positive.line':JADE_INKS['green.line'],
+                    'negative.fill':JADE_INKS['pink.outer'], 'negative.line':JADE_INKS['pink.line']})
+JADE_ROLES = dict(group='sky',main='green',focus='rose',aside='sand',outline='blue',plain='sky')
+
+
+def method_style(data, figures):
+    """Bind on creation, never during replay. Explicit family assignments win."""
+    if not figures:return
+    press=data.get('press',{})
+    # An explicit manuscript ink or monochrome request outranks defaults.
+    fallback='imprint' if ('main' in press or 'focus' in press or press.get('mode')=='mono') else JADE
+    if data.setdefault('method_style',fallback)!=JADE:
+        return
+    for name in figures:
+        plans=data.setdefault('academic',{})
+        plan=plans.setdefault(name,{})
+        if plan is None or plan.get('profile',JADE)!=JADE:
+            continue
+        plan.update(profile=JADE,layered_cards=1,depth=False,cutout=True,round_caps=True,opaque_print=True)
+        if 'frames' not in plan and 'default' not in plan:
+            graph=data.get('logic',{}).get(name,{})
+            roles=data.get('press',{}).get('imprint',{}).get('modules',{})
+            plan['frames']={k:JADE_ROLES.get(v,'sky') for k,v in roles.items()}
+            for side,family in [('inputs','green'),('outputs','sky')]:
+                for key in graph.get(side,[]):
+                    if roles.get(key) in (None,'plain'):plan['frames'][key]=family
+        if 'strokes' in plan:continue
+        rules=plan.setdefault('strokes',{})
+        rules.setdefault('group',dict(pt=.9,dash='3.2 2.1',radius=3))
+        rules.setdefault('card',dict(pt=1.125,radius=2))
+
+
+def method_icon_inks(brief, requested):
+    if brief.get('method_style')!=JADE and not any(
+            (p or {}).get('profile')==JADE for p in brief.get('academic',{}).values()):
+        return requested
+    colors=[JADE_MAP.get(c.upper(),c.upper()) for c in requested]
+    fills=[c for c in colors if c in JADE_INKS.values() and c not in
+           {v for k,v in JADE_INKS.items() if k.endswith('.line') or k in ('ink','paper')}]
+    return [JADE_INKS['ink'],*(fills or [JADE_INKS['green.core'],JADE_INKS['sky.core'],JADE_INKS['sand.core']])]
+
+
+def academic_frame(plan, name, role):
+    """Resolve figure-local semantic ownership. Shared signals never infer identity by hue."""
+    spec=plan.get('frames',{})
+    parent=name
+    while parent not in spec and '_in_' in parent:
+        parent=parent.rsplit('_in_',1)[0]
+    jade=plan.get('profile')==JADE
+    fallback=JADE_ROLES.get(role,'sky') if jade else 'sky'
+    family=spec.get(parent,plan.get('default',fallback))
+    group=name in plan.get('groups',[]) or (role=='group' and name not in spec)
+    if jade:
+        if family=='accent':
+            return JADE_INKS['sand.outer' if group else 'accent'],group
+        return JADE_INKS[family+('.outer' if group else '.core')],group
+    if family=='accent' and not group:
+        return ACADEMIC['accent'],False
+    return ACADEMIC_PAIRS[family][0 if group else 1],group
+
+def layered_washes(cards, anchor):
+    """Stable cross-card pigments, indexed by role rather than drawing order."""
+    import random
+    rng = random.Random('layer-v1/' + anchor)
+    choices = sorted(k for k in cards if k != anchor and len(cards[k]) == 12)
+    if len(choices) < 4:
+        raise ValueError('Four complementary cards required')
+    pool = [cards[k] for k in rng.sample(choices, 4)]
+    def wash(hexcode, amount):
+        return '#' + ''.join('%02X' % round(255 + (int(hexcode[i:i+2],16)-255)*amount)
+                             for i in (1,3,5))
+    return ([wash(c[2], .155) for c in pool] +
+            [wash(c[j], a) for c,j,a in zip(pool,(3,7,10,2),(.54,.51,.45,.32))])

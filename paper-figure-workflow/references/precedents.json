@@ -1,0 +1,1109 @@
+[
+ {
+  "id": "A01",
+  "paper": "https://aclanthology.org/2025.acl-long.131.pdf#page=2",
+  "title": "MAIN-RAG: Multi-Agent Filtering Retrieval-Augmented Generation",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "framework",
+   "pipeline"
+  ],
+  "relations": [
+   "filter",
+   "rank",
+   "retrieve",
+   "compare",
+   "agent"
+  ],
+  "observation": "沿同一组文档编号追踪预测、评判和排序，明确谁离开了候选集。",
+  "wording": "把分数放在对应文档旁，边上只留动作词。",
+  "avoid": "三个相同机器人会盖过角色差别。图中结论清单也不宜塞进操作框。",
+  "credit": "Chia-Yuan Chang, Zhimeng Jiang, Vineeth Rakesh, Menghai Pan, Chin-Chia Michael Yeh, Guanchu Wang, Mingzhi Hu, Zhichao Xu, Yan Zheng, Mahashweta Das, Na Zou",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A02",
+  "paper": "https://aclanthology.org/2025.acl-long.1597.pdf#page=2",
+  "title": "Towards Economical Inference: Enabling DeepSeek’s Multi-Head Latent Attention in Any Transformer-based LLMs",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "attention",
+   "cache",
+   "split",
+   "projection",
+   "key",
+   "rotation"
+  ],
+  "observation": "固定三种结构的入口，按 Q、K、V 分流，局部纹理表明哪一片被缓存。",
+  "wording": "算子跟着线，向量跟着端口，同一个符号不要反复展开。",
+  "avoid": "小下标和纹理叠在一起容易模糊。表示变换的梯形不用来暗示精确压缩率。",
+  "credit": "Tao Ji, Bin Guo, Yuanbin Wu, Qipeng Guo, Lixing Shen, Zhan Chen, Xipeng Qiu (邱锡鹏), Qi Zhang, Tao Gui",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A03",
+  "paper": "https://aclanthology.org/2025.acl-long.1394.pdf#page=3",
+  "title": "Pretraining Context Compressor for Large Language Models with Embedding-Based Memory",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "architecture",
+   "framework"
+  ],
+  "relations": [
+   "compression",
+   "token",
+   "shared",
+   "training",
+   "inference",
+   "memory"
+  ],
+  "observation": "左侧形成的表示在训练与推理两个局部再次出现。比较下一步消费的是哪一种令牌。",
+  "wording": "同一串对象首次标明身份，后面靠轮廓和顺序辨认。",
+  "avoid": "不要复刻长段输入文本。只有与机制有关的片段才值得占版面。",
+  "credit": "Yuhong Dai, Jianxun Lian, Yitian Huang, Wei Zhang, Mingyang Zhou, Mingqi Wu, Xing Xie, Hao Liao",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A04",
+  "paper": "https://aclanthology.org/2025.acl-long.637.pdf#page=3",
+  "title": "Upcycling Instruction Tuning from Dense to Mixture-of-Experts via Parameter Merging",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "architecture",
+   "framework"
+  ],
+  "relations": [
+   "expert",
+   "merge",
+   "checkpoint",
+   "training",
+   "branch",
+   "compare"
+  ],
+  "observation": "几种初始化方法都保留相同的专家目标。让读者沿上游连线追溯每个专家的来源。",
+  "wording": "对齐重复标签，只在发生分化的那个入口写来源。",
+  "avoid": "相同的终点不等于相同的参数。专家编号在缩印时仍要可分辨。",
+  "credit": "Tingfeng Hui, Zhenyu Zhang, Shuohuan Wang, Yu Sun, Hua Wu (吴华), Sen Su",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A05",
+  "paper": "https://aclanthology.org/2025.acl-long.211.pdf#page=5",
+  "title": "BELLE: A Bi-Level Multi-Agent Reasoning Framework for Multi-Hop Question Answering",
+  "figure": 3,
+  "venue": "acl",
+  "genres": [
+   "framework"
+  ],
+  "relations": [
+   "agent",
+   "debate",
+   "message",
+   "state",
+   "iteration",
+   "hierarchy"
+  ],
+  "observation": "固定参与者所在列，顺着轮次看相互发言、评判和计划改变。",
+  "wording": "角色名称放在固定位置，保留一条有代表性的消息。",
+  "avoid": "头像大小不能替代职责，攻击性造型会意外赋予某角色立场。",
+  "credit": "Taolin Zhang, Dongyang Li, Qizhou Chen, Chengyu Wang, Xiaofeng He",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A06",
+  "paper": "https://aclanthology.org/2025.acl-long.1186.pdf#page=3",
+  "title": "Decoding on Graphs: Faithful and Sound Reasoning on Knowledge Graphs through Generation of Well-Formed Chains",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "pipeline",
+   "framework"
+  ],
+  "relations": [
+   "graph",
+   "path",
+   "search",
+   "constraint",
+   "query",
+   "decoding"
+  ],
+  "observation": "让局部子图与候选词树共享具体的实体，再展示哪些边可选。",
+  "wording": "实体用同一拼法，关系词贴对应边，只用一步例子说明约束。",
+  "avoid": "大段提示词抢占空间。候选与最终选中的路径应能在灰度下区分。",
+  "credit": "Kun Li, Tianhua Zhang, Xixin Wu, Hongyin Luo, James Glass, Helen Meng",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A07",
+  "paper": "https://aclanthology.org/2025.findings-acl.952.pdf#page=2",
+  "title": "MiniKV: Pushing the Limits of 2-Bit KV Cache via Compression and System Co-Design for Efficient Long Context Inference",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "architecture",
+   "pipeline"
+  ],
+  "relations": [
+   "cache",
+   "key",
+   "value",
+   "attention",
+   "quantization",
+   "decoding",
+   "branch"
+  ],
+  "observation": "并列两个阶段，对齐 K 和 V 的出入口。量化、淘汰、缓存是三种不同操作。",
+  "wording": "位宽跟着表示，算子放在变化发生处。",
+  "avoid": "用同一个颜色同时表达角色和精度会误导。位宽和缩写要有独立标记。",
+  "credit": "Akshat Sharma, Hangliang Ding, Jianping Li, Neel Dani, Minjia Zhang",
+  "origin": "ACL Findings 2025"
+ },
+ {
+  "id": "A08",
+  "paper": "https://aclanthology.org/2025.findings-acl.690.pdf#page=3",
+  "title": "Lifelong Model Editing with Graph-Based External Memory",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "framework",
+   "architecture"
+  ],
+  "relations": [
+   "graph",
+   "memory",
+   "edit",
+   "layer",
+   "update",
+   "projection"
+  ],
+  "observation": "从知识三元组追到表示空间，再沿投影定位到被更新的层。",
+  "wording": "各坐标空间的符号落到局部坐标轴和操作旁。",
+  "avoid": "空间曲面容易被误读成实测数据。不要把概念曲面当作结果曲线。",
+  "credit": "Yash Kumar Atri, Ahmed Alaa, Thomas Hartvigsen",
+  "origin": "ACL Findings 2025"
+ },
+ {
+  "id": "A09",
+  "paper": "https://aclanthology.org/2024.findings-acl.212.pdf#page=3",
+  "title": "Chain-of-Verification Reduces Hallucination in Large Language Models",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "framework",
+   "pipeline"
+  ],
+  "relations": [
+   "verification",
+   "question",
+   "answer",
+   "revise",
+   "compare",
+   "correction"
+  ],
+  "observation": "把待核验的问题和单项回答逐行配对，再从初稿追到修订后的条目。",
+  "wording": "问题与答案共用行基线，保留发生变化的实体，省去重复背景。",
+  "avoid": "任务本身是文本时才保留必要原句。不能为了精简而删去否定词或条件。",
+  "credit": "Shehzaad Dhuliawala, Mojtaba Komeili, Jing Xu, Roberta Raileanu, Xian Li, Asli Celikyilmaz, Jason Weston",
+  "origin": "ACL Findings 2024"
+ },
+ {
+  "id": "A10",
+  "paper": "https://aclanthology.org/2024.findings-acl.832.pdf#page=4",
+  "title": "TextGenSHAP: Scalable Post-Hoc Explanations in Text Generation with Long Documents",
+  "figure": 2,
+  "venue": "acl",
+  "genres": [
+   "interpretability",
+   "conceptual"
+  ],
+  "relations": [
+   "attribution",
+   "explanation",
+   "hierarchy",
+   "passage",
+   "token",
+   "zoom"
+  ],
+  "observation": "逐级展开一个选中对象，让父段落中的目标句与下一层对象对应。",
+  "wording": "权重贴在相应分支，候选答案与来源的对应关系只解释一次。",
+  "avoid": "大段原文和深底小字难读。归因值不应误作答案概率。",
+  "credit": "James Enouen, Hootan Nakhost, Sayna Ebrahimi, Sercan O Arik, Yan Liu, Tomas Pfister",
+  "origin": "ACL Findings 2024"
+ },
+ {
+  "id": "A11",
+  "paper": "https://aclanthology.org/2024.findings-acl.701.pdf#page=5",
+  "title": "MatPlotAgent: Method and Evaluation for LLM-Based Agentic Scientific Data Visualization",
+  "figure": 3,
+  "venue": "acl",
+  "genres": [
+   "framework",
+   "pipeline"
+  ],
+  "relations": [
+   "agent",
+   "feedback",
+   "code",
+   "visual",
+   "iteration",
+   "debugging"
+  ],
+  "observation": "分开代码运行失败和视觉不符的两条修订路径，跟到真正修改的对象。",
+  "wording": "用最短的错误信息或差异取代整段日志，返回边写清触发条件。",
+  "avoid": "图例图标不应比纠错对象更抢眼。示例图不能冒充论文的实验结果。",
+  "credit": "Zhiyu Yang, Zihan Zhou, Shuo Wang, Xin Cong, Xu Han, Yukun Yan (闫宇坤), Zhenghao Liu (刘正皓), Zhixing Tan, Pengyuan Liu (刘鹏远), Dong Yu, Zhiyuan Liu, Xiaodong Shi (史晓东), Maosong Sun (孙茂松)",
+  "origin": "ACL Findings 2024"
+ },
+ {
+  "id": "A12",
+  "paper": "https://aclanthology.org/2024.acl-long.755.pdf#page=2",
+  "title": "Explanation-aware Soft Ensemble Empowers Large Language Model In-context Learning",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "framework",
+   "pipeline"
+  ],
+  "relations": [
+   "ensemble",
+   "reasoning",
+   "score",
+   "merge",
+   "prediction",
+   "weight"
+  ],
+  "observation": "沿同一候选路径追踪解释、权重和预测，最后明确合并算子。",
+  "wording": "把分量索引放在对应列头，权重贴在它作用的分支旁。",
+  "avoid": "不要用连线交汇代替乘法或求和。比较颜色需另有编号。",
+  "credit": "Yue Yu, Jiaming Shen, Tianqi Liu, Zhen Qin, Jing Nathan Yan, Jialu Liu, Chao Zhang, Michael Bendersky",
+  "origin": "ACL 2024"
+ },
+ {
+  "id": "A13",
+  "paper": "https://aclanthology.org/2023.emnlp-main.298.pdf#page=2",
+  "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+  "figure": 2,
+  "venue": "emnlp",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "attention",
+   "query",
+   "key",
+   "value",
+   "shared",
+   "group",
+   "head",
+   "compare"
+  ],
+  "observation": "固定查询这一排，只更改 K、V 分组和归属线。读者能数出共享关系。",
+  "wording": "行头只写一次，方法名只标在列顶。同一形状不必再写多遍说明。",
+  "avoid": "此图解释共享结构，并未证明运行时加速比。不要从颜色推断参数共享。",
+  "credit": "Joshua Ainslie, James Lee-Thorp, Michiel de Jong, Yury Zemlyanskiy, Federico Lebron, Sumit Sanghai",
+  "origin": "EMNLP 2023"
+ },
+ {
+  "id": "A14",
+  "paper": "https://aclanthology.org/2020.acl-main.703.pdf#page=3",
+  "title": "BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension",
+  "figure": 2,
+  "venue": "acl",
+  "genres": [
+   "conceptual",
+   "pipeline"
+  ],
+  "relations": [
+   "mask",
+   "deletion",
+   "permutation",
+   "infilling",
+   "sequence",
+   "token",
+   "restore"
+  ],
+  "observation": "固定原序列，让每个变体只展示其发生的变化。遮蔽保留槽位，删除使邻接改变。",
+  "wording": "用同一组字符和短操作名。字符是被操作的数据，应保留位置和顺序。",
+  "avoid": "原图箭头朝复原目标。画加噪过程时应按当前正文核定方向，不能照抄。",
+  "credit": "Mike Lewis, Yinhan Liu, Naman Goyal, Marjan Ghazvininejad, Abdelrahman Mohamed, Omer Levy, Veselin Stoyanov, Luke Zettlemoyer",
+  "origin": "ACL 2020"
+ },
+ {
+  "id": "A15",
+  "paper": "https://aclanthology.org/2023.acl-long.750.pdf#page=3",
+  "title": "MVP-Tuning: Multi-View Knowledge Retrieval with Prompt Tuning for Commonsense Reasoning",
+  "figure": 2,
+  "venue": "acl",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "prefix",
+   "input",
+   "prompt",
+   "key",
+   "value",
+   "knowledge",
+   "frozen"
+  ],
+  "observation": "分开可训练前缀、文本和知识，再让它们进入对应层或主干。",
+  "wording": "在入口标对象来源，在冻结模块上只标一次训练属性。",
+  "avoid": "单栏缩图的多行小字容易消失。不能用相近填色替代前缀归属。",
+  "credit": "Yongfeng Huang, Yanyang Li, Yichong Xu, Lin Zhang, Ruyi Gan, Jiaxing Zhang, Liwei Wang",
+  "origin": "ACL 2023"
+ },
+ {
+  "id": "A16",
+  "paper": "https://aclanthology.org/2025.acl-long.241.pdf#page=2",
+  "title": "A Silver Bullet or a Compromise for Full Attention? A Comprehensive Study of Gist Token-based Context Compression",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "architecture",
+   "conceptual"
+  ],
+  "relations": [
+   "cache",
+   "memory",
+   "segment",
+   "recurrent",
+   "history",
+   "token",
+   "attention"
+  ],
+  "observation": "保持分段边界，比较相邻时刻传递的记忆粒度及其可见范围。",
+  "wording": "时间、分段和对象各占一个稳定位置，箭头仅标新增动作。",
+  "avoid": "过密的跨段斜线会遮盖方向。先让读者跟一条关键关系。",
+  "credit": "Chenlong Deng, Zhisong Zhang, Kelong Mao, Shuaiyi Li, Xinting Huang, Dong Yu, Zhicheng Dou (窦志成)",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A17",
+  "paper": "https://aclanthology.org/2025.acl-long.1459.pdf#page=3",
+  "title": "MAPoRL2: Multi-Agent Post-Co-Training for Collaborative Large Language Models with Reinforcement Learning",
+  "figure": 1,
+  "venue": "acl",
+  "genres": [
+   "framework"
+  ],
+  "relations": [
+   "agent",
+   "reward",
+   "training",
+   "turn",
+   "collaboration",
+   "score"
+  ],
+  "observation": "按列固定不同参与者，按行组织同一问题的多轮输出并追踪评估来源。",
+  "wording": "角色名写在列首，轮次写在行首，格内只剩新状态。",
+  "avoid": "商标不代表算法含义。不要把所有回答压成缩微截图。",
+  "credit": "Chanwoo Park, Seungju Han, Xingzhi Guo, Asuman Ozdaglar, Kaiqing Zhang, Joo-Kyung Kim",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A18",
+  "paper": "https://aclanthology.org/2024.acl-long.413.pdf#page=3",
+  "title": "HD-Eval: Aligning Large Language Model Evaluators Through Hierarchical Criteria Decomposition",
+  "figure": 2,
+  "venue": "acl",
+  "genres": [
+   "framework",
+   "interpretability"
+  ],
+  "relations": [
+   "prune",
+   "tree",
+   "decomposition",
+   "alignment",
+   "criterion",
+   "attribution"
+  ],
+  "observation": "保留同一棵树的父节点和层高，让新增准则与被剪枝项可对读。",
+  "wording": "层号贴着层，保留条件贴着决策，整句解释移出框。",
+  "avoid": "不要重排所有节点，否则读者分不清是移动还是删除。",
+  "credit": "Yuxuan Liu, Tianchi Yang, Shaohan Huang, Zihan Zhang, Haizhen Huang, Furu Wei, Weiwei Deng, Feng Sun, Qi Zhang",
+  "origin": "ACL 2024"
+ },
+ {
+  "id": "A19",
+  "paper": "https://aclanthology.org/2025.acl-long.1421.pdf#page=4",
+  "title": "Bypass Back-propagation: Optimization-based Structural Pruning for Large Language Models via Policy Gradient",
+  "figure": 2,
+  "venue": "acl",
+  "genres": [
+   "architecture",
+   "framework"
+  ],
+  "relations": [
+   "pruning",
+   "mask",
+   "sampling",
+   "loss",
+   "gradient",
+   "training",
+   "forward"
+  ],
+  "observation": "概率、离散掩码、剪枝模型各自占据不同位置。沿目标函数区分更新路径。",
+  "wording": "把采样词放在连续值转成离散值的边上，图例用实际线型。",
+  "avoid": "示意数值要能复核。学习状态、概率、回传方向不能靠同一种色差判断。",
+  "credit": "Yuan Gao, Zujing Liu, Weizhong Zhang, Bo Du, Gui-Song Xia",
+  "origin": "ACL 2025"
+ },
+ {
+  "id": "A20",
+  "paper": "https://aclanthology.org/2024.acl-long.72.pdf#page=4",
+  "title": "Advancing Abductive Reasoning in Knowledge Graphs through Complex Logical Hypothesis Generation",
+  "figure": 2,
+  "venue": "acl",
+  "genres": [
+   "conceptual",
+   "pipeline"
+  ],
+  "relations": [
+   "graph",
+   "tree",
+   "token",
+   "stack",
+   "traversal",
+   "sequence",
+   "decoding"
+  ],
+  "observation": "树的节点编号与操作表的行逐项对应，可按编号复演一次栈变化。",
+  "wording": "行头只命名对象、动作和状态。格内写具体值，避免复述定义。",
+  "avoid": "完整表格不是必选项。只保留能解释下一步的最短路径。",
+  "credit": "Jiaxin Bai, Yicheng Wang, Tianshi Zheng, Yue Guo, Xin Liu, Yangqiu Song",
+  "origin": "ACL 2024"
+ },
+ {
+  "id": "N01",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop.tex",
+  "title": "backprop",
+  "figure": "backprop",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "gradient",
+   "chain",
+   "backward"
+  ],
+  "observation": "返回方向与前向分开，两个贡献在同一变量处合计。",
+  "wording": "只在汇合点附近写一次关键导数关系。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N02",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop_addition.tex",
+  "title": "backprop addition",
+  "figure": "backprop addition",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "add",
+   "split",
+   "branch",
+   "gradient"
+  ],
+  "observation": "对齐两条等地位的输入，单独展示汇合后的对象。",
+  "wording": "若加号已经足够，删去解释同一动作的句子。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N03",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop_elementwise.tex",
+  "title": "backprop elementwise",
+  "figure": "backprop elementwise",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "elementwise",
+   "gate",
+   "gradient"
+  ],
+  "observation": "沿同一对端点对照前向与反向。",
+  "wording": "函数名贴在边上，局部导数靠近反向边。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N04",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop_max_1.tex",
+  "title": "backprop max 1",
+  "figure": "backprop max 1",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "select",
+   "max",
+   "branch",
+   "mask"
+  ],
+  "observation": "保留两路输入，让条件决定哪一路得到回传。",
+  "wording": "条件贴在选路处，明确另一条路径为何为零。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N05",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop_max_2.tex",
+  "title": "backprop max 2",
+  "figure": "backprop max 2",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "route",
+   "max",
+   "gradient"
+  ],
+  "observation": "与上一例保持所有节点位置不变，只换激活分支。",
+  "wording": "用不等号和对应结果取代一段规则。相等情形需另核。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N06",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop_multiplication.tex",
+  "title": "backprop multiplication",
+  "figure": "backprop multiplication",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "product",
+   "gate",
+   "gradient"
+  ],
+  "observation": "汇合和反向作用不同。保留操作数身份。",
+  "wording": "明确何处为逐元素乘，何处为矩阵乘。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N07",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/backprop_reshape.tex",
+  "title": "backprop reshape",
+  "figure": "backprop reshape",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "reshape",
+   "align",
+   "transform"
+  ],
+  "observation": "保持对象身份，区分变形和逆操作。",
+  "wording": "若维度影响论点，写输入和输出形状。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N08",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/backprop/comp_graph.tex",
+  "title": "comp graph",
+  "figure": "comp graph",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "dependency",
+   "merge",
+   "branch"
+  ],
+  "observation": "沿一条路径展开，次要回传放在下方。",
+  "wording": "长公式分解到各段，避免画成算式墙。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N09",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/convolutional/convolution.tex",
+  "title": "convolution",
+  "figure": "convolution",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "window",
+   "kernel",
+   "slide",
+   "align"
+  ],
+  "observation": "输入窗口、卷积核及结果上的目标格互相对齐。",
+  "wording": "标题标输入、核及输出。格内的数必须可复算。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N10",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/convolutional/max_pooling.tex",
+  "title": "max pooling",
+  "figure": "max pooling",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "pool",
+   "select",
+   "reduce"
+  ],
+  "observation": "从一个局部格组追到输出中的一格，保留分区。",
+  "wording": "窗口与步长贴在操作处，别在每格重复。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N11",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/feedforward/activation_functions.tex",
+  "title": "activation functions",
+  "figure": "activation functions",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "function",
+   "compare",
+   "curve"
+  ],
+  "observation": "统一基线和参考轴，并列观察响应。",
+  "wording": "函数名直标在对应图上，比较数值时保证轴域可比。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N12",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/feedforward/dropout.tex",
+  "title": "dropout",
+  "figure": "dropout",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "mask",
+   "retain",
+   "drop"
+  ],
+  "observation": "被关闭的节点留在原处，活跃路径仍可追踪。",
+  "wording": "虚线的作用解释一次，不能暗示永久删除。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N13",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/feedforward/neural_network.tex",
+  "title": "neural network",
+  "figure": "neural network",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "layer",
+   "project"
+  ],
+  "observation": "层与层对齐，保留代表性连接。",
+  "wording": "节点身份写在少数位置，避免每条边都标权重。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N14",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/feedforward/neural_sequence_model.tex",
+  "title": "neural sequence model",
+  "figure": "neural sequence model",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sequence",
+   "align",
+   "state"
+  ],
+  "observation": "从底部若干时刻依次向上合成一步输出。",
+  "wording": "时间偏移贴在对象旁，重复计算可用省略号。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N15",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/feedforward/neuron.tex",
+  "title": "neuron",
+  "figure": "neuron",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sum",
+   "activation"
+  ],
+  "observation": "多个输入和相应权重一一配对，显示汇合后再激活。",
+  "wording": "权重贴边，求和与非线性分开放。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N16",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/generative/autoencoder.tex",
+  "title": "autoencoder",
+  "figure": "autoencoder",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "compress",
+   "project",
+   "reconstruct"
+  ],
+  "observation": "轴对称布局使瓶颈和重构位置明确。",
+  "wording": "层组只标一次，维度若不按比例就不要用宽度暗示数值。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N17",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/generative/gan.tex",
+  "title": "gan",
+  "figure": "gan",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sample",
+   "compare",
+   "feedback"
+  ],
+  "observation": "生成样本与真实输入进入同一判别位置，梯形方向相反。",
+  "wording": "区分随机输入和真实样本，标明输出的含义。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N18",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/generative/vae.tex",
+  "title": "vae",
+  "figure": "vae",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sample",
+   "noise",
+   "branch"
+  ],
+  "observation": "隐藏变量由两个参数与噪声共同产生，在一对梯形之间显示关键算子。",
+  "wording": "均值、尺度和噪声贴端口，不把采样写成一句备注。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N19",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/recurrent/gru.tex",
+  "title": "gru",
+  "figure": "gru",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "gate",
+   "recurrent",
+   "update"
+  ],
+  "observation": "保持上方状态通路贯通，把各门的作用落到乘法节点。",
+  "wording": "门名贴着它控制的信号，保持时间下标统一。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N20",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/recurrent/lstm.tex",
+  "title": "lstm",
+  "figure": "lstm",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "state",
+   "gate",
+   "memory",
+   "retain"
+  ],
+  "observation": "两条横向状态轴和局部更新支路分工，输入单独进入。",
+  "wording": "状态符号标进出端，减轻框内部的重复命名。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N21",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/recurrent/lstm_backprop.tex",
+  "title": "lstm backprop",
+  "figure": "lstm backprop",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "state",
+   "backward",
+   "gradient"
+  ],
+  "observation": "保留正向骨架，沿相关路径增加回传。",
+  "wording": "同一条边若已拥挤，可以拆成共用位置的对照图。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N22",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/recurrent/rnn.tex",
+  "title": "rnn",
+  "figure": "rnn",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sequence",
+   "recurrent",
+   "share"
+  ],
+  "observation": "用同一状态符号把循环体与展开后的连续时刻对应。",
+  "wording": "等价号和时间下标承担长句的解释作用。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N23",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/recurrent/rnn_backprop.tex",
+  "title": "rnn backprop",
+  "figure": "rnn backprop",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sequence",
+   "gradient",
+   "backward"
+  ],
+  "observation": "区分每步损失与跨时刻路径，显示多个来源。",
+  "wording": "损失和时序状态不要共用一个编号。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N24",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/seq2seq/attention.tex",
+  "title": "attention",
+  "figure": "attention",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "align",
+   "score",
+   "weight"
+  ],
+  "observation": "保留多个源状态，通过权重汇到一个目标位置。",
+  "wording": "权重沿对应输入放置，目标时间索引单独标注。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N25",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/seq2seq/rnn_encoder_decoder_cho.tex",
+  "title": "rnn encoder decoder cho",
+  "figure": "rnn encoder decoder cho",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sequence",
+   "context",
+   "state"
+  ],
+  "observation": "贯穿解码步的长连接表示重复使用同一上下文。",
+  "wording": "同一对象只需一个稳定符号，先说明再复用。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N26",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/seq2seq/rnn_encoder_decoder_sutskever.tex",
+  "title": "rnn encoder decoder sutskever",
+  "figure": "rnn encoder decoder sutskever",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "sequence",
+   "memory",
+   "recurrent"
+  ],
+  "observation": "对照上例，长程条件与仅初始化的差别由接点体现。",
+  "wording": "无需增加解释段落，保留真正存在的接点。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N27",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/transformer/decoder_only.tex",
+  "title": "decoder only",
+  "figure": "decoder only",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "mask",
+   "causal",
+   "sequence"
+  ],
+  "observation": "移位输入、遮蔽与残差分别占据不同层次。",
+  "wording": "重复层数贴括号，移位说明贴在入口。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N28",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/transformer/dot_product_attention.tex",
+  "title": "dot product attention",
+  "figure": "dot product attention",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "attention",
+   "query",
+   "key",
+   "value",
+   "scale",
+   "merge"
+  ],
+  "observation": "Q 和 K 先到打分，V 绕开打分进入后面的汇合。",
+  "wording": "可选掩码贴在发生处。不能把三根箭头一起插入同一个黑框。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N29",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/transformer/encoder_only.tex",
+  "title": "encoder only",
+  "figure": "encoder only",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "encode",
+   "residual"
+  ],
+  "observation": "一块编码层内部保留局部旁路，整体重复数放在组外。",
+  "wording": "短算子名靠节点，层数写一次。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N30",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/transformer/multihead_attention.tex",
+  "title": "multihead attention",
+  "figure": "multihead attention",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "parallel",
+   "attention",
+   "split",
+   "merge"
+  ],
+  "observation": "用叠片表示同类头，把拼接与后面的投影分开。",
+  "wording": "头数跟着叠片，Q、K、V 与入口一一对应。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ },
+ {
+  "id": "N31",
+  "paper": "https://github.com/fraserlove/nntikz/blob/ac13103eb02d1c07bcbff4aec5e3547b35338e4e/tikz/transformer/transformer.tex",
+  "title": "transformer",
+  "figure": "transformer",
+  "venue": "nntikz",
+  "genres": [
+   "architecture"
+  ],
+  "relations": [
+   "attention",
+   "cross",
+   "residual"
+  ],
+  "observation": "让跨注意力连接到对应子层，保留解码器自己的主流。",
+  "wording": "共享层数和内部算子分开，省去整块功能总结。",
+  "avoid": "",
+  "credit": "Fraser Love",
+  "origin": "NNTikZ"
+ }
+]

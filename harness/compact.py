@@ -113,6 +113,8 @@ def plan_for(run, name, pages, scope, dimensions, owner, authorization):
                            "independent-visual.json","facts.json","audit-notes.json"]],
         "active_figure_hashes approved_slot_and_scale", deterministic_gate=True)
     add("release", [qa+"release.json"], "current_delivery")
+    from .method_quality import require_structure_checks
+    require_structure_checks(steps)
     return dict(schema_version=1,task_id=run.name,revision=1,workflow_profile="fast",plan_owner=owner,
                 authorization=dict(source=authorization),workflow=ref(RULES,base),scope=contract,
                 figures=[figure],figure_review_contract_version=2,steps=steps,

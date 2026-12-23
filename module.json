@@ -1,12 +1,62 @@
 {
   "module_id": "paper-figure-in-place-patcher",
-  "version": "3.51.1-harness",
+  "version": "3.65.0-harness",
   "agent_workflow": "paper-figure-workflow/SKILL.md",
   "gate": "paper-figure-workflow/scripts/workflow_guard.py",
   "templates": "paper-figure-workflow/templates",
   "runtime_lock": "runtime-lock.json",
   "plugin_manifest": ".codex-plugin/plugin.json",
   "gemini_extension": "gemini-extension.json",
+  "hybrid_pipeline": {
+    "provider": "image_gen",
+    "default_palette": [
+      "#243641",
+      "#9EB8CF",
+      "#C9DEDA",
+      "#E5DDC8",
+      "#E8C9CE"
+    ],
+    "draft": "1_visual_draft.png",
+    "sheet": "1_icon_sheet.png",
+    "style": "flat 2D academic vector illustration style, pure white background, uniform clean dark charcoal outline, solid muted pastel fills, high legibility at small size, strictly no 3D, no gradients, no drop shadows, no text",
+    "img_kinds": [
+      "agent",
+      "multimodal_input",
+      "apparatus",
+      "domain_illustration",
+      "complex_concept",
+      "visual_enrichment"
+    ],
+    "native_kinds": [
+      "text",
+      "formula",
+      "dimension",
+      "stage",
+      "card",
+      "port",
+      "connector",
+      "arrow",
+      "operator",
+      "logic_gate",
+      "matrix",
+      "grid",
+      "token",
+      "mask",
+      "tensor",
+      "prompt",
+      "topology",
+      "timeline",
+      "chart",
+      "data"
+    ],
+    "artifacts": [
+      "2_assets/",
+      "3_template.svg",
+      "4_final.svg",
+      "4_final.pdf",
+      "4_check.json"
+    ]
+  },
   "cli": {
     "entry": "harness/cli.py",
     "invoke": [
@@ -15,6 +65,7 @@
     ],
     "commands": [
       "figures",
+      "hybrid",
       "visual-studies",
       "compose-flow",
       "design",
@@ -154,8 +205,12 @@
     "Cold worker handoffs for standalone figures, original sketch batching and separate production thread accounting."
   ],
   "input_contract": {
+    "hybrid": "hybrid plan --spec JSON --run NEW. Paper palette and typed items, anonymous subjects only. Workbench primitive_map uses asset_kind and material. See references/hybrid.md.",
+    "method_quality": "Use logic.F.chains to register nested directed operations. Each reviewer reports all eight scores and findings per method. See paper-figure-workflow/references/method-quality.md.",
     "original_pdf": "One readable immutable PDF with a text layer for automatic caption discovery",
     "plan": "Run-local .workflow/plan.json pinned to the source and the skill",
+    "method_references": "figures references from a local reading before blueprint. Source, purpose, genres, relations, topics. Group scientific nodes into modules for independent retrieval, local object changes, measured labels and port-aware composition. Public precedents inform expression only. Never scientific evidence.",
+    "venue": "Automatic by unambiguous first-page masthead or explicit --venue acl or generic. All method lettering, including titles and math, must print strictly below measured manuscript body size. Pin installed faces or name the substitute.",
     "scientific_evidence": "Original supplied context, measurements, or authorized reference figures",
     "scene": "Declarative v3 (or v2 backward-compatible) JSON plus any local explicitly supplied assets",
     "placements": {
@@ -187,6 +242,11 @@
     "figure_desk": "Manuscript, source-linked operations, authored boundaries, independent bindings for non-evidence artwork, typed signals and measured publication constraints. Optional authorized TeX copy and exact placeholder mapping for reflow."
   },
   "output_contract": {
+    "hybrid": "1_visual_draft.png or 1_icon_sheet.png for commissioned work, 2_assets/, 3_template.svg, 4_final.svg, 4_final.pdf and 4_check.json. Never automatically approved.",
+    "thread": "A shared reader question in labels.runs groups printed evidence across modules, from reference widths to actual print locations in the reading proof.",
+    "within_module": "scope.inside and transfers trace an anchored change between named child frames. Local steps survive withdrawal and are navigable in the reading proof.",
+    "module_lettering": "labels.runs → real mixed text and TeX widths at references → vector study and print → copyeditor.readings and SVG data-latex",
+    "appearance_layers": "references modules[].appearances → approved asset_slots → direct.image_requests[].arguments → built-in host image_gen → inspect and mount → reusable appearance marks. Preserve scientific ink and native withdrawal.",
     "figure_study_overview": ["overview.json", "overview.image_requests for the host", "trials.pdf when appearances are mounted", "overview.pdf and first page overview.png when marks exist", "Local author artifacts excluded from blind review"],
     "deliverable_partitions": [
       "deliverables/patched_paper/",
@@ -258,6 +318,8 @@
       "page.json"
     ],
     "figure_desk": [
+      "references/<figure>/<module-index>/options.png when candidate marks are provided",
+      "proofs/<edition>/<figure>.png for an authorized page trial",
       "board.png",
       "editorial.json",
       "reproducible print edition",
@@ -266,6 +328,10 @@
     ]
   },
   "hard_blockers": [
+    {
+      "id": "method_quality",
+      "action": "Revise if a reader omits a dimension or scores it below 8/10, a local chain is incomplete, or any printed method text reaches manuscript body size. Never average across dimensions or readers."
+    },
     {
       "id": "unresolved_art_direction",
       "action": "Keep the plate out of production until distinct alternatives, visible evidence and the independent colour, reduction and detail reads agree on acceptance."

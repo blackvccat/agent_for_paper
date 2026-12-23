@@ -13,6 +13,12 @@ python3 harness/cli.py render-scene --scene final.json --out-dir final --export-
 
 场景输出使用同目录的新文件名，保留相对引用。需要同时绑定配色时，先 `match-style`，再用同一原稿执行 `match-color`，后续测量和渲染使用配色后的场景。配色冻结后若换字体，从冻结前的布局重做这两步。草稿显式加 `--engine mathtext`，快速排版迭代可用 `render-scene --fast`。该开关只跳过部分导出，不更换数学引擎。正式会签前取消 --fast 并核对 geometry_audit.json 中的 typography、字号和所有碰撞。省略 `--summary` 可查看文字换行、行块尺寸、公式和最小字形详情。
 
+## ACL 会议排版
+
+`figures start` 和 `match-style` 接受 --venue auto、acl、generic。自动识别匿名投稿抬头和 ACL 年会论文集页眉。用户明确指定时优先使用其目标。依据 [ACLPUB](https://acl-org.github.io/ACLPUB/formatting.html)，西文以 Times Roman 为先，可用 Times New Roman 或 Computer Modern Roman。本工作流按用户偏好让图内正文和标题均小于论文正文。图例、文字、数字、刻度和公式基准共用一档，保留论文原图注字号。实印字号必须严格小于原文正文，任何外部指定值均须满足。见[方法图逐项验收](method-quality.md)。会议未规定 Encoder 的几何形状。
+
+工作台优先用本机成对的 Times New Roman 正粗体，记录字体摘要，不打包系统字库。原稿为 Computer Modern 时采用 Latin Modern Roman。缺 Times 时退到 TeX Gyre Termes。两种替代字族均在 text_basis 中明示，不能据此声称通过官方合规核验。图内文字可编辑 SVG 保留字族，出版 PDF 以轮廓保形。整篇论文仍要另查字体嵌入和最终栏宽。
+
 ## 自动匹配与人工覆盖
 
 按原 PDF 可提取的可见文字量加权，分开统计非粗体正文与疑似数学字族。记录来源指纹、主要字族、常见正文字号和回退标记。正文选标题与标签，数学字族独立决定数学字体。默认不覆写布局中明确的字号和宽度。标题用 font_role 设置为 title，说明用 label。已有衬线标签或至少 10 pt 的粗体默认作为标题。设定 --profile 可固定如下组合。
@@ -51,7 +57,7 @@ PDF、SVG 中科学字体按真实字形转为轮廓，避免阅读端替换字�
 python3 -B harness/cli.py letter-method --source paper.pdf --svg source.svg --width-pt "$WIDTH_PT" --out-dir typeset
 ```
 
-WIDTH_PT 为计划放入论文的真实宽度，宽高同时受限时先按更紧的边计算，缩放后再查。默认从正文字号试排，限制在 9–12 pt。项目默认下限取正文的 90%，限制在 8–9 pt。字号检测为空时按 10 pt 正文试排并人工核验。数值是项目起点，不能当成会议统一标准。用 --minimum-pt 和 --label-pt 按场合覆盖。默认使用匹配的 label 字族。若原图采用衬线字，可选 --family title 取对应正文字族的常规字重。两者均保留精确轮廓，不混搭标题。底图和连线与文字的间距仍需实际观察。空间吃紧时先把能看见的变化画出来，再去重、重排或拆出有明确指向的局部详图，禁止靠缩小字体过关。
+WIDTH_PT 为计划放入论文的真实宽度，宽高同时受限时先按更紧的边计算，缩放后再查。按 figure_sizes 从实测正文推导图内两档字号。默认下限取图内普通文字字号。正文 11 pt 时普通文字为 8.5 pt，结构标题为 9.5 pt。字号检测为空时仅按 10 pt 假定正文试排，终审前必须补实测。数值是项目起点，不能当成会议统一标准。用 --minimum-pt 和 --label-pt 按场合覆盖。默认使用匹配的 label 字族。若原图采用衬线字，可选 --family title 取对应正文字族的常规字重。两者均保留精确轮廓，不混搭标题。底图和连线与文字的间距仍需实际观察。空间吃紧时先把能看见的变化画出来，再去重、重排或拆出有明确指向的局部详图，禁止靠缩小字体过关。
 
 editable.svg 保留活字，method.svg 保存真实字形轮廓。compose-method 传 --lettering typeset/lettering.json 和 --svg typeset/method.svg，会重排并校验来源、字号、字库及实物。交付宽度变化后重做。长句与重复短语仅标位置，由作者与独立审阅者按语义取舍。中文等无空格文字不能按英文词数推断信息量。省略 --lettering 时，compose-method 会读取 method.svg 同目录下的 lettering.json。沿用草图比较章节的命令前先排普通标签，并将三件产物放在一起。不得借历史参数跳过新稿检查。
 
@@ -61,4 +67,4 @@ editable.svg 保留活字，method.svg 保存真实字形轮廓。compose-method
 
 ## 科学与审美
 
-原生 letter-method 可使用 --hierarchy，studio 默认启用。label-display-* 使用原稿匹配的粗体标题族，label-key-* 使用略放大的粗体标签。普通 label-* 沿用实宽基础字号。只提升重点，不能以缩小正文或添加解释行换取空间。轮廓、字体哈希、原文、字号与边界强制复验。
+原生 letter-method 可使用 --hierarchy，studio 默认启用。label-display-* 使用原稿匹配的粗体标题族，label-key-* 使用原级粗体标签。普通 label-* 沿用实宽基础字号。只提升重点，不能以缩小正文或添加解释行换取空间。轮廓、字体哈希、原文、字号与边界强制复验。

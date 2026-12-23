@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="90mm" viewBox="0 0 800 450">
+ <rect x="10" y="10" width="780" height="430" rx="12" fill="#F0F6F7" stroke="#77969B" stroke-dasharray="6 4"/>
+ <g font-family="Times New Roman" font-size="14" fill="#00232D">
+  <text x="35" y="43" font-weight="bold">Illustrative acquisition chain</text>
+  <g id="video">
+   <rect x="35" y="64" width="185" height="150" rx="7" fill="#DCE6EC" stroke="#00232D" stroke-width="2"/>
+   <rect data-slot="camera" x="60" y="73" width="135" height="102"/>
+   <text x="54" y="194">Video input</text>
+  </g>
+  <g id="audio">
+   <rect x="35" y="260" width="185" height="150" rx="7" fill="#C9DEDA" stroke="#00232D" stroke-width="2"/>
+   <rect data-slot="microphone" x="60" y="270" width="135" height="102"/>
+   <text x="54" y="390">Audio input</text>
+  </g>
+  <g id="capture">
+   <rect x="317" y="115" width="190" height="244" rx="7" fill="#E5DDC8" stroke="#00232D" stroke-width="2"/>
+   <rect data-slot="recorder" x="338" y="150" width="148" height="132"/>
+   <text x="341" y="316">Record both channels</text>
+  </g>
+  <g id="archive">
+   <rect x="586" y="115" width="180" height="244" rx="7" fill="#DCE6EC" stroke="#00232D" stroke-width="2"/>
+   <rect data-slot="storage" x="603" y="150" width="146" height="132"/>
+   <text x="608" y="316">Store paired signals</text>
+  </g>
+  <g stroke="#00232D" stroke-width="2" fill="none">
+   <path d="M220 139 H310"/><path d="M220 335 H310"/><path d="M507 237 H579"/>
+  </g>
+  <path d="M317 139 L307 134 V144 Z"/><path d="M317 335 L307 330 V340 Z"/><path d="M586 237 L576 232 V242 Z"/>
+ </g>
+</svg>

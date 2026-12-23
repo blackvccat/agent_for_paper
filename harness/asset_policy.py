@@ -35,6 +35,25 @@ def check_concept_text(text, key):
          f"{key}: concept description is empty or requests source-only evidence")
 
 
+def icon_treatment(medium='', inks=()):
+    """Keep the approved pigments, never replay a competing material brief."""
+    colors = list(dict.fromkeys(inks or re.findall(r'#[0-9a-fA-F]{6}\b', medium)))
+    if not colors and re.search(r'\b(black ink|monochrome|gr[ae]yscale|black and white)\b|黑白|单色印刷', medium, re.I):
+        colors = ['black', 'light gray', 'paper white']
+    pigment = ('Use only these approved pigments: ' + ', '.join(colors) + '. '
+               if colors else 'Use one or two soft low-saturation pastel fills. ')
+    from .hybrid import style
+    hexes=[c for c in colors if c.startswith('#')]
+    if colors and not hexes:hexes=['#202428','#D3D6D8','#FFFFFF']
+    if len(hexes)==1:hexes.append('#FFFFFF' if hexes[0].upper()!='#FFFFFF' else '#202428')
+    return style(('Minimalist 2D flat vector icon, Filled Outline / Lineal Color style. '
+            'Clean uniform black or dark outlines with rounded ends, simple geometric '
+            'silhouettes, solid flat color fills, clear open gaps at print size. ' + pigment +
+            'Match outline weight, scale and palette across the set. Center each subject '
+            'isolated on a pure white background. No gradients, no shadows, no text, '
+            'no 3D, lighting, textures, emoji, mascots, arrows, logos or watermarks.'),hexes if len(hexes)>=2 else None)
+
+
 def slot_kind(slot, key, *, plan=False):
     need(isinstance(slot, dict) and nonempty(slot.get("semantic_subject")),
          f"{key}: asset_slot requires a semantic_subject")

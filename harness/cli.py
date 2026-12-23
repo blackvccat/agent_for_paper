@@ -23,6 +23,8 @@ def _parser(command=None):
     commands = parser.add_subparsers(dest="command", required=True)
     from harness import figures
     figures.add_parser(commands)
+    from harness import hybrid
+    hybrid.add_parser(commands)
     # The ordinary desk never needs the legacy trial and production parsers.
     # Full discovery and root help still expose every command.
     if command == "figures":
@@ -117,6 +119,7 @@ def _parser(command=None):
     style.add_argument("--source", type=Path, required=True)
     style.add_argument("--out", type=Path, required=True)
     style.add_argument("--scene", type=Path)
+    style.add_argument("--venue",choices=("auto","acl","generic"),default="auto")
     style.add_argument("--profile", choices=("auto","modern","times","libertinus","stix","sans"),default="auto")
     style.add_argument("--engine", choices=("lualatex","mathtext"),default="lualatex")
 
@@ -385,6 +388,9 @@ def _self_test(args):
 
 
 def _run(args):
+    if args.command=="hybrid":
+        from harness.hybrid import command
+        return command(args)
     if args.command=="figures":
         from harness.figures import command
         return command(args)
@@ -656,7 +662,7 @@ def _run(args):
         return {"status":"pass", "out":str(args.out), "color":report}
     if args.command == "match-style":
         from harness.scientific_typesetting import match,apply_style
-        style=match(args.source,args.profile,args.engine)
+        style=match(args.source,args.profile,args.engine,args.venue)
         result=style
         if args.scene:
             if args.scene.resolve().parent!=args.out.resolve().parent:
@@ -666,7 +672,7 @@ def _run(args):
         with args.out.open("x",encoding="utf-8") as stream:
             json.dump(result,stream,ensure_ascii=False,indent=2)
         if args.summary:
-            style = {k:style.get(k) for k in ("profile","engine","math","body_pt","fallback","math_inferred_from_body")}
+            style = {k:style.get(k) for k in ("profile","engine","math","body_pt","fallback","math_inferred_from_body","venue","text_basis","figure_body_pt","figure_title_pt","caption_pt") if k in style}
         return {"status":"pass","out":str(args.out),"typography":style}
     if args.command == "measure-text":
         from harness.workflow_helpers import measure_scene_typography

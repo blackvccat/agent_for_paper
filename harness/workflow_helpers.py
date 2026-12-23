@@ -319,6 +319,9 @@ def init_review_scaffold(plan_path, step_id, role, out_path, kind="self-check", 
                     {"id": n["id"], "observation": "", "adequate": False}
                     for n in mech.get("nodes", [])
                 ]
+        if contract.get("mechanism"):
+            from .method_quality import DIMENSIONS
+            payload["scores"]={key:dict(score=None,finding="") for key in DIMENSIONS}
         if contract.get("blueprint") and "explanation" in read(plan_dir / contract["blueprint"]):
             from .method_design import REVIEW
             payload["explanation_review"] = {**{key: "" for key in REVIEW[kind]}, "acceptable": False}

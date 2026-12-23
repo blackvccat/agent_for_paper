@@ -1,0 +1,12 @@
+{
+  "mode": "auto",
+  "palette": ["#00232D", "#315C6B", "#8CB9BB", "#C9DEDA", "#A5BCC7", "#DCE6EC", "#C6B992", "#E5DDC8"],
+  "items": [
+    {"id":"camera","kind":"multimodal_input","subject":"a compact field camera with one circular lens","allow_generation":true},
+    {"id":"microphone","kind":"multimodal_input","subject":"a short field microphone with a mesh capsule","allow_generation":true},
+    {"id":"recorder","kind":"apparatus","subject":"a portable paired signal recorder with two inlet cables and a blank face","allow_generation":true},
+    {"id":"storage","kind":"domain_illustration","subject":"a removable solid state memory cartridge","allow_generation":true},
+    {"id":"flow","kind":"arrow"},
+    {"id":"labels","kind":"text"}
+  ]
+}

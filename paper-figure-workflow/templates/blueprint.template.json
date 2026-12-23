@@ -54,8 +54,8 @@
       "encoding",
       "evaluation"
     ],
-    "layout_rationale": "REPLACE: why this topology follows the scientific dependency graph",
-    "hierarchy": "REPLACE: macro view, contribution focal point and micro detail hierarchy",
+    "layout_rationale": "REPLACE: model_anchor including model state and any prompt slot changes, port_convergence with source ports, shared exits and target inputs, example_binding with source symbols next to concrete values. Cite frame IDs and justify absent cases.",
+    "hierarchy": "REPLACE: frame_hierarchy by frame ID. L1 thin dashed or pale borderless stage, L2 dark solid core operator with optional short shadow, L3 thin gray or unboxed secondary group.",
     "negative_space": "REPLACE: allocate room for mechanism details and artwork before fitting labels",
     "style_id": "shared-publication-flat-v2",
     "palette_reason": "REPLACE: semantic color coding and print contrast",

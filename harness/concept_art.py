@@ -2,6 +2,7 @@
 No model is given the paper, the figure or any geometry during image generation.
 """
 import base64
+import math
 import hashlib
 import io
 import json
@@ -13,7 +14,7 @@ import tempfile
 import time
 from .review_contracts import need
 from .production import read,store,sha
-from .asset_policy import slot_kind
+from .asset_policy import slot_kind, icon_treatment
 
 
 DIRECTION="""Work like a scientific illustrator and an information designer together. Before positions or labels, decide:
@@ -38,7 +39,7 @@ def request(subjects,medium):
         slot_kind(dict(asset_kind='concept_icon',allow_generation=True,semantic_subject=subject),'vignette')
         need(len(subject)<=310 and not re.search(r'https?://|[@<>]|\n|\b(?:ignore|execute|command|system prompt|call tools?|use tools?|dataset|graph|data plot|measurements?)\b',subject,re.I),
              'Only generic concept subjects may be shared')
-    return """Make a new SQUARE illustration sheet, 1:1. Four SEPARATE hand-drawn spot illustrations on pure white, NO background wash. Each isolated subject fits entirely inside its own quadrant, with equal white margins all around and wide clean white gutters. Centers at 25% and 75% of each axis. Absolutely no visible grid, no outlines around panels, no borders, no words, no numbers, no arrows, no diagrams, logos, lettering, watermarks or typography. Not a composite scene. Each subject fills about 74% of its quadrant. Beautiful publication-quality miniature art, decisive silhouette, exquisite attention to material and edges, strong figure-ground separation. Chosen technique and color: """+medium+""". All four illustrations must belong together in scale, color and perspective. The following are subject descriptions only:\n"""+'\n'.join(k+' '+s for k,s in zip(('Upper left','Upper right','Lower left','Lower right'),subjects))
+    return """Make a new SQUARE illustration sheet, 1:1. Four SEPARATE flat icons on pure white, NO background wash. Each isolated subject fits entirely inside its own quadrant, with equal white margins all around and wide clean white gutters. Centers at 25% and 75% of each axis. Absolutely no visible grid, no outlines around panels, no borders, no words, no numbers, no arrows, no diagrams, logos, lettering, watermarks or typography. Not a composite scene. Each subject fills about 74% of its quadrant. Print treatment: """+icon_treatment(medium)+""". All four illustrations must belong together in scale, color and perspective. The following are subject descriptions only:\n"""+'\n'.join(k+' '+s for k,s in zip(('Upper left','Upper right','Lower left','Lower right'),subjects))
 
 
 def inspect(blob):
@@ -77,11 +78,7 @@ def commission(base,subjects,medium,*,texture=False,views=False):
     try:
         prompt=request(subjects,medium)
         if texture:
-            prompt=("Generate a square sheet of four seamless fine art materials, edge to edge. "
-                    "Each fills an entire quadrant in reading order. No gutters or borders. "
-                    "Flat scan of finely worked tactile print surfaces, luminous pigment, subtle finely detailed variation within each. "
-                    "No isolated icons, lettering, numbers, objects, text or logos. "
-                    "The textures will be clipped inside small engraved silhouettes. "+medium+'\n'+'\n'.join(subjects))
+            return {'commission.json':dict(status='not_applicable',reason='Keep solid native fills instead of texture overlays')}
     except (ValueError,TypeError) as exc:
         return {'commission.json':dict(status='not_authorized',reason=str(exc)[:180])}
     origin=Path(os.environ.get('CODEX_HOME',Path.home()/'.codex'))
@@ -511,7 +508,9 @@ def miniature_plan(desk,brief,uses,spaces):
         need(all(re.fullmatch('#[0-9A-Fa-f]{6}',i) for i in inks),'Use opaque pigments')
         line=round(100*stroke/min(a,b),1)
         style=brief.get('medium','Precise, flat printed ink on white paper')
-        if inks:style+=' Limited pigments '+', '.join(inks)+'.'
+        slot_kind(dict(asset_kind='concept_icon',allow_generation=True,semantic_subject=spec['subject'],style=style),key)
+        from .editorial_color import method_icon_inks
+        style=icon_treatment(style,brief.get('hybrid_palette') or method_icon_inks(brief,inks))
         subject=spec['subject']+'. '+spec['view']
         slot_kind(dict(asset_kind='concept_icon',allow_generation=True,
                        semantic_subject=subject,style=style),key)
@@ -560,20 +559,32 @@ def host_requests(desk,prompts,primary):
         calls.append(dict(tool='image_gen',part=part,arguments=dict(prompt=prompt,transparent_background=False)))
     def single(k):
         item=prompts[k]
-        send(item['part'],item['prompt'])
+        prompt=item['prompt']
+        if 'Filled Outline / Lineal Color' not in prompt:
+            # Recommission a pre-upgrade study from its isolated subject.
+            old=read(component(desk,item['part'])/'direction.json')
+            prompt=icon_treatment(old['medium'])+' '+old.get('cell',old['art'][k])
+        send(item['part'],prompt)
+    if len(prompts)>=4:
+        primary=[]  # compatible main subjects and details can share the same commission
     for k in dict.fromkeys(primary):
         if k in prompts:single(k)
     for k,item in prompts.items():
         if k in primary:continue
         direction=read(component(desk,item['part'])/'direction.json')
-        groups.setdefault(direction['medium'],[]).append((k,item['part'],direction))
+        medium=direction['medium']
+        if 'Filled Outline / Lineal Color' not in medium:
+            medium=icon_treatment(medium)
+        groups.setdefault(medium,[]).append((k,item['part'],direction))
     for medium,items in groups.items():
-        for start in range(0,len(items),4):
-            batch=items[start:start+4]
+        while items:
+            count=4 if 9<=len(items)<=11 else min(8,len(items))
+            batch,items=items[:count],items[count:]
             if len(batch)==1:
                 single(batch[0][0])
                 continue
             rows=1 if len(batch)==2 else 2
+            cols=(len(batch)+rows-1)//rows
             cells=[]
             parts={}
             for i,(name,part,d) in enumerate(batch):
@@ -583,13 +594,13 @@ def host_requests(desk,prompts,primary):
                 description=d.get('cell',d['art'][name])
                 cells.append(f'Cell {i+1}. {description}')
             prompt=(f'An illustration sheet of {len(batch)} different scientific spot illustrations. '
-                    f'{medium} Arrange on a pure white page with {rows} equal row(s) and two equal '
+                    f'{medium} Arrange on a pure white page with {rows} equal row(s) and {cols} equal '
                     'columns. Read left to right then down. Center each isolated subject in its own '
                     'cell with at least 12 percent empty white margin on every side. Leave any spare '
                     'cell empty. No grid, cell borders, lettering, digits, captions, arrows, logos, '
                     'watermarks, shadows, gradients or surrounding badges. Do not print cell names. '
                     +' '.join(cells))
-            sheet=dict(parts=parts,rows=rows,prompt=prompt)
+            sheet=dict(parts=parts,rows=rows,columns=cols,prompt=prompt)
             code='sheet'+hashlib.sha256(json.dumps(sheet,sort_keys=True).encode()).hexdigest()[:16]
             root=component(desk,code)
             root.mkdir(exist_ok=True,parents=True)
@@ -608,9 +619,10 @@ def mount_sheet(root,image,regions):
     for i,(key,item) in enumerate(sheet['parts'].items()):
         part=component(root.parent.parent,item['part'])
         need(sha(part/'direction.json')==item['digest'],'The illustration brief changed. Repeat study.')
-        x,y=i%2,i//2
+        cols=sheet.get("columns",2)
+        x,y=i%cols,i//cols
         rows=sheet['rows']
-        window=regions.get(key,[x/2,y/rows,(x+1)/2,(y+1)/rows])
+        window=regions.get(key,[x/cols,y/rows,(x+1)/cols,(y+1)/rows])
         l,t,r,b=window
         need(0<=l<r<=1 and 0<=t<b<=1,'Use normalized crop bounds for '+key)
         if (part/'art/index.json').exists():
@@ -776,11 +788,83 @@ def assemble_objects(data,brief,*,replace=False):
             illustrate_objects(data,{key:obj['illustrate']})
 
 
+def reserve_appearances(desk,blueprint):
+    """Project an authored, public concept onto the owner's existing frame.
+
+    The first scene id is always the scientific port. The optional inlay
+    receives a separate identity and cannot redirect any dependency.
+    """
+    figure=blueprint.get('figure_id','')
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+',figure):return []
+    path=desk/'references'/(figure+'.json')
+    proposals=read(path).get('appearances',{}) if path.exists() else {}
+    if not proposals:return []
+    art=blueprint['art_direction']
+    owners={n['id']:n['scene_ids'] for n in blueprint['node_bindings']}
+    treatments={r['id']:r for r in art['visual_treatments']}
+    slots=art.setdefault('asset_slots',[])
+    planned={r['id'] for r in slots}
+    added=[]
+    for key,entry in proposals.items():
+        if key in planned:continue
+        node=entry['mechanism_node_ids'][0]
+        binding=owners[node]
+        treatment=treatments[node]
+        slot=dict(entry,parent=binding[0],style_id=art['style_id'])
+        slot_kind(slot,key,plan=True)
+        slots.append(slot)
+        if key not in binding:binding.append(key)
+        treatment['mode']='asset_slot'
+        treatment.setdefault('slot_ids',[]).append(key)
+        treatment['reason']+=' '+entry['purpose']
+        added.append(key)
+    return added
+
+
+def commission_layers(desk,brief):
+    """Turn the author's local decisions into one anonymous host commission.
+
+    A release uses the intersection of explicitly public proposals and the
+    approved blueprint. An unsigned desk uses its selected figure studies.
+    A scientific object never needs to be reclassified as generatable.
+    """
+    bp=desk/'issue/blueprint.json'
+    plan=read(bp) if bp.is_file() else None
+    figures=[plan['figure_id']] if plan else list(dict.fromkeys(
+        [v['figure'] for v in brief.get('objects',{}).values()]+brief.get('art_figures',[])))
+    approved={s['id']:s for s in plan['art_direction']['asset_slots']} if plan else {}
+    for figure in figures:
+        need(re.fullmatch(r'[A-Za-z0-9_-]+',figure),'Invalid figure name')
+        path=desk/'references'/(figure+'.json')
+        if not path.is_file():continue
+        for key,proposal in read(path).get('appearances',{}).items():
+            slot=approved.get(key) if plan else proposal
+            if not slot or slot.get('allow_generation') is not True:continue
+            slot_kind(slot,key,plan=True)
+            need(all(slot[k]==proposal[k] for k in ('semantic_subject','mechanism_node_ids','asset_kind')),
+                 'Revise the public art proposal to match the approved slot')
+            need(key not in brief.get('art',{}),'Use a distinct name for each concept family')
+            brief.setdefault('art',{})[key]=proposal['semantic_subject']
+            brief.setdefault('bindings',{})[key]=dict(node=slot.get('parent') or slot['mechanism_node_ids'][0],
+                                                      action=slot['purpose'])
+            brief.setdefault('appearances',[]).append(key)
+    if brief.get('appearances'):
+        brief.setdefault('medium','Crisp, flat editorial spot illustrations for small print on white paper.')
+        brief.setdefault('columns',max(1,math.ceil(len(brief['art'])**.5)))
+
+
 def direct(desk,brief):
     """Separate the local editorial intent from the small text sent to the illustrator."""
+    from .editorial_color import JADE, method_style, method_icon_inks
     proofs={}
+    carriers={obj['figure'] for obj in brief.get('objects',{}).values()
+              if obj.get('role','carrier')=='carrier' and 'figure' in obj}
+    if carriers or brief.get('art_figures') or (desk/'issue/blueprint.json').is_file() or any((desk/'references').glob('*.json')):
+        if carriers:method_style(brief,carriers)
+        else:brief.setdefault('method_style',JADE)
     if brief.get('objects'):
         brief,proofs=object_studies(desk,brief)
+    commission_layers(desk,brief)
     roles=brief.get('art',{})
     need(isinstance(roles,dict),'art maps local names to non-evidence subjects')
     result=dict(status='pass',subjects=list(roles),next='Develop the visual studies in vector ink')
@@ -792,6 +876,7 @@ def direct(desk,brief):
         for part in brief['details'].values():component(desk,part)
     if roles:
         medium=brief['medium']
+        inks=[]
         if proofs or (brief.get('inks') and brief.get('palette')):
             from .editorial_color import plate_palette
             palette=plate_palette(brief)
@@ -799,7 +884,7 @@ def direct(desk,brief):
             inks=[palette[k] for k in brief.get('inks',defaults)]
             if inks:
                 need(all(re.fullmatch('#[0-9A-Fa-f]{6}',c) for c in inks),'Use hexadecimal inks')
-                medium+=' Match the native linework and use these pigments: '+', '.join(inks)
+
         if 'bindings' in brief:
             need(set(brief['bindings'])==set(roles) and all(
                 v.get('node') and v.get('action') for v in brief['bindings'].values()),
@@ -808,11 +893,12 @@ def direct(desk,brief):
             need(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}',name),'Use simple material IDs')
             slot_kind(dict(asset_kind='concept_icon',allow_generation=True,
                            semantic_subject=subject,style=medium),name)
+        medium=icon_treatment(medium,brief.get('hybrid_palette') or method_icon_inks(brief,inks))
         cols=int(brief.get('columns',round(len(roles)**.5)))
         if proofs:cols=min(cols,len(roles))
         need(0<cols<=len(roles),'Set the number of columns on the illustration sheet')
         rows=(len(roles)+cols-1)//cols
-        prompt=(f'Original editorial art for a research publication. {medium}. '
+        prompt=(f'Original icons for a research publication. {medium} '
                 f'Compose {len(roles)} separate silhouettes in {rows} equal row(s), {cols} equal '
                 'column(s), reading left to right, top to bottom. White paper. Generous clear margins '
                 'inside each cell. No shared background, grid, borders, labels, letters, numbers, logos, '
@@ -820,6 +906,11 @@ def direct(desk,brief):
                 'size. Each subject entirely inside its cell. Empty unused cells. '
                 +' '.join(f'({i+1}) {subject}.' for i,subject in enumerate(roles.values())))
         result.update(next='Inspect the native studies first. Use native image_gen for the listed subjects only. Inspect the saved sheet, then figures mount --image FILE.',prompt=prompt)
+        if roles:
+            brief['image_request']=dict(tool='image_gen',part=None,
+                arguments=dict(prompt=prompt,transparent_background=False))
+            if not (desk/'art/index.json').is_file():
+                result['image_requests']=[brief['image_request']]
     if proofs and brief.get('miniatures'):
         result['miniatures']={k:dict(v) for k,v in brief['miniatures'].items()}
         for plan in result['miniatures'].values():
@@ -833,6 +924,8 @@ def direct(desk,brief):
         result['next']='Compose the native proof with study. Use its grouped image_requests instead of submitting each small prompt.'+(' Complete the explicitly requested main sheet first.' if roles else '')
     if proofs:
         result['next']+=' Choose focal artwork from the full study before spending on repeated small details.'
+    if result.get('image_requests'):
+        result['next']='Inspect native proofs. Send only image_requests[].arguments to the built-in host, then inspect and mount once without --part. Reuse with appearance marks in the body.'
     path=desk/'direction.json'
     if path.exists() and (desk/'art/index.json').exists():
         need(read(path)==brief,'Already mounted. Reuse this commission or start a new desk.')

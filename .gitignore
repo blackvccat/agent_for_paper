@@ -10,9 +10,13 @@ __pycache__/
 /scratch/
 /deliverables/
 /withdrawn/
+/output/
 # Manuscripts and local renders stay out of source distributions.
 *.pdf
 *.pptx
 *.png
 *.svg
 *.log
+
+# Editable structural input, not a local render.
+!/paper-figure-workflow/templates/hybrid.structure.svg

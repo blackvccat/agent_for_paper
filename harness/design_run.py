@@ -93,7 +93,7 @@ def tally(base):
     return dict(**stats(records),calls=len(records),entries=records,
                 complete=all(r.get('complete')for r in records))
 
-def invoke(base,role,prompt,images=(),resume=None):
+def invoke(base,role,prompt,images=(),resume=None,*,ordinary_reader=False):
     from uuid import uuid4
     path=base/'meter'
     rows=tally(base)
@@ -126,7 +126,7 @@ def invoke(base,role,prompt,images=(),resume=None):
         else:need(ceiling==LIMITS['call'],'Unbounded informed review')
         rows['total_tokens']=prior
     need(rows['calls']+reserve<=(5 if targeted else LIMITS['calls']) and
-         rows['total_tokens']+reserve*ceiling<=LIMITS['total'],'Budget checkpoint. Draft only.')
+         (ordinary_reader or rows['total_tokens']+reserve*ceiling<=LIMITS['total']),'Budget checkpoint. Draft only.')
     env={k:v for k,v in os.environ.items() if not k.startswith('CODEX_') or k=='CODEX_HOME'}
     drawing=role.startswith('canvas') and prompt.startswith('Work as a scientific illustrator.')
     text=(('Return only the drawing program.' if drawing else 'Return one plain JSON object.')+' No shell, tools, web, other workspace files, prior work or external examples. '
@@ -168,7 +168,7 @@ def invoke(base,role,prompt,images=(),resume=None):
     need((sid==resume if resume else all(x.get('thread')!=sid for x in rows['entries'])),
          'Invalid session isolation')
     need(0<=cost['cached_input_tokens']<=cost['input_tokens'] and cost['output_tokens']>0 and
-         stats([cost])['total_tokens']<=ceiling, 'Turn exceeded budget or invalid counters')
+         (ordinary_reader or stats([cost])['total_tokens']<=ceiling), 'Turn exceeded budget or invalid counters')
     need(not any(e.get('item',{}).get('type') in ('command_execution','file_change','mcp_tool_call','collab_tool_call','web_search')for e in events),
          'Unrequested tool use. Stop this trial.')
     # Stage totals belong in the local receipt, not the invoking chat.

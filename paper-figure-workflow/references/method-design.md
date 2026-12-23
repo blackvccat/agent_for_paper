@@ -34,6 +34,8 @@ python3 harness/cli.py audit-method --scene scene.json --out audit.json --summar
 
 ## 蓝图与成图
 
+在每个方法图候选中落实[Layout Plan](method-quality.md)。沿原文关键节点列出图内锚点与提示词槽位变化，沿依赖标记输出集合、汇流点和目标端口。为每个框指定 L1、L2 或 L3，并把样例值绑定到对应符号。将这四项写入蓝图理由和层级记录，复用机制与原语 ID。通过后按相同 ID 核对最终图。
+
 从 [模板](../templates/blueprint.template.json) 的 `explanation` 开始，使用 `schema_version=1`。必填项如下。
 
 - `question`、`takeaway`、`purpose`。用途可取 overview、mechanism、comparison、mathematical、data、reproduction。以图注和方法证据确定，推导仅在推导本身构成贡献时占主要空间。

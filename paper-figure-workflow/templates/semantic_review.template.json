@@ -103,5 +103,39 @@
       "source_verification": "",
       "complete": false
     }
-  ]
+  ],
+  "scores": {
+    "accuracy": {
+      "score": null,
+      "finding": ""
+    },
+    "flow": {
+      "score": null,
+      "finding": ""
+    },
+    "mechanism": {
+      "score": null,
+      "finding": ""
+    },
+    "inner_logic": {
+      "score": null,
+      "finding": ""
+    },
+    "narrative": {
+      "score": null,
+      "finding": ""
+    },
+    "artwork": {
+      "score": null,
+      "finding": ""
+    },
+    "layout": {
+      "score": null,
+      "finding": ""
+    },
+    "notation": {
+      "score": null,
+      "finding": ""
+    }
+  }
 }

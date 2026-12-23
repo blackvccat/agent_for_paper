@@ -99,6 +99,8 @@ class MechanismTests(unittest.TestCase):
     def test_old_arrow_checks_on_v2_cannot_bypass_completeness(self):
         from tests.test_review_contracts import png
         png(self.base/'figure.png')
+        from harness.method_quality import DIMENSIONS
+        self.final['scores']={k:dict(score=8,finding='Synthetic fixture '+k) for k in DIMENSIONS}
         self.final.update(final_scene=reference(self.base/'scene.json'),final_figure=reference(self.base/'figure.png'),
                           blind_read_summary='Source records, prediction, cutoff-conditioned objective, update and feedback are visible.',arrows=[])
         for c in self.scene['connectors']:

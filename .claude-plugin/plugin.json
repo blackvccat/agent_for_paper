@@ -1,7 +1,7 @@
 {
   "name": "paper-figure-in-place-patcher",
   "description": "Design evidence-led scientific figures with editable artwork, separate visual and scientific reviews, and audited PDF placement.",
-  "version": "3.51.1-harness",
+  "version": "3.65.0-harness",
   "skills": "./paper-figure-workflow",
   "author": {
     "name": "blackvccat"

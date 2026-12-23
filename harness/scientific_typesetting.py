@@ -47,6 +47,41 @@ def _family(name):
             return family
 
 
+# Never distribute a workstation font. Pin both faces in the paper record.
+@lru_cache(maxsize=1)
+def _times_pair():
+    for folder,regular,bold in (
+        ('/System/Library/Fonts/Supplemental','Times New Roman.ttf','Times New Roman Bold.ttf'),
+        ('/Library/Fonts','Times New Roman.ttf','Times New Roman Bold.ttf'),
+        ('C:/Windows/Fonts','times.ttf','timesbd.ttf'),
+        ('/usr/share/fonts/truetype/msttcorefonts','Times_New_Roman.ttf','Times_New_Roman_Bold.ttf')):
+        files=[Path(folder)/name for name in (regular,bold)]
+        if Path(folder).is_absolute() and all(f.is_file() for f in files):
+            from fontTools.ttLib import TTFont
+            for f,ps in zip(files,('TimesNewRomanPSMT','TimesNewRomanPS-BoldMT')):
+                with TTFont(f,lazy=True) as font:
+                    if font['name'].getDebugName(6)!=ps:break
+            else:return files
+    return []
+
+
+def _venue(doc,requested):
+    if requested not in ('auto','acl','generic'):raise ValueError('Unknown venue')
+    if requested!='auto':return requested,'explicit'
+    head=' '.join(doc[0].get_text().split()[:110])
+    if re.search(r'\bAnonymous ACL submission\b',head,re.I):
+        return 'acl','anonymous submission header'
+    if re.match(r'Proceedings of the \d+(?:st|nd|rd|th) Annual Meeting of the Association for Computational Linguistics\b',head,re.I):
+        return 'acl','ACL proceedings header'
+    return 'generic','unidentified'
+
+
+def _acl_type(profile,automatic):
+    if not automatic:return PROFILES[profile][0]
+    if profile=='modern':return 'lmroman10'
+    return 'TimesNewRoman' if _times_pair() else 'texgyretermes'
+
+
 def _check_style(style):
     if (not isinstance(style,dict) or type(style.get('schema')) is not int or
             style.get('schema')!=1 or style.get('manifest_sha256')!=sha(INDEX)):
@@ -62,6 +97,13 @@ def _check_style(style):
         maths=_family(style['math_evidence'][0][0]) if style['math_evidence'] else None
         profile=(body or 'times') if automatic else requested
         title,label,math_face=PROFILES[profile]
+        if style.get('venue')=='acl':
+            # A portable fallback remains replayable on hosts with more fonts.
+            title=label=_acl_type(profile,automatic)
+            if automatic and style['title']=='texgyretermes' and profile!='modern':
+                title=label='texgyretermes'
+            if style.get('font_sha256')!=[sha(font_path(face(title,b))) for b in (False,True)]:
+                raise ValueError('ACL text faces changed. Match again and reflow at publication width.')
         if automatic and maths:
             math_face=PROFILES[maths][2]
         if ((style['profile'],style['title'],style['label'],style['math'])==(profile,title,label,math_face)
@@ -73,12 +115,20 @@ def _check_style(style):
     raise ValueError('Font profile and manuscript evidence disagree. Re-run match-style.')
 
 
-def match(source, profile='auto', engine='lualatex'):
+def figure_sizes(body):
+    """Physical print sizes. Keep the manuscript family, reserve a smaller tier for labels."""
+    body=float(body or 10)
+    label=min(9.,round(body*.78*2)/2,body*.85)
+    return dict(body=round(label,2),title=round(min(label+1,body*.94),2))
+
+
+def match(source, profile='auto', engine='lualatex', venue='auto'):
     """Count printed characters, not PDF font object entries or span fragments."""
     normal, equations, sizes = Counter(), Counter(), Counter()
     with fitz.open(source) as doc:
         if not doc.is_pdf or doc.needs_pass or not len(doc):
             raise ValueError('match-style requires a readable, nonempty PDF')
+        venue,reason=_venue(doc,venue)
         for page in doc:
             for block in page.get_text('dict', flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)['blocks']:
                 for line in block.get('lines', []):
@@ -99,9 +149,21 @@ def match(source, profile='auto', engine='lualatex'):
     title, label, math_face = PROFILES[choice]
     if profile=='auto' and _family(maths):
         math_face = PROFILES[_family(maths)][2]
-    return dict(schema=1, source_sha256=sha(source), manifest_sha256=sha(INDEX),
+    body_pt=sizes.most_common(1)[0][0] if sizes else None
+    sizes_pt=figure_sizes(body_pt)
+    extra={}
+    if venue=='acl':
+        title=label=_acl_type(choice,profile=='auto')
+        extra=dict(venue=venue,venue_evidence=reason,figure_body_pt=sizes_pt['body'],
+                   figure_title_pt=sizes_pt['title'],caption_pt=10,
+                   font_sha256=[sha(font_path(face(label,b))) for b in (False,True)],
+                   text_basis=('explicit profile' if profile!='auto' else
+                               'Times New Roman' if label=='TimesNewRoman' else
+                               'Latin Modern Roman (CM substitute)' if label=='lmroman10' else
+                               'TeX Gyre Termes (Times substitute)'))
+    return dict(**extra,schema=1, source_sha256=sha(source), manifest_sha256=sha(INDEX),
                 requested=profile, profile=choice, engine=engine, title=title, label=label,
-                math=math_face, body_pt=sizes.most_common(1)[0][0] if sizes else None,
+                math=math_face, body_pt=body_pt,
                 body_evidence=normal.most_common(4), math_evidence=equations.most_common(4),
                 fallback=not detected and profile=='auto',
                 math_inferred_from_body=not _family(maths) and profile=='auto')
@@ -114,6 +176,9 @@ def apply_style(scene, style):
             raise ValueError('Color and typography refer to different source PDFs')
         if scene.get('typography')!=json.loads(json.dumps(style)):
             raise ValueError('Apply match-style before match-color, then bind colors again')
+    if scene.get('scientific_contract'):
+        sizes_pt=figure_sizes(style.get('body_pt'))
+        style=dict(style,figure_body_pt=sizes_pt['body'],figure_title_pt=sizes_pt['title'])
     scene['typography'] = style
     def descendants(parent):
         for field in ("groups", "objects"):
@@ -127,13 +192,17 @@ def apply_style(scene, style):
             serif = o.get('font_family') in ('Times','serif')
             heading = is_heading(o, serif)
             o.setdefault('font_role', 'title' if heading else 'label')
-            o.setdefault('font_size', 10 if o['font_role']=='title' else 8.5)
+            if 'figure_title_pt' in style:
+                o['font_size']=style['figure_title_pt' if o['font_role']=='title' else 'figure_body_pt']
+            else:
+                o.setdefault('font_size', style.get('figure_body_pt',10 if o['font_role']=='title' else 8.5))
         elif o['type']=='math':
             if 'text' in o:
                 if 'latex' in o and o['latex'] != o['text']:
                     raise ValueError('Conflicting math fields: '+o['id'])
                 o['latex'] = o.pop('text')
-            o.setdefault('font_size', 9.2)
+            if 'figure_title_pt' in style:o['font_size']=style['figure_body_pt']
+            else:o.setdefault('font_size',style.get('figure_body_pt',9.2))
     if 'color_profile' in scene:
         from .scientific_color import validate
         validate(scene)
@@ -145,6 +214,10 @@ def is_heading(o, serif):
 
 
 def font_path(key):
+    if key in ('TimesNewRoman-Regular','TimesNewRoman-Bold'):
+        pair=_times_pair()
+        if not pair:raise ValueError('Times New Roman unavailable. Re-run match-style before reflow.')
+        return pair[int(key.endswith('-Bold'))]
     meta = json.loads(INDEX.read_text())[key]
     path = (FONTS/meta['path']).resolve()
     if not path.is_relative_to(FONTS.resolve()) or sha(path)!=meta['sha256']:
@@ -180,7 +253,7 @@ alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lam
 pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta
 Lambda Xi Pi Sigma Upsilon Phi Psi Omega infty partial nabla top bot ell hbar imath jmath
 to gets mapsto rightarrow leftarrow Rightarrow Leftarrow Leftrightarrow leftrightarrow
-uparrow downarrow longrightarrow longleftarrow implies iff forall exists emptyset in notin
+uparrow downarrow longrightarrow longleftarrow implies iff forall exists emptyset varnothing in notin
 subset supset subseteq supseteq cup cap bigcup bigcap land lor neg pm mp times div otimes
 oplus cdot cdots dots ldots vdots ddots ast star circ bullet sim simeq approx equiv propto
 ne neq le leq ge geq ll gg perp mid vert Vert lvert rvert lVert rVert langle rangle
@@ -316,7 +389,12 @@ def _compile(exe,env,files,expressions):
     with tempfile.TemporaryDirectory(prefix='figure-tex-') as td:
         cwd=Path(td)
         for file in files:
-            shutil.copy2(file,cwd/file.name)
+            # macOS system font flags cannot be applied in a temporary directory.
+            shutil.copyfile(file,cwd/file.name)
+            # luaotfload keys its per-font cache on modification time. Fresh
+            # timestamps invalidate unrelated, previously verified equations.
+            stamp=file.stat().st_mtime_ns
+            os.utime(cwd/file.name,ns=(stamp,stamp))
         body = [r'\documentclass{article}',r'\usepackage{amsmath,unicode-math}',
                 r'\setmainfont[BoldFont='+files[2].name+']{'+files[0].name+'}',
                 r'\setmathfont{'+files[1].name+'}',
@@ -496,6 +574,33 @@ def layout(record, rect, align='center'):
     tx=rect[0]+(rect[2]-rect[0]-w)*{'left':0,'center':.5,'right':1}[align]-x
     ty=(rect[1]+rect[3]-h)*.5-y
     return items,tx,ty,w,h,min(m[0] for _,m,_,_ in items)
+
+
+def inline_math(style, expressions):
+    """Batch inline runs at their final point sizes, preserving the TeX baseline."""
+    specs=[]
+    for index,(raw,size) in enumerate(expressions):
+        token=dict(id=str(index),type='math',latex=raw,font_size=size)
+        # A disposable leading glyph gives a baseline even when the first
+        # visible character is an accent, superscript, or numerator.
+        token['latex']=r'\mathrm{x}{}'+'{'+formula(token)[0]+'}'
+        specs.append(token)
+    if not specs:return {}
+    records,_=compile_formulas(specs,style)
+    result={}
+    for key,spec in zip(expressions,specs):
+        record=records[spec['id']]
+        marker,*visible=record['glyphs']
+        if not visible:raise ValueError('Empty inline formula')
+        items,dx,_,width,_,_=layout(dict(record,glyphs=visible),(0,0,0,0),'left')
+        dy=-marker[1][5]
+        paths=[]
+        for glyph,(a,b,c,d,x,y),_,_ in items:
+            paths.append(_path(glyph.replay,(a,b,c,d,x+dx,y+dy)))
+        for l,t,r,b in record['rules']:
+            paths.append((f'M{l+dx} {t+dy}H{r+dx}V{b+dy}H{l+dx}Z',(l+dx,t+dy,r+dx,b+dy)))
+        result[key]=(width,paths)
+    return result
 
 
 class Typesetter:

@@ -1,8 +1,4 @@
-"""Original local exercises about relationships. No paper, dataset or page layout.
-
-The plates have no link to the composer's geometry library. An author may use
-the lesson, invert it or invent an alternative. No subject-to-style lookup.
-"""
+"""Visual reasoning exercises and retrieval of public precedents. No stored layouts."""
 from __future__ import annotations
 
 from .review_contracts import need
@@ -344,3 +340,308 @@ def comparison(scene,info,bank,edition):
     except (KeyError,IndexError,TypeError,AttributeError,ArithmeticError,ValueError,RuntimeError):
         # A syntactically incomplete draft still goes to the existing proof pass.
         return None
+
+
+# Public observations, not stored images, layouts or manuscript facts.
+# The relations describe what was visible in the cited panel.
+_EXAMPLES = [
+    ('2025.acl-long.1198',4,2,'architecture framework','OMGM multimodal image text retrieval encoder',
+     'branch merge fusion retrieval coarse fine','Two tapered modality encoders. The fusion encoder is rectangular.'),
+    ('2024.acl-long.142',2,2,'architecture','CEPE long context parallel encoder attention',
+     'branch parallel concatenate cross attention shared','Equal rectangular encoders feed a single context strip. The key distinguishes frozen and trainable.'),
+    ('2022.acl-long.393',3,2,'architecture framework','SpeechT5 speech text encoder decoder',
+     'branch adapter shared merge split training','Two modality adapters converge on one shared stack. The training detail sits beside it.'),
+    ('2025.acl-long.288',3,2,'interpretability conceptual','Output-centric feature descriptions',
+     'compare intervention input output scoring','Align example tokens across two explanations and their scoring targets.'),
+    ('2025.acl-long.1113',3,1,'architecture interpretability','Look Both Ways and No Sink attention encoder',
+     'compare mask intervention layer attention','Match each stack to its attention pattern. The visible mask is more informative than an operation name.'),
+    ('2021.acl-long.446',4,2,'architecture','Transfer learning sequence generation decoder',
+     'shared split branch layer attention','Show shared layers once. Keep key and value destinations distinct from initialization colours.'),
+    ('2023.acl-long.695',3,1,'framework architecture','Hybrid transducer speech recognition',
+     'compare branch shared training loss','Compare models at corresponding layers. Loss paths are distinct from the forward stream.'),
+    ('2024.acl-long.344',2,1,'interpretability conceptual','Multilingual latent alignment',
+     'compare language representation layer zoom','Separate the language key from the metric and retain the parent of the zoom.'),
+]
+_GALLERY='https://raw.githubusercontent.com/qwdwqfwq/topconf-paper-figure-gallery/main/'
+
+
+def mechanism_windows(desk,graph):
+    """Find nearby explanations omitted by an umbrella description. Local author evidence only."""
+    import re
+    def continuous(text):
+        return ' '.join(re.sub(r'[-\u00ad]\s*\n\s*', '', text).split())
+    anchors={a['id']:a for a in graph.get('source_anchors',[])}
+    pages={}
+    windows={}
+    for node in graph.get('nodes',[]):
+        for key in node['source_anchors']:
+            a=anchors[key]
+            page=a['page']
+            if page not in pages:
+                pages[page]=(desk/f'p{page}.txt').read_text(encoding='utf8')
+            text=pages[page]
+            quote=a['quote']
+            start=text.find(quote)
+            if start<0:
+                text,quote=continuous(text),continuous(quote)
+                start=text.find(quote)
+            if start<0:
+                windows.setdefault(key,dict(page=page,nodes=[],locate_manually=quote))['nodes'].append(node['id'])
+                continue
+            end=start+len(quote)
+            context=text[max(0,start-220):end+570]
+            following=desk/f'p{int(page)+1}.txt'
+            if end+570>len(text) and following.is_file():
+                context+='\n'+following.read_text(encoding='utf8')[:end+570-len(text)]
+            windows.setdefault(key,dict(page=page,nodes=[],context=context))['nodes'].append(node['id'])
+    return windows
+
+
+def references(desk,spec,catalog=None,refresh=False):
+    """Retrieve by the author's evidence-backed reading. No manuscript search on a remote server."""
+    import hashlib,json,os,re,tempfile
+    from pathlib import Path
+    from urllib.parse import urlsplit
+    from .plates import excerpt,type_roles
+    from .figure_studio import Plate
+    from .production import read
+
+    def save(path,value):
+        path.parent.mkdir(exist_ok=True,parents=True)
+        with tempfile.NamedTemporaryFile('w',dir=path.parent,encoding='utf8',delete=False) as stream:
+            json.dump(value,stream,ensure_ascii=False,indent=2)
+        os.replace(stream.name,path)
+
+    def words(value):
+        return set(re.findall(r'[\w]+',(' '.join(value) if isinstance(value,list) else value).casefold()))
+
+    def public(link):
+        u=urlsplit(link)
+        paper_id=u.hostname=='openreview.net' and re.fullmatch(r'id=[\w-]+',u.query)
+        return u.scheme=='https' and u.hostname and not (u.username or u.password) and (not u.query or paper_id)
+
+    root=Path(os.environ.get('PAPER_FIGURE_LIBRARY',Path.home()/'.local/share/agent-for-paper/references'))
+    profile={k:spec[k] for k in ('source','purpose','genres','relations','topics')}
+    excerpt(desk,{},profile['source'],'Reference query')
+    figure=spec.get('figure','main')
+    need(re.fullmatch('[A-Za-z0-9_-]+',figure),'Use a short figure id')
+    path=desk/'references'/(figure+'.json')
+    venue=spec.get('venue') or read(desk/'paper.json')['style'].get('venue','')
+    notes=root/'notes'
+    for card in spec.get('add',[]):
+        # An explicit opt-in stores just the public observation, never the local query.
+        record={k:card[k] for k in ('paper','figure','venue','title','genres','relations','observation')}
+        need(public(record['paper']) and record['figure'] and record['observation'],'Cite a public figure and describe its visible device')
+        key=hashlib.sha256((record['paper']+'#'+str(record['figure'])).encode()).hexdigest()
+        save(notes/(key+'.json'),record)
+    examples=[dict(paper=f'https://aclanthology.org/{p}.pdf#page={page}',figure=n,venue='acl',
+                   genres=g,title=t,relations=r,observation=o) for p,page,n,g,t,r,o in _EXAMPLES]
+    for paper,page,conf,title,genres,relations,device in (
+        ('2304.08485',4,'neurips','LLaVA VLM vision language model','architecture',
+         'projection join multimodal','Show image and instruction as distinct inputs. Projection belongs to this architecture only.'),
+        ('2301.12597',1,'icml','BLIP-2 VLM frozen vision language model','framework',
+         'freeze align multimodal','Mark frozen parts separately from the learned interface. Never assume every VLM uses a Q-Former.'),
+        ('1505.04597',3,'miccai','U-Net CNN convolution segmentation','architecture',
+         'skip downsample upsample','Separate spatial extent, channels and skip connections. Do not infer pooling from convolution.'),
+        ('2103.00020',2,'icml','CLIP image text encoder','architecture framework',
+         'branch parallel compare retrieval','Both modalities narrow into a common scoring space. The taper does not specify vector length.'),
+        ('2111.06377',1,'cvpr','Masked autoencoders vision','architecture',
+         'mask reconstruct restore alignment','Slots for missing patches reappear at the decoder. Keep surviving token order visible.'),
+        ('2202.05262',2,'neurips','Causal tracing language model','interpretability',
+         'intervention restore compare layer','Match clean, corrupted and restored locations to the same coordinates. Keep measured effects separate.'),
+        ('2305.10601',2,'neurips','Tree of Thoughts reasoning decision search','framework conceptual',
+         'branch prune search compare','Compare search paths by what survives. Backtracking has a distinct direction.')):
+        examples.append(dict(paper=f'https://arxiv.org/pdf/{paper}#page={page}',figure=1,venue=conf,
+                             title=title,genres=genres,relations=relations,observation=device))
+    cards=Path(__file__).resolve().parents[1]/'paper-figure-workflow/references/precedents.json'
+    for row in read(cards):
+        preview=root/'previews'/(row['id']+'.png')
+        if preview.is_file():row['preview']=str(preview)
+        examples.append(row)
+    examples.extend(read(f) for f in sorted(notes.glob('*.json')))
+    cache=root/'gallery.json'
+    warning=None
+    if refresh or catalog:
+        need(not (refresh and catalog),'Choose one metadata source')
+        try:
+            if catalog:stream=Path(catalog).open('rb')
+            else:
+                from urllib.request import urlopen
+                stream=urlopen(_GALLERY+'data/figures.json',timeout=12)
+            with stream:rows=json.loads(stream.read(16*1024*1024+1))
+            index=[]
+            for item in rows:
+                if not isinstance(item,dict) or not all(isinstance(item.get(k),str) for k in
+                        ('paper','venue','title','pattern','image')):continue
+                image=item['image']
+                if not public(item['paper']) or not re.fullmatch(r'images/[\w./-]+',image) or '..' in image:continue
+                index.append(dict(paper=item['paper'],title=item['title'][:300],venue=item['venue'],
+                                  genres=item['pattern'],preview=_GALLERY+image))
+            if not index:raise ValueError('Empty reference index')
+            save(cache,index)
+        except (OSError,ValueError,TypeError) as exc:
+            warning='Index unavailable. Using previous local references. '+str(exc)[:100]
+    gallery=read(cache) if cache.exists() else []
+    from collections import Counter
+    from math import log
+    # Index titles once per batch. An author may relate very different objects
+    # by the same operation without inheriting the paper's overall topic.
+    titles=[words(row['title']) for row in gallery]
+    df=Counter(w for title in titles for w in title)
+    def identity(row):
+        return row['paper'].split('#')[0].removesuffix('.pdf').rstrip('/')
+    def shortlist(query,local=False):
+        genres,relations,topics=(words(query[k]) for k in ('genres','relations','topics'))
+        need(genres and relations and topics and query['purpose'],'Describe the paper and its visible dependencies first')
+        seen={identity(dict(paper=spec['exclude']))} if spec.get('exclude') else set()
+        ranked=[]
+        for row in examples:
+            overlap=words(row.get('relations','')) & relations
+            match=words(row['title']) & topics
+            if not (match or overlap):continue
+            score=5*len(overlap)+2*len(match)+2*bool(words(row['genres']) & genres)+int(row['venue']==venue)
+            ranked.append((score,row))
+        leads=[]
+        for row,title in zip(gallery,titles):
+            match=title & topics
+            if not match:continue
+            weight=sum(log((1+len(gallery))/(1+df[k])) for k in sorted(match))
+            leads.append((weight+2*bool(words(row['genres']) & genres)+int(row['venue']==venue),row))
+        results=[]
+        def take(rows,limit):
+            for _,row in sorted(rows,key=lambda pair:-pair[0]):
+                if len(results)>=limit:break
+                if identity(row) in seen:continue
+                seen.add(identity(row))
+                results.append(row)
+        take(ranked,2 if local else 3)
+        take(leads,3 if local else 5)
+        take(ranked,3 if local else 5)
+        return results
+
+    results=shortlist(profile)
+    mechanism=desk/'issue'/'mechanism.json'
+    graph=read(mechanism) if mechanism.is_file() and spec.get('modules') else {}
+    nodes={n['id']:n for n in graph.get('nodes',[])}
+    # Keep publisher text local. Index all candidates by the object's actual
+    # connections, including alternatives with a shared external interface.
+    evidence={a['id']:[a['page'],a['quote']] for a in graph.get('source_anchors',[])}
+    modules={}
+    settings=read(desk/'paper.json')
+    style=settings['style']
+    press=Plate(1,1,family=style['label'],title=style['title'])
+    press.lettering=type_roles(settings)
+    press.prepare_runs(style,[part.get('labels') for part in spec.get('modules',{}).values()])
+    for key,part in spec.get('modules',{}).items():
+        query={k:part.get(k,v) for k,v in profile.items()}
+        if 'source' in part:excerpt(desk,{},part['source'],key)
+        members=part.get('nodes',[])
+        for branch,view in part.get('variants',{}).items():
+            excerpt(desk,{},view['source'],key+'/'+branch)
+        edge_groups={'inputs':[],'within':[],'outputs':[]}
+        for e in graph.get('dependencies',[]):
+            a,b=e['source'] in members,e['target'] in members
+            if not (a or b):continue
+            edge_groups['within' if a and b else 'outputs' if a else 'inputs'].append(
+                {k:e[k] for k in ('id','source','action','signal','target')})
+        # Display the real cost of a word before allocating space for the marks.
+        # The final caption resolves again with the selected study's lettering.
+        widths={}
+        if part.get('labels'):
+            for slot,label in part['labels'].items():
+                if 'runs' in label:
+                    if label.get('source'):excerpt(desk,{},label['source'],key+'/'+slot)
+                    widths[slot]=[round(press.typeset(label,press.lettering['body'],label.get('role')=='title'),2)]
+                    continue
+                widths[slot]=[round(press.width(form,serif=label.get('role')=='title'),2)
+                              for form in label['forms']]
+        for obj in part.get('witnesses',{}).values():
+            for field,states in obj['fields'].items():
+                for view in states.values():
+                    excerpt(desk,{},view['source'],key+'/'+field)
+        sketches={}
+        for member in members if nodes else []:
+            arrows=[e for group in edge_groups.values() for e in group]
+            incoming=[e for e in arrows if e['target']==member]
+            outgoing=[e for e in arrows if e['source']==member]
+            # Preserve joint inputs and all possible destinations. Semantics
+            # (alternatives vs. parallel work) remain the author's reading.
+            sketches[member]=dict(
+                contrast=dict(inputs=incoming,outputs=outgoing,
+                              source=nodes[member].get('description','')),
+                receives=[e['signal'] for e in arrows if e['target']==member],
+                sends=[e['signal'] for e in arrows if e['source']==member],
+                operations=[dict(owner=member,anchor=a,source=evidence[a])
+                            for a in nodes[member]['source_anchors'] if a in evidence])
+        modules[key]=dict(part,ports=edge_groups,widths_pt=widths,sketches=sketches,
+            anchors={k:nodes[k]['source_anchors'] for k in members if nodes},
+            examples=shortlist(query,True))
+    # Preview the cross-module reading at print size before designing the local views.
+    # The author chooses the question, order and words. No domain templates.
+    threads={}
+    for name,part in modules.items():
+        for slot,label in part.get('labels',{}).items():
+            if label.get('thread') and 'runs' in label:
+                threads.setdefault(label['thread'],[]).append(dict(
+                    module=name,label=slot,runs=label['runs'],
+                    width_pt=part['widths_pt'][slot][0],source=label.get('source')))
+    # Reviewed choices are authored locally after opening the cited figure. A
+    # catalogue title alone never contributes a mark, fact, or binding.
+    selections=spec.get('use',[])
+    for selection in selections:
+        need(public(selection['paper']) and selection.get('figure') and selection.get('borrow')
+             and selection.get('avoid'),'Name the public figure, transferable relation and possible false inference')
+    # A measurement and a removable appearance can coexist in one module.
+    # Only explicitly public art direction can leave this desk, never the
+    # source, the mechanism description or text in a figure.
+    from .asset_policy import slot_kind
+    appearances={}
+    for module,part in modules.items():
+        for key,idea in part.get('appearances',{}).items():
+            if idea.get('allow_generation') is not True:continue
+            node=idea['node']
+            need(node in part['nodes'] and key not in appearances,'Bind each appearance to one local owner')
+            slot=dict(asset_kind='concept_icon',allow_generation=True,
+                      semantic_subject=idea['public_subject'])
+            slot_kind(slot,key)
+            appearances[key]=dict(slot,id=key,mechanism_node_ids=[node],
+                                  purpose=idea['purpose'],min_size_pt=idea['min_size_pt'])
+    result=dict(profile=profile,figure=figure,venue=venue,modules=modules,appearances=appearances,examples=results,use=selections,
+                finishes=spec.get('finishes',{}) if selections else {})
+    if threads:result['threads']=threads
+    save(path,result)
+    # Each entry is a design question, not a prescribed pictogram.
+    pending={key:part.get('nodes',[]) for key,part in modules.items()
+             if not part.get('appearances') and not part.get('native_reason')}
+    from .method_quality import design_questions, representation_audit
+    plans, questions=representation_audit(modules)
+    explore={}
+    for key,part in modules.items():
+        # Seek a different subject with the same operation. No manuscript text
+        # is sent out, and a candidate is never silently promoted to a source.
+        terms=words(part.get('topics',profile['topics']))
+        relations=words(part.get('relations',profile['relations']))
+        used={identity(row) for row in part['examples']}
+        if spec.get('exclude'):used.add(identity(dict(paper=spec['exclude'])))
+        other=[]
+        for row in examples:
+            common=words(row.get('relations','')) & relations
+            if not common or identity(row) in used or words(row['title']) & terms:continue
+            other.append(dict(paper=row['paper'],figure=row['figure'],title=row['title'],
+                              shared=sorted(common),observation=row.get('observation','')))
+            used.add(identity(row))
+        explore[key]=dict(design_questions({**profile,**part}),analogies=sorted(other,key=lambda r:-len(r['shared']))[:2])
+    return dict(status='pass',notes=len(examples),indexed=len(gallery),warning=warning,
+                visual_plans=plans,visual_questions=questions,explore=explore,
+                source=_GALLERY+'data/figures.json' if gallery else None,
+                modules={k:[r.get('id',r['title']) for r in v['examples']] for k,v in modules.items()},
+                sketch_inputs={k:list(v['sketches']) for k,v in modules.items()},
+                contrasts={n:dict(inputs=[e['id'] for e in z['contrast']['inputs']],
+                                  outputs=[e['id'] for e in z['contrast']['outputs']])
+                           for part in modules.values() for n,z in part['sketches'].items()},
+                artwork=list(appearances),consider=pending,**({'threads':threads} if threads else {}),
+                file=str(path),candidates=results if not selections else [],adopted=len(selections),
+                next=('Separate removable carriers from exact states in consider. Add public appearances or a native_reason.' if pending else
+                      'Reserve appearances on their owning nodes before drawing. Run figures direct for the host image_requests.' if appearances else
+                      'Compose an original study using the selected finishes.') if selections else
+                'Inspect the figures and a contrasting example. Rerun with use and optional finishes. Only observation records were seen, gallery titles are unverified leads.')

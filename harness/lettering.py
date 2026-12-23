@@ -137,10 +137,13 @@ def review_labels(lines):
 def scale_policy(body_pt, minimum, size):
     # Project defaults only, not a claim about publishers' house rules.
     body_pt = body_pt or 10.0
-    floor = min(9,max(8,body_pt*.90)) if minimum is None else minimum
-    target = max(floor,min(12,max(9,body_pt))) if size is None else size
+    from .scientific_typesetting import figure_sizes
+    recommended = figure_sizes(body_pt)['body']
+    floor = recommended if minimum is None else minimum
+    target = max(floor,recommended) if size is None else size
     need(all(math.isfinite(x) and x>0 for x in (target,floor)) and target>=floor,
          "Label size below the selected publication minimum")
+    need(target < body_pt, "All figure labels must be strictly smaller than manuscript body")
     return floor,target
 
 
@@ -156,6 +159,8 @@ def compile_labels(data, style, width, minimum=None, size=None, family="label", 
     factor=width/w
     need(20<=h*factor<=1600,"Check the final figure height")
     floor,target=scale_policy(style["body_pt"],minimum,size)
+    from .scientific_typesetting import figure_sizes
+    title=max(target,figure_sizes(style["body_pt"])["title"])
     unit=target/factor
     need(family in ("label","title"),"Select the matched label or title family")
     key=face(style[family])
@@ -212,7 +217,7 @@ def compile_labels(data, style, width, minimum=None, size=None, family="label", 
             bold=display or name.startswith("label-key-")
             if bold:
                 use_key=face(style["title" if display else family],True)
-                em=unit*(1.28 if display else 1.06)
+                em=title/factor if display else unit
                 if use_key not in faces:
                     faces[use_key]=Lettering(use_key)
                 roles[name]=dict(face=use_key,pt=em*factor,sha256=sha(font_path(use_key)))
@@ -280,6 +285,7 @@ def run(args):
 def replay(source, path, svg):
     need(path.name=="lettering.json","Use the original lettering.json report")
     report=json.loads(path.read_text(encoding="utf8"))
+    need(report.get("body_pt"),"Unmeasured manuscript body: draft lettering only")
     editable=path.with_name("editable.svg").read_bytes()
     _,rebuild,verified=compile_labels(editable,match(source),report["width_pt"],report["minimum_pt"],
                                      report["label_pt"],report["family"],report.get("hierarchy",False))

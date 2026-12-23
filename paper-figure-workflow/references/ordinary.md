@@ -1,8 +1,43 @@
+## 先画机制，再排版
+
+开画前读本工作台附录“方法图设计边界和逐项验收”。复合步骤用 logic.F.chains 记录小框链路。先核对方法图所有字级和符号，再交独立双审。八维评分逐图、逐人、逐项均须至少 8/10。
+在 plan.authorization 写明用户要讲什么。旧占位框给出位置，实际留空稿决定图注和尺寸。survey 返回 author_brief，先按委托和正文确定要回答的问题。
+
+按正文的重要性和印刷可读性自主分配空间。先在原生工作台比较草稿，用本次匿名委托生成插画。
+
 # 论文插图工作台
 
 用本论文语言，P 表示插件 paper.py，D 表示工作目录。论文只作证据。读相关 pN.txt，查方法、表格与例外。确定各图论点。对决定输出的每一步，用一个具体例子向前追踪所有身份和状态，再从每个出口向后核对条件。不需要把这些过程转录到对话里。
 
 构思方法图时先确定读者需要辨认的形变。选两个容易混淆的状态，按印刷尺寸并排试画。明确哪一处轮廓恒定，哪处开口、夹层、接点、间隔或方向表示动作。将这套画法从主体推到内部图符、边框、汇合点和图例。依[印刷配色](#印刷配色)把选择写入蓝图，再委托局部插画。用第一张草图说明关键依赖，其他构图改变视线的组织方式。
+
+## 读完机制后选参照
+
+1. 由作者分析论文的贡献和读者必须复述的关系。一篇论文可以兼有神经网络结构、系统框架、可解释实验或其他性质。按图做取舍。例如表示共享参数时要看得出复用位置，解释性对照应能指认干预发生处和保留的变量。对回填任务先完成机制审阅。
+2. 用 `python3 "$P" figures references --desk "$D" --spec reading.json`。填入现有图 ID、正文页及原句、阅读目标、可混合的类别、关系和领域词。检索词用简短英文以匹配公开索引，图内仍用论文语言。输入示意如下。
+
+```json
+{"figure":"F","source":[3,"replace with the actual method excerpt"],"purpose":"Where do the branches share state?","genres":["architecture","framework"],"relations":["branch","shared","merge"],"topics":["context","attention"]}
+```
+
+在同一份请求中用 modules 按机制分组，键由作者自定，切分依据是读者能否复述一个局部动作。回填时依据冻结机制的节点 ID 划分，可跨框共享对象。先读模块输入、改变、保持和输出。把最可能混淆的两个解释写成 purpose 和 invariant，以 relations 表达结构，topics 表达对象。局部词会替代全图词，允许换领域检索。一次请求返回分组候选和实际进出信号。无需上传原文。示意字段如下。
+
+```json
+{"modules":{"local_id":{"nodes":["id_from_mechanism"],"purpose":"What moves and what stays fixed?","invariant":"identity","relations":["align","transform"],"topics":["sequence"]}}}
+```
+
+3. 查看少数最相关原图和不同画法，优先匹配机制和会议。若有目标原稿公开网址，用 exclude 排除。observation 为已有观察，preview 只表示候选，必须看图才可借鉴。证据不足时在获准范围查公开同类论文。首次扩充或更新可加 --refresh 获取 [FigureForge](https://github.com/qwdwqfwq/topconf-paper-figure-gallery) 公开元数据，也可用 --catalog 传本地 figures.json。只下载固定索引，检索在本机完成。无网时查已存观察及缓存，无法看新图就明确说明。图库的作品归原作者，勿复制坐标、插画、文字和研究结论。
+4. 同一份 reading.json 增加 use 数组，每条含 paper（公开 https 链接）、figure、borrow 和 avoid，写清借鉴之处与可能造成的误解。重跑同一命令。可以附上本图原创的 finishes，例如 `{"project":{"taper":["E",0.18],"role":"main"}}`。首次 study 自动引入为 F_project，局部 scope 用 `{"finish":"F_project"}` 即可。改稿在已有稿件里编辑。无合适参照就按论文独立构思，不伪造来源。只有选用的笔记随图进入作者记录，不传盲审。
+   在选定的 use 项上用 modules 数组标出借鉴范围。每个模块写自己的 device（读者将实际看到的变化），按需要写 labels，例如 `{"act":{"forms":["approved long form","approved short form"],"width":60}}`。只写同义且保留条件与极性的备选。工作台以实际字宽选择能放下的第一项，放不下就调整空间。优先让位置、轮廓和端口承担解释，保留原文术语、条件、单位、操作和必要图例。重复对象共用行列名，局部动词贴对应动作，变量贴端口。比较去字稿与正常稿，辨认哪一步只能靠一段说明才能理解，重画这一步。收窄的轮廓仅表示有依据的投影等方向性关系。外框已定时，只比较框内不同的空间编码，禁止把外框切成一串同形小卡片。
+
+   初次 study 从本图参考记录引入 modules。可直接在原有 scope 的样式内给出 `"inside":[...]` 和 `"module":"local_id"`，inside 是以框左上角为原点的任意原生图元。局部子框名为父框名加 `_in_` 加局部名，依赖仍连实际子框。也可在任意层用 `["t",x,y,{"module":"local_id","label":"act"},11,"ink","r","m"]` 排印已选文字，在 inside 内可只写 label。既有版式可用普通 scope 配合跨框轨迹。改稿从 study 局部改写 modules，不要重取整篇。框内设计不得下载模板几何，颜料、符号和插画沿着同一对象保持一致。
+5. 每次确实看过有新意的公开原图后，把原创短观察放入 add 数组，每条只写公开的 paper、figure、venue、title、genres、relations、observation。同一网址与图号更新原条目。只保留可复用的视觉方法，禁止混入用户论文内容。保存在 PAPER_FIGURE_LIBRARY 或 ~/.local/share/agent-for-paper/references，品牌和图库不能决定构图。
+
+## 会议和图形语义
+
+- start 从首页识别 ACL，用户明确时传 --venue acl，误识别用 --venue generic。按实印宽度设计。用 start 的 lettering，图内非标题、图例、数字和公式统一 body，仅结构标题用 title，实印两档均小于正文。保留图外原始图注。读取 basis 核对实际字族，数学和非拉丁脚本单独处理。优先重组、缩短和拆分，勿挤小字。其他会议依其规范和原稿。参见 [ACLPUB](https://acl-org.github.io/ACLPUB/formatting.html)。
+- 先建立图内的对应关系。可以用收束轮廓表达编码到表示空间，保持长度、共享重复或单层算子可用等宽框。无证据不能暗示降维。序列保持顺序，掩码留位置，删除有出口，拼接保留各段，求和与并排不能混用。同图的叠层、残差旁路、训练与冻结都要有真实语义，不能靠颜色独自区分。让读者说明箭头落在哪一个对象。
+- scope 的 taper 为 [窄边,两端各收进的比例]，窄边可为 N、E、S、W，比例在 0 到 0.5 之间。斜边端口按实际边长分数定位。不要同时用 cut 或 inlay。用 logic.F.signals 中的 `{"tower":{"frame":"encoder","label":"CLIP tower"}}` 和同一局部框之后的 `["key",x,y,"tower"]` 直接复用轮廓。线型和图符仍用原 signals。图例只解释有辨识力的记号。查看实印与灰度图，避免同一记号兼指两个概念。
 
 ## 四项职责共同完成一张图
 
@@ -31,6 +66,10 @@
 
 ## 印刷配色
 
+方法图从构思起按 [B 版](color.md) 选择语义色。默认 jade-iris-v1 优先于下方白底印刷建议。沿用 imprint 记录工艺和模块角色，选色取 press.method_inks。
+
+### 用户指定白底时
+
 start 的 press 列出参考页和建议墨色。复核参考页，排除无关图表。theme_fallback 表示原稿没有可靠框线色，按论文对象自选主色与重点色。先辨别要追踪的对比，让线型、直接标记和字重承担部分信息。避免每个阶段各铺一种底色。先看纸面与主线，再看局部。灰度下如有歧义，给路径加线型或在数据标记上加形状、纹理和直标。不要拿明度差替代复读。
 
 签发稿用蓝图 art_direction.imprint。普通方法草稿在 direct 根部写 press.imprint，纯矢量稿直接在 study 写。先看 start 的 press.imprint 建议，自主选择 stock 为 auto、monograph、mineral 或 swiss。不同论文可以选不同油墨、视角和造型。形态由作者构思，以下参数仅示意接口。
@@ -58,12 +97,38 @@ craft 仅写可公开的形式语言。按对象接触点和印刷大小确定 u
 
 ## 主体与图标一起试画
 
+### 框内讲解
+
+mechanism prepare 后先读 mechanism-context.json。按对象检查原文相邻句是否另有分支、被总称掩盖的不同变换或例外。需要时在批准前修订机制。给 reading.json 的对应 modules 条目加 variants。各分支分别有 source（页码和逐字引文）、w、h、marks。用 ["variant",模块名,分支名,x,y] 按自身概念放入局部，不限定横排或纵排。先表现操作差异，重复的共同结果只绘一次。
+
+在 reading.json 的 modules 中给任意模块定义 states，模型名下面按部件名存放原生图元数组。用 ["state",模块名,模型名,x,y,替换字典] 在实际图中放置。空字典显示原态，替换字典只覆盖同名部件，空数组代表移除。用 - 作匿名图元名。关系连线仍走真实端口。选择同一对象最能区分机制的变化，不规定布局。
+
+先找一条不读图注也成立的主线。读者如何从任务和约束走到可观察的结果？给回答同一问题的 modules 下 labels 中的 runs 标签加相同的 thread 字符串，内容是作者提出的短问题。source 指向正文页和连续原句。references 会把分散在不同模块的实际用词及宽度列在一起。用同一 label 引用排入图内。逐步读图会按问题同时高亮相应的印刷字形，问题本身不印进图。对照对象、保留量、变化量由论文决定，联读不产生额外箭头。缩小看全图能否说出这件事，放大后逐个看子框，缺对象就让操作作用在可识别对象上，缺判据就对齐分歧处和结局。不补论文没写的细节。
+
+按输入、作用、可观察差异思考，画法和方向自由。先在 references 的各模块列出相同输入会产生哪些不同结果。对照参考论文和相反用法。先排最重要的变换，给物件的前后状态留位。若去掉某个词后读者仍能复述同一动作，就把空间还给对象。若去掉某个条件会读出不同结果，把它贴到分叉或操作上。训练超参、推导和图注已有的背景通常留正文。实现者不得把局部的语义清单当成要印出的标签列表。
+
+scope 的 inside 可包含任意具名子 scope，caption 可为短词、模块 label 或 runs，会按实印字号在算子内居中。父 scope 的 transfers 是一组独立的局部连接。每项给出 from、to（如 a.E、b.W，以本框原点计的真实端口）、action（留在审阅页的变化说明）及 anchor（该节点的已批准原文锚点）。自由稿给 source 数组。via 用本框的转折点，可选 ink、weight、tip 和 dash。入口、出口可以多对多，状态物件和算子均可嵌套。预览、撤图、签发和逐步读图共用这些路径。跨模块依赖由正式机制负责，局部箭头仅展开原文已确认的动作。梯形的窄边由读图方向确定，不代表测得的宽度。保留为形成同一操作所需的最少子框，避免把每一个名词单独封装。
+
+### 动作与数学标签
+
+先从原文找出可能同名的操作，沿输入到输出逐段读。列出执行者、变换对象、条件和保留项，判断哪些已由画面明确。组件名不能代替动作，跳过局部步骤不能读成完全跳过。核对公式原页，特别是字符提取丢失的重音、上下标、逆、求和范围、逻辑连接和单位。终端返回的字面量保留原拼写。只保留会改变读法的局部记号，不用长公式补叙事。
+
+在 references 的模块 labels 内可按作者自定的键写 `{"runs":["State ",{"math":"h_{t-1}"}],"source":[3,"连续原文"],"reading":"前一时刻的状态，作为本次输入"}`。这里的来源和释义仅供本地阅读，按实际证据改写。普通词、字面量作字符串，数学片段为独立的 math 对象。用原文匹配的字库和 LuaLaTeX 合批实测，按返回记录中的 widths_pt 给标签留出空间。可直接在框内用 `["t",x,y,{"label":"自定键"}]`，或就地写 runs。普通文字与数学共享基线。以图中对象表明操作方向与主体，保留与正文等大的基字号。查看 editorial.json 的 copyeditor.readings，回看有疑义的原式。SVG 保留 data-latex，源稿的 runs 可改，PDF 公式为矢量轮廓。缺少 TeX 时显式说明，保留未完成稿。
+
+### 同一物件的科学层和插画层
+
+在 references 返回的 consider 里逐个看模块，尤其留意 inside 内的局部物件。先画出删去插画仍然成立的科学状态。沿阅读路径挑出最容易混淆的实体，设计能帮助辨认的材质、轮廓或器具。以同一物件在不同阶段的身份组织复用。几何形状本身是证据或没有合适的外观时，在模块里写 native_reason。
+
+在有插画的模块内填写 appearances。键由作者自定。每项包括 node（本模块节点）、public_subject（可公开的无字外观）、purpose（本地说明如何辨认）、allow_generation（明确为 true）及 min_size_pt（最小印刷宽、高）。重复使用同一个键时只在首次出现的模块登记一次。随 use 写回 references。冻结蓝图时会把这些外观放进相应实体的 asset_slots，第一个场景 ID 仍供接线。已冻结的蓝图只采用获准的部分。未签发的自由稿可由 direct 的 objects 或 art_figures 指定图号。
+
+在 direct 的 medium 与 inks 中定下本篇的笔触与用色。宿主代理取 image_requests 中的 arguments 交内置生图工具，不传正文、机制、内部标识或图中文字。验看原始素材后用 figures mount 挂载整张素材页。局部绘图使用 `["appearance",key,x,y,w,h,under]`，under 可用局部轮廓列表。首轮为会复用或调整高度的载体写 {"w":原宽,"h":原高,"marks":轮廓列表}，撤图和缩印时自动等比适配现有插画槽，文字和精确刻度仍独立排版。科学前景在外层另绘，印刷稿和撤图稿共用端口。初稿没有素材时显示原生轮廓，study 返回未完成请求。挂载后用 revise 复合，跨状态复用同一键。核对彩稿、灰度和撤图稿，确认插画确有辨识收益。缺工具时如实保留原生稿并披露，不能记作已调用。
+
 把试画放在第一轮设计里。对照原文，选出最能讲清方法的形态变化，再向前后追踪同一物件。由对象的轮廓、材质、尺度和动作决定哪些位置值得试画。优先表现正在发生的操作，连同有辨识价值的小图标、次要分支和重复物件一起探索。若有多种有价值的候选，主动多试。不要因原生版能用就放弃创作，也不要指定数量。准确的符号、条件、连线、状态、文字、计数、实测标记与数据仍由程序绘制。任何真实影像、精确再现或观察证据必须使用原件。
 
 1. 在 direct 的 objects 下给局部的 drawing 写原生 under 轮廓与精确 marks。under 只含无标识的 box、dot、无箭头 line 或 path。图符在 glyphs 中同样分层。为有潜力的对象和图符各写一个 illustrate，值为对外匿名的一句话，或含 subject、view 的对象。例 `{"illustrate":{"subject":"匿名外形","view":"本文特有的视角、动作、材质、留白","window":[0,0,32,25]}}`。不写 window 时取整个对象。前景和端口永远留在 marks。主体外观可只占一部分，别遮挡判读区。精确图元用 role 为 measurement，原件可设 allow_generation 为 false。字段约束不能代替作者辨别证据。
 2. 按论文风格指定顶层 medium 和 inks。feature 为预想的最小特征宽度与短边之比，可按画法填写，默认主体 0.045、图标 0.075。通过 stroke_pt 设定制作预算，默认 0.65 pt，最低 0.6 pt。这些是本工作台的估算。anchor 为窗口内接触位置的水平与垂直比例，默认居中。原有 carrier 加 surface 仍可使用。轮廓过细时重想版面、简化剪影或放大位置，不能虚报特征宽度。
 3. 第一次 study 检视整幅原生稿和 overview。explore 按实际连线列出主体线索，icon_studies 列出仍未规划的图符。两者只在本地供创作判断。不漏掉无端口的次要对象，也不要因图例重复而另做一张。还没尝试的合适候选可用 revise --study 补齐。给已具备 under 的共用对象传 `{"illustrate":{"对象名":"匿名外观"}}`。修改图符用 glyphs 传该图符完整定义。主体缺少可撤除的外形时，先在 motifs 里补上，别让模型接管精确画面。
-4. 当有生图权限与工具时，作者在当前工作流直接执行 overview.image_requests。检查每项匿名性，只有 arguments 交给内置 image_gen。不要发送本地 action、论文文字和位置清单。主体单独试，兼容画风的小图标每批最多四种，画面分区只用于素材切分。不得再将 direct.miniatures 或 overview.json 的 commissions 重复提交。逐件检查物体、风格、空白、边界和文字污染，用 `python3 "$P" figures mount --desk "$D" --part PART --image FILE`。如分隔偏离，可用 --spec 指定各图符名对应的归一化窗口。先看原件再装配，避免把错误内容写入已固定的素材。没有内置工具时继续原生设计。
+4. 当有生图权限与工具时，作者在当前工作流直接执行 overview.image_requests。检查每项匿名性，只有 arguments 交给内置 image_gen。不要发送本地 action、论文文字和位置清单。按[混合管线](hybrid.md)处理，兼容画风的主体和小图标优先合版，每批 4–8 种，画面分区只用于素材切分。不得再将 direct.miniatures 或 overview.json 的 commissions 重复提交。逐件检查物体、风格、空白、边界和文字污染，用 `python3 "$P" figures mount --desk "$D" --part PART --image FILE`。如分隔偏离，可用 --spec 指定各图符名对应的归一化窗口。先看原件再装配，避免把错误内容写入已固定的素材。没有内置工具时只做原生结构校样，标记未完成的必要委托。
 5. 同批装完，用 `python3 "$P" figures revise --desk "$D" --study ID --spec empty.json` 复合，empty.json 内容为 {}。逐页看 trials.pdf 的原生与插画局部，退回完整印刷稿和灰度版检查拥挤、端口、文字及身份。局部对照会同时撤掉参与试画的外观。相邻状态混淆时可以单独撤除再对照。artist.miniatures 记录各件真实采用次数和原因。字面受挤时先调空间，复用原件。精确图形更清楚就撤下多余外观。用 `{"illustrate":{"对象名":null}}` 撤下主体，用 `{"details":{"图符名":null}}` 独立撤下图符。其余同批成员和旧版均保留。无效或者不合适的尝试无需反复重生成。
 
 ## 小部件的印刷设计
@@ -122,7 +187,7 @@ python3 "$P" figures study --desk "$D" --spec studies.json
 
 ## 图元
 
-每条是一个数组，以下写法用字段名表示需替换的值。可选尾项可从末尾依次省略。名称 id 在局部内唯一。无需接线时用 "-"。标签用论文语言，精炼到物件名、动作、数字和判断条件。普通文字 9–10 pt，少用 8 pt，重要数值可放大。字宽按实际字形，返回碰撞的文字需移动或缩短。
+每条是一个数组，以下写法用字段名表示需替换的值。可选尾项可从末尾依次省略。名称 id 在局部内唯一。无需接线时用 "-"。标签用论文语言，精炼到物件名、动作、数字和判断条件。会议和原稿优先。缺少依据时普通文字 9–10 pt，少用 8 pt。字宽按实际字形，返回碰撞的文字需移动或缩短。
 
 - ["art","物件id","素材id",x,y,w,h]。按原比例居中，端口自动吸附到实物外沿。可在其前后画内部叠层、刻度、遮挡与线框，use 复用时也能更换素材。构图时去掉插画仍要看清科学事实。
 - ["t",x,基线y,"短标",9,"ink","r","s"]。字形 r 常规、b 粗、h 衬线、hb 粗衬线。对齐 s 左、m 中、e 右。
@@ -174,6 +239,12 @@ study 和 paint 会把各栏宽、实际字级和候选高度写入 editorial.js
 2. mechanism 的 file 为 v1 机制。每个 source_anchors 项额外给出 page、quote，对应 pN.txt 的连续原文。作者和原文读者分别使用冻结的 D/issue/mechanism.json 写机制审阅。blueprint 的 file 为含 explanation 的 v2 蓝图，指向冻结机制。每个 node_bindings 的第一个 scene_id 是组合后的局部名加下划线加 scope 名。每条依赖同名正向 connector。先按证据设计两种不同结构，选择后为局部留出空间，概念插画的槽名用 objects 的键，parent 为组合后的 scope。精确对象用原生图元。
 3. canvas 给 begin 为 true。按上文 direct、原生小稿、宿主内置 image_gen、mount、study、revise、paint 在同一工作台制作。为每个动作、条件、保留、排除与终点设置 scope，嵌套由几何推导。study 根部的 ports 按依赖 ID 写，例如 `{"transfer":{"exit":"S.0.25","enter":"N.0.75","via":{"y":0.45},"ink":"ink"}}`。省略时从东到西自动寻路。循环显式写 logic 的 inputs 和 outputs。全部正文由 lettering.body 统一，结构标题用 hb 和 lettering.title。字号默认从论文推导。普通有向方法草稿同样绑定字样，不能用穿字线表达删除。精确图形、图表和公式另按其证据与学科约定设计。避免以两行大小字代替操作。概念整图层装入后底稿只在撤图预览出现。
 4. canvas 给 edition 和 prepare 为 true。只将冻结 PNG 发给两个隔离读者。各写 reviewer、image_sha256、reading、issues 数组。seal 的 files 给两份首读路径。确认两人均已封存，再提供原文与印刷校样。审阅人自己写 reviewer、status、image_sha256、source_sha256、seal（指向 D/issue/blind.json 的 path 和 sha256）、response、source_findings（每项 page、quote、observation）及 observations。作者自己也填写上述自查。修订后给新 edition 和 revision_reason，再做知情复审，informed_revision 为 true。不得重用旧图签字。退回意见与原版一起保留。
-5. approved_figures 重建核准版本的 SVG、PDF、PNG、工作台材料和审稿包。patch 仅用签收的文件在计划图位上增量回填。两阶段先用 prepare 查看实际结果，复核后用 submit_only 为 true 交回自查。审计人独立执行 audit-preservation。release 的 audit 指向该报告。再执行 `python3 paper.py guard --plan "$D/issue/plan.json" verify-release`。须保留整个工作台、原文与审计材料供原地复验。
+5. approved_figures 重建核准版本的 SVG、PDF、PNG、工作台材料和审稿包。patch 仅用签收的文件在计划图位上增量回填。两阶段先用 prepare 查看实际结果，复核后用 submit_only 为 true 交回自查。审计人独立执行 audit-preservation，--source 用已批准的留空排版稿，--out-dir 放在 destination **之外**的新目录。交付目录只装计划列出的签收文件。release 的 audit 指向该独立目录中的 preservation.json。再执行 `python3 paper.py guard --plan "$D/issue/plan.json" verify-release`。须保留整个工作台、原文与审计材料供原地复验。
 
-提交自查和独立审阅时给 stage、reviewer、proof（实际证据文件）。每项观察用计划的 required_checks 或 reviewer_checks 里的键。确定性步骤的 observations 写在请求内。机制独审与所有画布审稿的 observations 由审稿人直接写进 proof。先作者自查，然后逐人独立提交。命令成功只表明本次操作成功，state 为 passed 才可推进。原始 PDF 小工具和独立草稿无签发权限。缺独立审阅时保留待审状态。
+提交自查和独立审阅时给 stage、reviewer、proof（实际证据文件）。画布 proof 须另附完整 scores。每项观察用计划的 required_checks 或 reviewer_checks 里的键。确定性步骤的 observations 写在请求内。机制独审与所有画布审稿的 observations 由审稿人直接写进 proof。先作者自查，然后逐人独立提交。命令成功只表明本次操作成功，state 为 passed 才可推进。原始 PDF 小工具和独立草稿无签发权限。缺独立审阅时保留待审状态。
+
+局部物件与动作。每个 variant 或 motif 的 bodies 是任意命名的物件集合。各项 at=[x,y,w,h] 是局部真实轮廓界限，marks 用相对坐标绘制，或用 use 引用同级 symbols 的原生笔画。由作者给 owner 填科学节点名，用 transfers 的 from、to 连接物件端口（名称.E 等），附 action 和该节点的 anchor。关系自动进入逐步读图。重复物件用同形追踪，多个输入在操作处汇合。仅在正文允许时画权重、方向与维数，未知者用符号。让读者比较遮字稿和去插画稿，只有确实改变辨认结果的外观才保留。direct 交给宿主的请求只含匿名可撤主体，改稿从新 desk 发起并在原尺寸比较。
+
+按论文证据设计跨框对照。references 在 contrasts 和各模块 sketches 中列出各个节点实际进出边及证据。分叉可能是并行或互斥，汇合也不必然是相加，必须按原文解释。作者先选一条原文实例或符号推演，给出输入中可辨认的值、哪些字段保持、哪个操作改变哪个字段、改变如何到达结果。没有实测值时保留符号。按真实可读尺寸给关键分支留空间。多余的图标让位于读者能独立核对的操作。原文已有条件和终点时主动追踪到终点，不要求用户逐框指出。
+
+在任一 module 的 witnesses 中按对象 ID 定义 question 与 fields。fields[字段名][状态名] 包含 source=[页码,逐字原句]、w、h、marks。用 ["witness",模块名,对象ID,字段名,状态名,x,y] 在任意局部重复放置原生图元；同一状态只定义一次，不用任意覆盖。按稿件重新设计坐标和造型。工作台用实际落点生成逐字段读图，将同值复用与状态改变分开列入 editorial。符号按原文解释，位置与颜色均不能暗示未经证实的现场数据。交付前在去图标校样中复述对照，发现同组内别的框同样读不懂时一起修订。

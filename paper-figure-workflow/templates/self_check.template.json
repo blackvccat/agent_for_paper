@@ -9,13 +9,13 @@
   "reviewer": "<step owner>",
   "checks": [
     {
-      "id": "<required check id>",
+      "id": "<one required check ID per entry from the active step>",
       "status": "pending",
       "evidence": [
         {
           "path": "<actual evidence path>",
           "sha256": "<evidence SHA-256>",
-          "summary": "<specific measured or observed result>"
+          "summary": "<For method blueprint and canvas, repeat for model_anchor, port_convergence, frame_hierarchy and example_binding plus all other required checks. Cite frame IDs, actual ports, observed changes or justified absence.>"
         }
       ]
     }

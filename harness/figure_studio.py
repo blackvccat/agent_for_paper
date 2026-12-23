@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 ET.register_namespace('xlink','http://www.w3.org/1999/xlink')
 
-from .scientific_typesetting import Lettering, face, _path
+from .scientific_typesetting import Lettering, face, _path, inline_math
 
 
 @lru_cache(maxsize=32)
@@ -60,10 +60,32 @@ class Bounds:
     w: float
     h: float
 
-    def port(self,side,t=.5):
+    def corners(self,taper):
+        """A narrow edge and a fractional inset, independent of flow direction."""
+        edge,f=taper
+        if edge not in ('E','S','W','N') or not 0<f<.5:
+            raise ValueError('Choose a narrow edge and an inset fraction between 0 and 0.5')
+        x,y,w,h=self.x,self.y,self.w,self.h
+        return [(x+w*(u if edge!=ns else f+(1-2*f)*u),
+                 y+h*(v if edge!=ew else f+(1-2*f)*v))
+                for u,v,ns,ew in ((0,0,'N','W'),(1,0,'N','E'),(1,1,'S','E'),(0,1,'S','W'))]
+
+    def encloses(self,other,taper,inner=None):
+        hull=self.corners(taper)
+        pts=other.corners(inner) if inner else [other.port(s,t).at() for s in 'NS' for t in (0,1)]
+        return all((u-x)*(b-y)-(v-y)*(a-x)>=-1e-7
+                   for (x,y),(u,v) in zip(hull,hull[1:]+hull[:1]) for a,b in pts)
+
+    def port(self,side,t=.5,taper=None):
         if not 0<=t<=1:
             raise ValueError("Use a fraction along the edge")
         u,v,i,j={'N':(t,0,0,-1),'S':(t,1,0,1),'E':(1,t,1,0),'W':(0,t,-1,0)}[side]
+        if taper:
+            points=self.corners(taper)
+            a,b={'N':(0,1),'E':(1,2),'S':(3,2),'W':(0,3)}[side]
+            x,y=points[a]
+            r,s=points[b]
+            return Port(x+t*(r-x),y+t*(s-y),i,j)
         return Port(self.x+u*self.w,self.y+v*self.h,i,j)
 
 
@@ -124,6 +146,64 @@ class Plate:
         self.labels = []
         self.ids = set()
         self.alternatives = {}
+        self.inline = {}
+        self.readings = []
+
+    def prepare_runs(self,style,labels):
+        """Share the exact same text and math metrics at planning and print."""
+        self.math_style=style
+        expressions={}
+        def collect(value):
+            if isinstance(value,dict):
+                if isinstance(value.get('runs'),list):
+                    size=getattr(self,'lettering',{}).get('body',value.get('pt',9))
+                    for part in value['runs']:
+                        if isinstance(part,dict) and 'math' in part:
+                            expressions[part['math'],size]=None
+                else:
+                    for child in value.values():collect(child)
+            elif isinstance(value,list):
+                for child in value:collect(child)
+        collect(labels)
+        if expressions:self.inline.update(inline_math(style,expressions))
+
+    def typeset(self,copy,size,heading=False,at=None):
+        """One baseline for ordinary words, literal identifiers and true mathematical runs."""
+        if hasattr(self,'lettering'):
+            size=self.lettering['title' if heading else 'body']
+        pieces=[]
+        for run in copy['runs']:
+            if isinstance(run,str):
+                pieces.append((run,self.width(run,size,heading,heading),None))
+            else:
+                key=(run['math'],size)
+                if key not in self.inline:self.inline.update(inline_math(self.math_style,[key]))
+                width,paths=self.inline[key]
+                pieces.append((run['math'],width,paths))
+        width=sum(w for _,w,_ in pieces)
+        if at is None:return width
+        x,y,ink,align=at
+        x-={'start':0,'middle':.5,'end':1}[align]*width
+        start=len(self.labels)
+        for text,w,paths in pieces:
+            if paths is None:
+                self.text(x,y,text,size,ink,heading,'start',heading)
+            else:
+                for layer in self.parents[:2]:
+                    g=ET.SubElement(layer,'g',{'transform':f'translate({x} {y})',
+                        'data-latex':text,'fill':ink})
+                    for path,_ in paths:ET.SubElement(g,'path',d=path)
+                for _,(a,b,c,d) in paths:
+                    self.labels.append((text,size,(x+a+self.dx,y+b+self.dy,x+c+self.dx,y+d+self.dy)))
+            x+=w
+        boxes=[r[2] for r in self.labels[start:]]
+        if not boxes:raise ValueError('A scientific label needs visible ink')
+        bounds=tuple(fn(b[k] for b in boxes) for k,fn in enumerate((min,min,max,max)))
+        printed=''.join(text if paths is None else '$'+text+'$' for text,_,paths in pieces)
+        self.labels[start:]=[(printed,size,bounds)]
+        self.readings.append(dict(printed=printed,pt=size,bounds=bounds,
+            **{k:copy[k] for k in ('source','reading','label','module','thread') if k in copy}))
+        return width
 
     @contextmanager
     def native_carrier(self):
@@ -199,9 +279,17 @@ class Plate:
 
     def _mark(self, tag, fill, stroke, sw, **attrs):
         params = {k.replace('_','-'): str(v) for k,v in attrs.items() if v is not None}
+        if stroke and getattr(self,'round_caps',False):
+            params['stroke-linecap']='round'
         for parent in self.parents:
             ET.SubElement(parent, tag, {'fill': fill or 'none','stroke':stroke or 'none',
                 'stroke-width':str(sw), 'stroke-linejoin':'round', **params})
+
+    def relief(self,x,y,w,h,r,ink):
+        """Two translucent vector penumbras, independent of the data face."""
+        for spread,alpha in ((.7,.12),(.35,.22)):
+            self._mark('rect',ink,None,0,x=x-spread/2,y=y+spread,width=w+spread,
+                       height=h+spread/2,rx=r+spread/2,fill_opacity=alpha)
 
     def rect(self, x,y,w,h,fill=None,stroke=None,sw=.8,r=0):
         self._mark('rect',fill,stroke,sw,x=x,y=y,width=w,height=h,rx=r)
@@ -295,7 +383,29 @@ class Plate:
         ratio=min(w/iw,h/ih)
         a,b=iw*ratio,ih*ratio
         u,v=x+(w-a)/2,y+(h-b)/2
-        if 'component' in asset:
+        if getattr(self,'hybrid_palette',None):
+            from .hybrid import draw_concept
+            draw_concept(self,asset,u,v,a,b)
+            return u,v,a,b
+        if getattr(self,'icon_cutout',False):
+            # Isolated anonymous illustrations only. The unmodified master stays in the desk.
+            # A continuous dark outline separates white paper from enclosed white detail.
+            import io
+            from PIL import Image,ImageChops,ImageOps,ImageDraw
+            if 'cutout' not in asset:
+                with Image.open(asset['path']) as src:
+                    icon=src.convert('RGBA')
+                r,g,blue,alpha=icon.split()
+                light=ImageChops.darker(ImageChops.darker(r,g),blue)
+                exterior=ImageOps.expand(light.point(lambda x:255 if x>=232 else 0),1,fill=255)
+                ImageDraw.floodfill(exterior,(0,0),128)
+                matte=exterior.crop((1,1,iw+1,ih+1)).point(lambda x:0 if x==128 else 255)
+                icon.putalpha(ImageChops.darker(alpha,matte))
+                stream=io.BytesIO()
+                icon.save(stream,format='PNG')
+                asset['cutout']=stream.getvalue()
+            payload=asset['cutout']
+        elif 'component' in asset:
             # Repeated miniature artwork need not embed the full master on every occurrence.
             from PIL import Image
             import io
@@ -310,6 +420,9 @@ class Plate:
             payload=cache[dims]
         else:payload=asset['path'].read_bytes()
         url='data:image/png;base64,'+base64.b64encode(payload).decode('ascii')
+        if getattr(self,'photo_mount',False):
+            self.relief(u,v,a,b,1,'#899FA5')
+            self.rect(u-.2,v-.2,a+.4,b+.4,'#FFFFFF','#899FA5',.5)
         for root in self.parents[:2]:
             ET.SubElement(root,'image',{'x':str(u),'y':str(v),'width':str(a),'height':str(b),
                 'data-concept':asset['name'],'{http://www.w3.org/1999/xlink}href':url})
@@ -348,6 +461,32 @@ class Plate:
             base=str(dest)+mode
             if mode!='.ink': Path(base+'.svg').write_bytes(blob)
             if not mode: continue
+            if mode=='.outline' and getattr(self,'print_mounts',None):
+                # Flatten only the PDF image slots. The SVG and source retain alpha.
+                # Reuse the scene compositor with the actual enclosing solid ink.
+                from .canvas_engine import _flatten_rgba_images_for_pdf
+                from types import SimpleNamespace
+                copy=ET.fromstring(blob)
+                mounts=iter(self.print_mounts)
+                entries,inks={},{}
+                for group in copy.iter():
+                    for child in group:
+                        if child.tag.rsplit('}',1)[-1]!='image':continue
+                        material,fill=next(mounts)
+                        if material!=child.get('data-concept') or not fill.startswith('#'):
+                            raise ValueError('Expected solid field for '+material)
+                        name='print_mount_'+str(len(entries))
+                        group.set('id',name)
+                        entries[name]={'parent':name+'_paper'}
+                        inks[name+'_paper']=fill
+                        child.set('href',child.attrib.pop('{http://www.w3.org/1999/xlink}href'))
+                if next(mounts,None):raise ValueError('Unplaced print layer')
+                flat=_flatten_rgba_images_for_pdf(ET.tostring(copy),SimpleNamespace(entries=entries,frame_fills=inks))
+                copy=ET.fromstring(flat)
+                for child in copy.iter():
+                    if child.tag.rsplit('}',1)[-1]=='image':
+                        child.set('{http://www.w3.org/1999/xlink}href',child.attrib.pop('href'))
+                blob=ET.tostring(copy)
             with fitz.open(stream=blob,filetype='svg') as doc:
                 if mode=='.outline':
                     with fitz.open(stream=doc.convert_to_pdf(),filetype='pdf') as pdf:

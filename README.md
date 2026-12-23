@@ -1,6 +1,6 @@
 # Agent for Paper
 
-**[v3.51.1-harness 正式版](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.51.1)** · [安装与升级](#第一次安装) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
+**[v3.65.0-harness 正式版](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.65.0)** · [安装与升级](#第一次安装) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
 
 把论文中的问题、方法与数据做成可编辑科研图。适合需要讲清方法、重画统计图，或在没有 LaTeX 源码时为 PDF 补图的作者。保留原论文语言。默认只做获准的图稿，正文、图注和排版调整需单独授权。
 
@@ -8,13 +8,31 @@
 
 ## 快速开始
 
-[下载固定版完整源码](https://github.com/blackvccat/agent_for_paper/archive/refs/tags/v3.51.1.zip) 或按[安装步骤](#第一次安装)获取发行目录。保留隐藏目录、字体、图形引擎和工作流。安装后在新的论文目录调用 `paper-figure-workflow`。
+[下载固定版完整源码](https://github.com/blackvccat/agent_for_paper/archive/refs/tags/v3.65.0.zip) 或按[安装步骤](#第一次安装)获取发行目录。保留隐藏目录、字体、图形引擎和工作流。安装后在新的论文目录调用 `paper-figure-workflow`。
 
 > 请阅读当前目录中的论文，按论文版心自主设计一张方法图和一张结果图。先画出关键操作和定量对比，再组合、检查并交付可编辑校样。没有完成两位读者的独立审阅前保留为草稿。
 
 普通调用使用 `figures` 工作台。宿主承担阅读、设计、观察与修订。只有宿主提供获准的图像工具时，才能生成非证据插画。缺少该能力时使用原生矢量并说明区别。科学数据、文字和连接关系由本地工具绘制。仓库不含用户论文、私人素材或模型账号。
 
 同一份稿源和素材可以复绘。另选论文重新设计时，作品仍需在实际印刷尺寸下审阅。跨设备交接须保留所选版本、工作台目录、原始素材与对应论文，并遵守材料授权。
+
+## v3.65 多向构思、八维双审与分层插画
+
+每个方法模块先探索不同视觉表达。references 提示同类范式与跨主题关系，visual_plan 记录三种构思的取舍，工作台核对实印框和插画落点。
+
+[方法图设计和评分规范](paper-figure-workflow/references/method-quality.md)新增内部逻辑链路思维框、科研符号和编解码图形规则。工作台检查真实子框连线以及最终缩放后的最大字号。两位读者分别按八个维度评分，每位读者每项最低合格分为 8/10。外部读者可用 figures check-scores 复查，正式签发仍需完整双审。
+
+普通方法图由作者依据论文机制自主构图。采用青玉绿与雾蓝紫印刷色，非证据插画由宿主内置工具从本次匿名描述生成。见[普通工作台](paper-figure-workflow/references/ordinary.md)。
+
+把研究问题落在真实任务和局部操作里。用 thread 将不同框内共同回答一个问题的原生标签联排，逐步读图先在实稿中同时点亮这些依据，再逐条看动作。
+
+在父框内用真实子框端口连接局部状态和操作。阅读预览会跟进局部变换，印刷稿只保留必要用字。见[框内讲解](paper-figure-workflow/references/ordinary.md#框内讲解)。
+
+画布支持按论文数学字体在同一行混排文字与原生公式。模块选词时即可按印刷字号测宽，编辑稿保留公式源码。数学混排需要 LuaLaTeX。
+
+框内的科学图形和可替换插画可分别设计。工作台按模块记录适合生成的外观，把同一篇的素材合并为匿名请求。具备内置生图能力的宿主负责调用、看图和合成。字体、条件、端口、数据和连线始终由矢量层绘制。无生图工具时可查看原生稿。见[分层制作](paper-figure-workflow/references/ordinary.md#同一物件的科学层和插画层)。
+
+本版新增 ACL 字体与实印字号、按机制检索公开原图、同源图例与梯形端口。工作台先读本地论文，再以多种类别和关键关系寻找可借鉴的表达。每个模块独立检索并追踪进出信号，字宽在构思时按原稿测量，局部绘制保持外围端口。离线内置 63 条公开案例观察（含本次整理的 20 篇论文与 31 个 NNTikZ 图例），仅分发观察与来源，另可选择更新 [FigureForge](https://github.com/qwdwqfwq/topconf-paper-figure-gallery) 的公开索引。只有显式 --refresh 才会从该图库下载元数据，普通检索不外传论文。参见[操作说明](paper-figure-workflow/references/ordinary.md)和[会议排版](paper-figure-workflow/references/typography.md)。
 
 ## v3.51 从构思到印刷共用一套画法
 
@@ -105,18 +123,18 @@ python3 paper.py figures review --source paper.pdf --desk new-study --edition ID
 
 ## 第一次安装
 
-以下命令安装 v3.51.1。插件内部版本号为 `3.51.1-harness`。
+以下命令安装 v3.65.0。插件内部版本号为 `3.65.0-harness`。
 
 适用于能读写本地文件和执行命令的 Agent。推荐 Python 3.12、Git 和一份只含发行代码的目录。以下为 macOS / Linux 终端命令。可以直接下载上方标签的完整源码包，解压后从第二步开始。请勿只下载 SKILL.md。
 
 ### 1. 获取固定版本
 
 ```sh
-git clone --branch v3.51.1 --depth 1 https://github.com/blackvccat/agent_for_paper.git agent-for-paper-v3511
-cd agent-for-paper-v3511
+git clone --branch v3.65.0 --depth 1 https://github.com/blackvccat/agent_for_paper.git agent-for-paper-v3650
+cd agent-for-paper-v3650
 ```
 
-解压 ZIP 时请保留隐藏目录和 UTF-8 文件名。若系统解压工具提示字符编码错误，请在新目录运行 `python3 -m zipfile -e agent_for_paper-3.51.1.zip ./unpacked`，按实际文件名替换，进入含 `paper.py` 和 `入口核验.json` 的目录。
+解压 ZIP 时请保留隐藏目录和 UTF-8 文件名。若系统解压工具提示字符编码错误，请在新目录运行 `python3 -m zipfile -e agent_for_paper-3.65.0.zip ./unpacked`，按实际文件名替换，进入含 `paper.py` 和 `入口核验.json` 的目录。
 
 ### 2. 检查文件并创建独立环境
 
@@ -126,7 +144,7 @@ python3 paper.py setup
 python3 paper.py doctor --summary
 ```
 
-确认版本为 `3.51.1-harness`，状态为 `pass`。首次 setup 通过 pip 下载依赖，在用户目录创建独立环境，不需要 sudo，也不修改系统 Python。以后在同一账户下用 `python3 paper.py`，不必激活环境。离线可使用 `python3 paper.py setup --wheelhouse /path/to/wheels`，目录要包含当前系统、架构和 Python 版本的全部依赖包。已有兼容环境可以跳过 setup，设置 `PAPER_FIGURE_PYTHON` 指向解释器的绝对路径。
+确认版本为 `3.65.0-harness`，状态为 `pass`。首次 setup 通过 pip 下载依赖，在用户目录创建独立环境，不需要 sudo，也不修改系统 Python。以后在同一账户下用 `python3 paper.py`，不必激活环境。离线可使用 `python3 paper.py setup --wheelhouse /path/to/wheels`，目录要包含当前系统、架构和 Python 版本的全部依赖包。已有兼容环境可以跳过 setup，设置 `PAPER_FIGURE_PYTHON` 指向解释器的绝对路径。
 
 ### 3. 选择一个入口
 
@@ -164,7 +182,7 @@ gemini skills list
 也可直接从仓库安装扩展。两种方式只选一种，Python 依赖仍需按第二步配置。
 
 ```sh
-gemini extensions install https://github.com/blackvccat/agent_for_paper --ref v3.51.1
+gemini extensions install https://github.com/blackvccat/agent_for_paper --ref v3.65.0
 ```
 
 在论文所在目录运行 `gemini`，用 `/skills list` 确认存在 `paper-figure-workflow`。可直接输入「使用 paper-figure-workflow 阅读本目录 paper.pdf，先给出核心操作和证据，再画可编辑的方法图试稿，暂不回填。」首次使用时按提示确认技能和本地文件访问。扩展可用 `gemini extensions uninstall agent-for-paper` 卸载。

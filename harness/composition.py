@@ -114,16 +114,27 @@ def print_choices(layout,size,smallest,body,options=None):
     choices=[]
     widths=[('column',min(c['width_pt'] for c in cols))] if cols else []
     if len(cols)>1:widths.append(('spread',layout['width_pt']))
+    # An approved reflow can differ from the original nominal column width.
+    # A fixed slot is a measurement, not an invitation to enlarge the artwork.
+    slot=cfg.get('slot_pt')
+    if slot:
+        available=slot[1]
+        mode='spread' if len(cols)>1 and slot[0]>max(c['width_pt'] for c in cols)+1 else 'column'
+        widths=[(mode,slot[0])]
     for mode,width in widths:
-        scale=min(width/w,1.05)
+        scale=min(width/w,available/h) if slot else min(width/w,1.05)
+        largest=cfg.get('largest_pt')
+        within=largest is None or largest*scale<body
         pt=round(smallest*scale,2) if smallest else None
         y=round(h*scale,3)
         choices.append(dict(mode=mode,width_pt=round(w*scale,3),height_pt=y,
                             printed_pt=pt,usable=bool(available and y<=available and
-                            (pt is None or pt>=minimum)),scale=round(scale,5)))
+                            (pt is None or pt>=minimum) and within),scale=round(scale,5)))
+        if largest is not None:
+            choices[-1].update(largest_printed_pt=largest*scale,below_body=within)
     order=choices if cfg.get('role','main')=='detail' else choices[::-1]
     chosen=next((c for c in order if c['usable'] and
-                 (c['mode']=='column' or c['width_pt']>=layout['width_pt']*.92)),None)
+                 (slot or c['mode']=='column' or c['width_pt']>=layout['width_pt']*.92)),None)
     return dict(available_pt=available,minimum_pt=minimum,options=choices,
                 recommend=chosen['mode'] if chosen else 'recompose',placement='proof only')
 
@@ -346,7 +357,10 @@ def inks(path):
 
 def command(args):
     if args.command == "plan-layout":
-        return measure(args.source,args.page,args.height,args.kind)
+        from .method_quality import STRUCTURE_CHECKS
+        plan=measure(args.source,args.page,args.height,args.kind)
+        plan['method_layout_checks']=dict(STRUCTURE_CHECKS)
+        return plan
     need(args.csv or args.svg, "Supply a data table or a plate")
     out = {"status":"pass"}
     if args.order:

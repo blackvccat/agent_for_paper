@@ -506,4 +506,10 @@ def validate_bundle(scene, figure, reviewer, checks, semantic_review=None, visua
         if "beautification" not in results:
             _connector_readback(scene, figure, visual, base)
         results["art_direction"] = validate_art_review(scene, visual_review)
+    if read(scene).get("scientific_contract", {}).get("version") == 2:
+        from .method_quality import score_gaps
+        for path in (semantic_review, visual_review):
+            if path:
+                gaps = score_gaps(read(path).get("scores"))
+                need(not gaps, "Method quality: "+" | ".join(gaps))
     return {"status": "pass", "checks": results}

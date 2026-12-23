@@ -13,7 +13,7 @@ from tempfile import NamedTemporaryFile
 
 from PIL import Image
 
-from .asset_policy import CONCEPTS, bound_assets, scene_slots
+from .asset_policy import icon_treatment, CONCEPTS, bound_assets, scene_slots
 from .review_contracts import nodes, read
 from .themes import load_theme
 
@@ -115,10 +115,6 @@ def extract_asset_slots(scene_path, out_path=None):
     theme = load_theme(theme_name)
     palette = {**theme["palette"], **spec.get("palette", {})}
     icon_style_cfg = theme.get("icon_style", {})
-    default_style = icon_style_cfg.get(
-        "style_prompt",
-        "clean flat 2D academic editorial glyph, crisp uniform linework, matte low-saturation solid fills, restrained corners",
-    )
     forbidden = icon_style_cfg.get(
         "forbidden",
         "NO gradients, NO 3D bevels, NO glossy highlights, NO drop shadows, NO bounding frame/card, NO cute cartoon mascots, STRICTLY ZERO text/letters/numbers/watermarks",
@@ -144,7 +140,9 @@ def extract_asset_slots(scene_path, out_path=None):
             isinstance(c, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c) for c in slot_palette
         ):
             raise ValueError("Concept palette must contain hex colors")
-        style = meta.get("style", default_style)
+        style = icon_treatment(inks=slot_palette)
+        if icon_style_cfg.get("grayscale_required"):
+            style += " Retain legibility in grayscale/B&W print."
         subject = str(meta["semantic_subject"]).strip()
         target_dpi = int(meta.get("target_dpi", 600))
         min_w_px = max(512, math.ceil(w_pt / 72.0 * target_dpi))
@@ -154,7 +152,6 @@ def extract_asset_slots(scene_path, out_path=None):
             f"Create a single isolated conceptual {motif} ({venue_label}) representing: {subject}. "
             f"Use symbolic geometry only. Exclude realistic imagery, measured values, axes and scientific claims. "
             f"Visual style: {style}. "
-            f"Color palette strictly limited to matte flat solid fills from: {', '.join(slot_palette)}. "
             f"Composition: centered single geometric {motif} filling ~80% of the frame with clean margin, "
             f"aspect ratio approximately {w_pt:.1f}:{h_pt:.1f}, crisp legibility at {min(w_pt, h_pt):.1f}pt print size. "
             f"Hard constraints: PURE SOLID WHITE (#FFFFFF) background edge-to-edge; {forbidden}."
