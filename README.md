@@ -40,6 +40,10 @@ python3 paper.py install-skill "$HOME/.agents/skills"
 
 安装到当前系统用户的 Codex 本地发现目录，已存在同名目录时停止，不覆盖。新机器还需具备本项目的运行依赖。切换账号不会转移论文文件、网盘权限或任务上下文。项目版在当前目录使用仓库内的 paper.py，便携版使用随包附带的 .runtime，不依赖用户的电脑路径。
 
+## 本地扩展 · 先拟任务，按图验收
+
+使用当前目录的 paper.py。新建方法图先从原文写逐线计划并生成 task_prompt，所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
+
 ## 本地扩展 · 几何锚点与凸版层次
 
 [完整绘图提示词与复绘说明](paper-figure-workflow/references/anchors.md) · [四份可复用空白布局](paper-figure-workflow/templates/anchors)
@@ -153,7 +157,7 @@ python3 paper.py figures review --source paper.pdf --desk new-study --edition ID
 
 ## 直接修改图中的线和字
 
-本地扩展默认附带 PowerPoint 文件。新制或修订的整体布局在 study 生成可编辑校样，在 paint 生成按图号命名的 PPTX、SVG、PDF 和 PNG。核心操作卡的纸边、正面、亮线分别可调。跨卡连接线保留原生线端，移动卡片后请核对线端。可在[制作说明](paper-figure-workflow/references/editable-figures.md)查看自动提示词、兼容性和旧图转换办法。论文纸面尺寸仍以 PDF 为准。
+本地扩展默认附带 PowerPoint 文件。新制或修订的整体布局在 study 生成可编辑校样，在 paint 生成按图号命名的 PPTX、SVG、PDF 和 PNG。全部语义卡的纸边、正面、亮线分别可调。跨卡连接线保留原生线端，移动卡片后请核对线端。可在[制作说明](paper-figure-workflow/references/editable-figures.md)查看自动提示词、兼容性和旧图转换办法。论文纸面尺寸仍以 PDF 为准。
 
 ## 第一次安装
 

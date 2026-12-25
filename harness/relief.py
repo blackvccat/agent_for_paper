@@ -196,12 +196,67 @@ def face(base, ink, area):
     return min(options)[1]
 
 
+@lru_cache(maxsize=4096)
+def plate_face(base, ink, area, stage=False):
+    """Separate tint strength from lightness. Never colour a metric or a pixel here.
+
+    Preserve the seed's hue using channel offsets. A bounded RGB span avoids
+    greying large cards and over-inking small ones. Solve for a neutral offset
+    in encoded sRGB at a fixed linear-light luminance, then quantize locally.
+    """
+    need(isfinite(area) and area > 0, 'Invalid area for relief')
+    floor = 4.5*(luminance(ink)+.05)-.05
+    need(floor < .98, 'Choose darker text ink')
+    size = area/(area+5600)
+    target = (.844+.091*size if stage else .586+.208*size)
+    target = max(target, floor+.004)
+    seed = rgb(base)
+    span = max(seed)-min(seed)
+    saturation = (11.-3.*size if stage else 32.-13.*size)/255
+    # Do not turn a neutral stock or near-neutral tint into an accent.
+    amount = min(3.0, saturation/span) if span else 0
+    offsets = [(x-min(seed))*amount for x in seed]
+    lo, hi = 0., 1.
+    for _ in range(16):
+        mid = (lo+hi)*.5
+        if luminance(hexcolor(mid+x for x in offsets)) < target:
+            lo = mid
+        else:
+            hi = mid
+    nominal = [min(255, round((hi+x)*255)) for x in offsets]
+    variants = []
+    for dr in range(-2, 3):
+        for dg in range(-1, 2):
+            for db in range(-2, 3):
+                shifts = (dr, dg, db)
+                c = hexcolor((q+d)/255 for q,d in zip(nominal, shifts))
+                if contrast(ink,c) >= 4.5:
+                    penalty = abs(luminance(c)-target)+.00012*sum(map(abs,shifts))
+                    variants.append((penalty, c))
+    need(variants, 'Relief contrast below 4.5:1')
+    return min(variants)[1]
+
+
+def plate_ink(seed):
+    """Darken a light structural keyline within its hue family, never a data swatch."""
+    if luminance(seed) <= .042:
+        return seed
+    a, b = .0, 1.
+    for _ in range(12):
+        mid = (a+b)*.5
+        if luminance(hexcolor(v*mid for v in rgb(seed))) <= .042:
+            a = mid
+        else:
+            b = mid
+    return hexcolor(v*a for v in rgb(seed))
+
+
 def card_surface(score, name, level, bounds, contour):
     """Editable print layers, back to front. Ports always refer to the front face.
 
     A short coloured edge and a fainter contact footprint model paper thickness.
-    Use no blur, gradient or off-slide duplicate. Stages and supporting groups stay
-    flat. A directional silhouette keeps its authored edge instead of a box.
+    Use no blur, gradient or off-slide duplicate. Paper-2 raises supporting cards
+    as well as main operations. A stage is the stock beneath the cards.
     """
     p = score.p
     taper, paper, ink, weight, dash, cut, radius = contour
@@ -216,7 +271,13 @@ def card_surface(score, name, level, bounds, contour):
     right = min(score.area[0], p.w-p.dx) - x - w
     below = min(score.area[1], p.h-p.dy) - y - h
     scale = min(1., w/22, h/22, (right-.35)/1.46, (below-.35)/2.52)
-    raised = level == 'L2' and scale >= .6 and not (cut or taper or dash)
+    modern = score.card_depth == 2
+    if modern:
+        depth['version'] = 2
+        scale = min(1., w/19, h/19, (right-.17)/1.46, (below-.17)/2.52)
+    raised = (level == 'L2' or (modern and level == 'L3')) and scale >= (.2 if modern else .6)
+    if not modern:
+        raised = raised and not (cut or taper or dash)
     with p.group(group):
         for parent in p.parents:
             parent.set('data-level', level)
@@ -226,17 +287,29 @@ def card_surface(score, name, level, bounds, contour):
             depth.update(layers=['contact', 'edge', 'face', 'light'],
                          contact=shade(.12), edge=shade(.43), light='#FFFFFF',
                          dx_pt=round(1.46*scale,3), dy_pt=round(2.52*scale,3))
+            if modern:
+                strength = 1. if level == 'L2' else .84
+                depth.update(contact=shade(.18), edge=shade(.46 if level=='L2' else .39),
+                             dx_pt=round(1.46*scale*strength,3), dy_pt=round(2.52*scale*strength,3))
             for layer, ratio in (('contact',1.), ('edge',.71)):
-                p.rect(x+depth['dx_pt']*ratio, y+depth['dy_pt']*ratio,
-                       w, h, depth[layer], None, 0, radius)
+                translated = type(bounds)(x+depth['dx_pt']*ratio, y+depth['dy_pt']*ratio, w, h)
+                score.outline(translated, taper, depth[layer], None, 0, None, cut, radius)
         score.outline(bounds, *contour)
         if raised:
             # The single inset glint follows the upper-left corner, never
             # encircles the card or enters the connector registry.
             u, v = x+1., y+1.
             r = max(0., radius-1.)
-            p.path(f'M{u} {y+h-2.8} V{v+r} Q{u} {v} {u+r} {v} H{x+w-2.8}',
-                   None, depth['light'], .72)
+            if taper or cut:
+                # Inset on the actual polygon, including its non-square top edge.
+                corners = (bounds.corners(taper) if taper else
+                           [(x+cut,y),(x+w-cut,y),(x+w,y+cut),(x+w,y+h-cut),
+                            (x+w-cut,y+h),(x+cut,y+h),(x,y+h-cut),(x,y+cut)])
+                inset = [(u+(a-x)*(1-2/w),v+(b-y)*(1-2/h)) for a,b in corners]
+                path = 'M'+' L'.join(f'{a} {b}' for a,b in inset[-(2 if cut else 1):]+inset[:2])
+            else:
+                path = f'M{u} {y+h-2.8} V{v+r} Q{u} {v} {u+r} {v} H{x+w-2.8}'
+            p.path(path, None, depth['light'], .72)
         for parent in p.parents:
             need(len(parent)==len(depth['layers']), 'Unexpected relief layer count')
             for node, layer in zip(parent,depth['layers']):
@@ -246,6 +319,7 @@ def card_surface(score, name, level, bounds, contour):
 
 def audit(scopes, ink):
     rows = []
+    modern = any(s.get('card_surface',{}).get('version')==2 for s in scopes.values())
     for key, slot in scopes.items():
         if 'pigment' not in slot:
             continue
@@ -253,10 +327,13 @@ def audit(scopes, ink):
         color = slot['fill']
         rows.append(dict(frame=key, area_pt2=area, original=slot['pigment'], fill=color,
                          luminance=round(luminance(color), 6), contrast=round(contrast(ink, color), 4)))
+        if modern:
+            rows[-1].update(stage=slot['level']=='L1',
+                            rgb_span=round((max(rgb(color))-min(rgb(color)))*255))
     rows.sort(key=lambda row: (row['area_pt2'], row['frame']))
     # A tolerance below one sRGB step is for nearly identical frame sizes.
     inversions = [[a['frame'], b['frame']] for i, a in enumerate(rows) for b in rows[i+1:]
-                  if a['area_pt2'] < b['area_pt2'] and a['luminance'] > b['luminance']+.002]
+                  if a.get('stage')==b.get('stage') and a['area_pt2'] < b['area_pt2'] and a['luminance'] > b['luminance']+.002]
     need(not inversions, 'Larger relief faces must be lighter: '+str(inversions))
     need(all(r['contrast'] >= 4.5 for r in rows), 'Relief text contrast below 4.5:1')
     report = dict(version=1, frames=rows, inversions=inversions, tolerance=.002)
@@ -266,11 +343,16 @@ def audit(scopes, ink):
         for k, depth in depths.items():
             if depth['layers'] == ['face']:
                 continue
-            need(scopes[k]['level']=='L2' and depth['layers']==['contact','edge','face','light'],
-                 'Reserve the raised edge for the main operation')
+            need(scopes[k]['level'] in (('L2','L3') if modern else ('L2',)) and depth['layers']==['contact','edge','face','light'],
+                 'Unexpected raised card or missing layer')
             need(luminance(depth['edge']) < luminance(depth['contact']) <
                  luminance(scopes[k]['fill']) < luminance(depth['light']),
                  'Check paper edge and highlight contrast')
             raised.append(k)
         report['card_depth'] = dict(version=1, raised=raised, surfaces=len(depths))
+        if modern:
+            cards = sorted(k for k in depths if scopes[k]['level']!='L1')
+            report['card_depth'].update(version=2, cards=len(cards),
+                                        flat_cards=sorted(set(cards)-set(raised)))
+            report.update(version=2, curve='paper-2', ink=ink)
     return report

@@ -27,6 +27,10 @@ def render(settings, reading, brief):
     need(isinstance(brief, dict), 'brief must be an object')
     mode = brief.get('mode', 'draw')
     need(isinstance(mode, str) and mode in MODES, 'Unsupported figure task mode')
+    if 'route_plan' in brief:
+        need(isinstance(brief['route_plan'], list) and
+             all(isinstance(x, str) and x.strip() for x in brief['route_plan']),
+             'Each route_plan entry must describe one intended transfer')
     profile = reading['profile']
     style, layout = settings['style'], settings.get('layout', {})
     figure = reading['figure']
@@ -64,9 +68,19 @@ def render(settings, reading, brief):
     if mode in ('draw', 'revise'):
         lines.append('核对原式和实际分支，重复同一物件时只修改变化的部分。优先用本稿锚点，保留色卡，'
                      '大底浅、小面深，图中数据颜色保持原义。按实印尺寸做灰度和去字检查。')
+        lines.extend(['', '## 先规划逻辑和线路', '',
+                      '从每个出口倒推。逐条记录起点、传递量、条件、终点和原文页码。单独标出保持不变的量、'
+                      '并行输入、拒绝出口和禁止的连接。按真实依赖安排阅读顺序，主路径对齐端口走短直线，'
+                      '旁路走外沿，判断出口紧跟条件。穿卡、压字、交叉、重叠或无必要的折返先改布局。'
+                      '若旧几何阻碍本次改线，沿旧锚点另建子版并检查变更表。不要覆写旧锁。'])
+        if brief.get('route_plan'):
+            lines.extend(['', '### 本图路线与禁止路径', '',
+                          *['- '+_quote(row) for row in brief['route_plan']]])
         lines.extend(['', '## 凸版卡片与可编辑源文件', '',
-                      '阶段底色最浅。仅核心操作卡叠加浅接触影、同色短底托、深描边和左上内沿亮线。'
-                      '次级分组用细线。保持前面板端口，空间不足时先减薄底托，避免装饰与信号争抢视线。'])
+                      '按 paper-2 分层。阶段底色最浅。所有语义卡片都要有厚度，包括输入、辅助、判断和结果。'
+                      '卡片依次叠加浅接触影、短同色纸边、深描边正面、左上内沿亮线。核心卡略重。'
+                      '调节结构底的明度和彩度，保持原色相。背景、细格和数据标记不加投影。'
+                      '先在灰度和去字稿中逐一确认主路径、旁路和例外出口，再看全彩实印稿。'])
     if mode in ('draw', 'revise', 'plot'):
         lines.extend(['', '交付同源可编辑 SVG、矢量 PDF、PNG 和 PPTX。卡片分组，文字保持可编辑。'
                       '跨卡直线、折线和箭头使用独立的原生连接符。禁止整图贴片。'
@@ -88,3 +102,28 @@ def save_brief(desk, settings, reading, brief):
         need(path.read_text(encoding='utf8') == body,
              'Generated brief changed locally; preserve edits separately before regenerating')
     return str(path)
+
+
+def bind_prompts(desk, data):
+    """Pin this reading's exact brief without machine-specific paths or private text."""
+    pinned = {}
+    for name in _figure_names(data):
+        ref = desk/'references'/(name+'.json')
+        if not ref.is_file():
+            continue  # archived studies and independently authored plates
+        key = json.loads(ref.read_text(encoding='utf8')).get('task_prompt_sha256')
+        if key is None:
+            continue  # pre-brief desk
+        need(isinstance(key, str) and re.fullmatch('[0-9a-f]{64}', key), 'Invalid prompt digest')
+        path = desk/'prompts'/(name+'-'+key[:16]+'.md')
+        need(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==key,
+             'Missing or changed task prompt for '+name+'. Revisit figures references before composing.')
+        pinned[name] = key
+    if pinned:
+        data['task_prompt_sha256'] = pinned
+
+
+def _figure_names(data):
+    for name in data['figures']:
+        need(re.fullmatch(r'[A-Za-z0-9_-]+', name), 'Invalid prompt figure key')
+        yield name

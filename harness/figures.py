@@ -18,6 +18,7 @@ def add_parser(commands):
     p=commands.add_parser('figures', help='Start a multi-figure design desk or request independent draft readers')
     p.add_argument('action',choices=['start','anchor','scaffold','references','issue','direct','mount','study','revise','paint','fit','review','recheck','check-scores'])
     p.add_argument('--venue',choices=('auto','acl','generic'),default='auto')
+    p.add_argument('--match',type=Path,help='Compare a new study with a saved replay.json')
     p.add_argument('--anchor',type=Path,help='Pinned method geometry for study, scaffold, or an explicit anchor fork')
     p.add_argument('--catalog',type=Path,help='Local copy of FigureForge figures.json, metadata only')
     p.add_argument('--refresh',action='store_true',help='Refresh public FigureForge metadata. No manuscript query sent')
@@ -300,6 +301,8 @@ def recheck(source,images,out,caller=None,methods=None):
 
 def command(a):
     from . import plates
+    match=getattr(a,'match',None)
+    need(not match or a.action=='study', 'Use --match with figures study')
     anchor=getattr(a,'anchor',None)
     need(not anchor or a.action in ('anchor','study','scaffold','revise'), 'Use --anchor with anchor, study, revise or scaffold')
     if a.action in ('anchor','scaffold'):
@@ -363,7 +366,8 @@ def command(a):
     if a.action in ('study','paint'):
         need(a.spec and a.spec.is_file(),'Supply --spec JSON')
         if a.action=='study':
-            return plates.studies(a.desk,a.spec,anchor=read(anchor) if anchor else None)
+            return plates.studies(a.desk,a.spec,anchor=read(anchor) if anchor else None,
+                                  match=read(match) if match else None)
         return plates.paint(a.desk,a.spec)
     if a.action=='fit':
         from .composition import fit_sources, compare_proofs

@@ -166,7 +166,7 @@ class Score:
         if self.academic is not None:
             self.relief=bool(data.get('relief_version')==1 and self.academic.get('layered_cards')
                              and self.academic.get('relief',True))
-            self.card_depth=self.relief and data.get('card_depth_version')==1
+            self.card_depth=data.get('card_depth_version',0) if self.relief else 0
             self.p.round_caps=self.academic.get('round_caps',False)
             self.p.icon_cutout=self.academic.get('cutout',False)
             self.p.photo_mount=self.academic.get('depth',True) and not self.p.icon_cutout
@@ -178,6 +178,9 @@ class Score:
                 need(all(re.fullmatch(r'#[A-F0-9]{6}',v) for v in colors),'Expected exact RGB swatches')
                 need(set(override.values())<=colors and set(self.academic['card_fills'].values())<=colors,'Unknown swatch')
                 self.swatches={**self.swatches,**override}
+            if self.card_depth==2:
+                from .relief import plate_ink
+                self.swatches=dict(self.swatches,ink=plate_ink(self.swatches['ink']))
             self.ink=self.p.ink=self.swatches['ink']
             if self.remap:
                 self.p.stock=dict(paper='#FFFFFF',focus=self.swatches['rose.line'],
@@ -352,9 +355,10 @@ class Score:
                     paper = self.swatches['sky.outer' if group else 'sky.core']
                 need(paper.upper() != '#FFFFFF', 'Layered method cards require a tinted face')
                 if self.relief:
-                    from .relief import face
+                    from .relief import face, plate_face
                     pigment=paper
-                    paper=face(pigment,ink,w*h)
+                    paper=(plate_face(pigment,ink,w*h,group) if self.card_depth==2
+                           else face(pigment,ink,w*h))
                 if self.academic.get('card_inks'):
                     from .scientific_color import contrast
                     need(contrast(ink,paper)>=4.5,'Method card text contrast below 4.5:1')
@@ -387,6 +391,9 @@ class Score:
             else:
                 ink,weight,dash=self.ink,1.06 if self.card_depth else .94,None
             style['radius']=4.5 if group else 1.65 if secondary else 2.5 if self.card_depth else 2
+            if self.card_depth==2 and not group:
+                ink,weight,dash=self.ink,(.91 if secondary else 1.14),None
+                style['radius']=2.65 if secondary else 3.1
         contour=(taper,paper,ink,weight,dash,cut,style.get('radius',3))
         self.contours[self.prefix+key]=contour
         if self.card_depth:
@@ -1448,12 +1455,18 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
                 mapping=graph.get('primitive_map')
                 if data.get('hybrid_version') and mapping:
                     from .hybrid import route_frames
-                    routes,missing=route_frames(mapping,{a['material'] for a in score.illustrations})
-                    roles['method_quality']['hybrid_routes']=routes
+                    hybrid_routes,missing=route_frames(mapping,{a['material'] for a in score.illustrations})
+                    roles['method_quality']['hybrid_routes']=hybrid_routes
                     issues.extend(missing)
                 issues.extend(primitive_gaps(mapping,frames))
                 roles['method_quality']['primitive_map']=mapping
             roles['method_quality']['frames'] = frames
+            roles['method_quality']['gaps'].extend(issues)
+    if score.card_depth==2 and score.frames:
+        from .route_audit import report
+        issues=report(score,roles,routes,data.get('task_prompt_sha256',{}).get(name))
+        roles['reviewer']['routing']['issues']=issues
+        if 'method_quality' in roles:
             roles['method_quality']['gaps'].extend(issues)
     if score.p.method:
         label_routes(score)
@@ -1850,7 +1863,7 @@ def art_overview(desk,target,data,views):
                 optional=list(prompts))
 
 
-def studies(desk,spec,edition=None,*,draft=None,anchor=None):
+def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
     """Build a physical catalog of actual, relocatable relations before page design."""
     settings=book(desk)
     from .concept_art import palette_assets, component
@@ -1967,8 +1980,10 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None):
         method_style(data,data['figures'] if data.get('method') else data.get('directed',[]))
     if any((v or {}).get('layered_cards') for v in data.get('academic',{}).values()):
         data['relief_version']=1
-        data['relief_curve']='paper-1'
-        data['card_depth_version']=1
+        data['relief_curve']='paper-2'
+        data['card_depth_version']=2
+        from .figure_brief import bind_prompts
+        bind_prompts(desk,data)
     if anchor is not None:
         from .relief import bind,changes
         bind(data,anchor)
@@ -2083,6 +2098,22 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None):
         result['editorial']=str(target/'editorial.json')
         from .method_quality import review_gaps
         result['method_gaps']={k:review_gaps(v) for k,v in notes.items() if 'method_quality' in v}
+        for k,v in notes.items():
+            if 'routing' in v['reviewer']:
+                routing=v['reviewer']['routing']
+                result.setdefault('routing',{})[k]={field:routing[field] for field in
+                    ('straight','bends','warnings','issues','visual_sha256')}
+        if result.get('routing'):
+            from .route_audit import compare, replay_record
+            record=replay_record(notes,settings['source'],target)
+            if match is not None:
+                compare(match, record)
+                result['matched']=True
+            if (target/'replay.json').is_file():
+                compare(read(target/'replay.json'),record)
+            else:
+                store(target/'replay.json',record)
+            result['replay']=str(target/'replay.json')
         result['fit']={k:v['copyeditor']['fit']['recommend'] for k,v in notes.items()
                        if 'fit' in v['copyeditor']}
         result['proofs']=[str(target/('proof-'+key+'.png')) for key in layout]
@@ -2090,6 +2121,7 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None):
         result['walks']=[str(target/('proof-'+k+'.walk.html')) for k,v in notes.items()
                          if v['reviewer'].get('walk')]
         result['next']='Read the print, details, grayscale, ink and route proofs. Refine the drawing before committing with paint --study '+target.name
+    need(match is None or result.get('matched'), 'Replay requires a composed layered method figure')
     result['overview']=art_overview(desk,target,data,views)
     if data.get('hybrid_version'):
         result['hybrid']=dict(native='text, math, dimensions, frames, ports, matrices and operators',
@@ -2164,6 +2196,9 @@ def paint(desk,spec):
         if data.get('frame_review_version') == 1 and 'method_quality' in notes[name]:
             issues=notes[name]['method_quality']['gaps']
             need(not issues,'Resolve method artwork before paint: '+' | '.join(issues))
+        routing=notes[name]['reviewer'].get('routing')
+        if routing:
+            need(not routing['issues'],'Resolve before paint: '+' | '.join(routing['issues']))
         scenes[name]=score
     revision=identity(plan)[:16]
     directory=desk/'editions'/revision
@@ -2291,7 +2326,7 @@ def handoff(desk,edition,out):
     obj=read(desk/'studies'/d['study']/'source.json')
     # Return editable intent. The frozen inks travel in source.json and editorial.json.
     store(out/'studies.json',{k:v for k,v in obj['data'].items()
-                              if k not in ('print_profile','frame_version','editable_version','card_depth_version')})
+                              if k not in ('print_profile','frame_version','editable_version','card_depth_version','task_prompt_sha256')})
     store(out/'plates.json',d['source'])
     store(out/'edit.json',{'from':edition,'figures':{}})
     # Preserve the selected composition, not just two unrelated arrays of drawing commands.

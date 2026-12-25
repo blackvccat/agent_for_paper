@@ -35,7 +35,7 @@ _GREEK = dict(zip(
      'mu nu xi pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega '
      'Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega').split(),
     'αβγδϵεζηθϑικλμνξπϖρϱσςτυϕφχψωΓΔΘΛΞΠΣΥΦΨΩ'))
-_ACCENT = {'hat': '\u0302', 'widehat': '\u0302', 'tilde': '\u0303', 'widetilde': '\u0303'}
+_ACCENT = {'bar': '\u0304', 'hat': '\u0302', 'widehat': '\u0302', 'tilde': '\u0303', 'widetilde': '\u0303'}
 _STYLE = {'mathrm', 'mathbf', 'boldsymbol', 'symbf', 'mathit', 'mathsf', 'mathcal', 'operatorname',
           'textrm', 'textnormal', 'textbf', 'text'}
 _OPERATORS = set('lim max min arg sup inf sin cos tan exp log ln det dim Pr'.split())

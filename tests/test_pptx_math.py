@@ -21,6 +21,11 @@ def _svg(latex, count):
 
 
 class TestPptxMath(TestCase):
+    def test_bar_is_an_editable_mean(self):
+        root = _svg(r'\bar a', 2)
+        self.assertEqual(prepare_math(root)['live_math'], 1)
+        self.assertEqual(root[0][0].text, 'ā')
+
     def test_bold_greek_vector(self):
         root = _svg(r'\symbf{\mu}', 1)
         self.assertEqual(prepare_math(root)['live_math'], 1)

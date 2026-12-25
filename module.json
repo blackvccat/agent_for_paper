@@ -18,7 +18,7 @@
     "guide": "paper-figure-workflow/references/editable-figures.md",
     "outputs": ["figures study (composed proof)", "figures paint", "hybrid finish"],
     "reexport": "export-pptx --figure",
-    "card_depth_version": 1,
+    "card_depth_version": 2,
     "required_backends": ["pptx-ooxml"]
   },
   "geometry_anchor": {
@@ -26,7 +26,9 @@
     "template_folder": "paper-figure-workflow/templates/anchors",
     "guide": "paper-figure-workflow/references/anchors.md",
     "actions": ["figures anchor", "figures scaffold", "figures study --anchor", "figures revise --anchor"],
-    "layered_card_curve": "paper-1"
+    "layered_card_curve": "paper-2",
+    "route_audit": "harness/route_audit.py",
+    "replay": "figures study --match replay.json"
   },
   "hybrid_pipeline": {
     "provider": "image_gen",

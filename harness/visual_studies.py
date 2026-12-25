@@ -611,6 +611,7 @@ def references(desk,spec,catalog=None,refresh=False):
     if threads:result['threads']=threads
     from .figure_brief import save_brief
     prompt_path=save_brief(desk,settings,result,spec.get('brief',{}))
+    result['task_prompt_sha256']=hashlib.sha256(Path(prompt_path).read_bytes()).hexdigest()
     save(path,result)
     # Each entry is a design question, not a prescribed pictogram.
     pending={key:part.get('nodes',[]) for key,part in modules.items()
