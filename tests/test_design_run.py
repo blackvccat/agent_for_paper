@@ -1321,6 +1321,7 @@ class CreativeDirectionTest(unittest.TestCase):
         self.assertEqual(len(align_fields({'g':rows},info,300)),2)
         self.assertEqual(rows[1][3:],['sample one of six',10,'#123456'])
         self.assertLess(rows[1][1],rows[2][1])
+        self.assertEqual([row[0] for row in rows], ['r', 't', 't'])
         draw(300,300,{'g':rows},STYLE)
 
     def test_field_reflow_does_not_displace_routes_or_touch_other_art(self):

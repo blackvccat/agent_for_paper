@@ -31,6 +31,14 @@ class Brief(unittest.TestCase):
         self.assertTrue(all(s in text for s in ['X07','只改颜色','449','215','move key','rotate value','5']))
         self.assertFalse(any(s in text for s in ['uncurated suggestion','secret passage','sensitive']))
 
+    def test_grouping_applies_to_all_briefs(self):
+        for mode in ('draw', 'revise', 'review', 'layout', 'plot', 'prompt'):
+            with self.subTest(mode=mode):
+                task=self.make(mode=mode).read_text(encoding='utf8')
+                self.assertIn('禁用装饰性横线和竖线',task)
+                self.assertIn('闭合框',task)
+                self.assertIn('误差棒',task)
+
     def test_scope(self):
         review = self.make(mode='review')
         self.assertNotEqual(review,self.make(mode='prompt'))

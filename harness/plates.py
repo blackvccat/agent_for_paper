@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from PIL import Image
 
+from . import dividers
 from .figure_studio import Bounds, Plate, elbow_route
 from .production import read, store
 from .method_reading import clean, sha
@@ -130,6 +131,8 @@ class Score:
         self.prefix=''
         self.sources={}
         self.primitives=[]
+        self.strokes=[]
+        self.check_dividers=False
         self.in_glyph=False
         self.letter_spaces={}
         self.miniatures={}
@@ -141,6 +144,7 @@ class Score:
     def studio(self,data,name):
         apply_lettering(self,data,name)
         self.p.editable_version=data.get('editable_version')
+        self.check_dividers=data.get('divider_version') == 1
         self.interiors=data.get("modules",{}).get(name,{})
         self.node_sources=data.get('method',{}).get('node_sources',{})
         self.p.prepare_runs(self.style,[self.interiors,data.get('figures',{}).get(name),
@@ -787,6 +791,8 @@ class Score:
             try:
                 op,*args=row
                 if op=='pen':
+                    if self.check_dividers:
+                        dividers.collect(self.strokes,op,args,p.dx,p.dy)
                     # Local linework. The stroke is independent of the fill palette.
                     x,y,commands,ink,pt=args
                     if ink in ACADEMIC or ink in JADE_INKS:ink=c(ink)
@@ -808,6 +814,8 @@ class Score:
                             return self.scales[name](float(n))
                         return v
                     args=project(args)
+                if self.check_dividers:
+                    dividers.collect(self.strokes,op,args,p.dx,p.dy)
                 if op=='variant':
                     module,branch,x,y=args
                     view=self.interiors[module]['variants'][branch]
@@ -1364,6 +1372,8 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
         copyeditor=dict(labels=len(dimensions),edits=score.copy_edits,
                         longest=sorted((s for s,_,_ in dimensions),key=len,reverse=True)[:3],
                         smallest_pt=min((z[1] for z in dimensions),default=None)))
+    if score.check_dividers:
+        roles['reviewer']['dividers']=dividers.audit(score.strokes,graph.get('facts',{}),score.refs)
     if score.p.readings:
         roles['copyeditor']['readings']=score.p.readings
         for item in score.p.readings:
@@ -1978,6 +1988,7 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
     # Freeze the drawing convention with the study. Old editions remain
     # reproducible, while any new study or revision uses continuous rules.
     data['frame_version']=4
+    data['divider_version']=1
     method_score(desk,data,settings)
     if data.get('directed') or data.get('method'):
         data['method_quality_version']=1
@@ -2112,6 +2123,7 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
         notes={}
         for key,scene in layout.items():
             pilot,notes[key]=compose(desk,data,key,scene,settings,assets)
+            result.setdefault('dividers',{})[key]=notes[key]['reviewer']['dividers']
             views[key]=pilot,target/('proof-'+key)
             proof=pilot.p.export(target/('proof-'+key),108)
             from .editable_figure import export_figure
@@ -2357,7 +2369,7 @@ def handoff(desk,edition,out):
     obj=read(desk/'studies'/d['study']/'source.json')
     # Return editable intent. The frozen inks travel in source.json and editorial.json.
     store(out/'studies.json',{k:v for k,v in obj['data'].items()
-                              if k not in ('print_profile','frame_version','editable_version','card_depth_version','task_prompt_sha256')})
+                              if k not in ('print_profile','frame_version','divider_version','editable_version','card_depth_version','task_prompt_sha256')})
     store(out/'plates.json',d['source'])
     store(out/'edit.json',{'from':edition,'figures':{}})
     # Preserve the selected composition, not just two unrelated arrays of drawing commands.

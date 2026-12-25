@@ -30,7 +30,9 @@ macOS 也可双击仓库根目录的 `Install-Paper-Figures.command` 完成同�
 
 ## 本地扩展 · 先拟任务，按图验收
 
-本地 CAP V6 使用当前目录的 paper.py。先看[匿名物件示例](paper-figure-workflow/templates/interior.svg)与[局部科学插画](paper-figure-workflow/references/interior.md)。助手依据本文写 brief.illustration，工作台在去字图检查卡片内图形与并列彩度。短请求由助手补齐 [逐线任务与三个构图备选](paper-figure-workflow/references/anchors.md#先写本图提示词再排线)。新建分层方法图用 brief.flow 逐条登记真实输入、判定、拒绝出口和禁止依赖。references 先生成 task_prompt，study 对照实际线路的端口、页码和可达性。所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
+本地 CAP V7 先生成并阅读本图提示词。所有论文图都禁用仅供分区的横线、竖线、短划、单边线、虚线和细条。先把同一组内容放入完整闭合框，已有清楚外框时用留白和对齐。不要把每个标签单独装框。检查组间、列头、卡内、图例、底部说明和自动生成的装饰。保留表示真实数据流、坐标、误差、公式和对象特征的线。若移去线只影响分区，就删去它。原稿有同类问题时也要复核，保护科学信息。
+
+本地 CAP V7 使用当前目录的 paper.py。先看[匿名物件示例](paper-figure-workflow/templates/interior.svg)与[局部科学插画](paper-figure-workflow/references/interior.md)。助手依据本文写 brief.illustration，工作台在去字图检查卡片内图形与并列彩度。短请求由助手补齐 [逐线任务与三个构图备选](paper-figure-workflow/references/anchors.md#先写本图提示词再排线)。新建分层方法图用 brief.flow 逐条登记真实输入、判定、拒绝出口和禁止依赖。references 先生成 task_prompt，study 对照实际线路的端口、页码和可达性。所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
 
 ## 本地扩展 · 几何锚点与凸版层次
 

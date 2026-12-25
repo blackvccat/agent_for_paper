@@ -21,7 +21,6 @@
       "fill": "#F6F8FA",
       "stroke": "#A3B1BF",
       "radius": 2.0,
-      "dashed": true,
       "badge": {
         "text": "01",
         "bbox": [
@@ -43,7 +42,6 @@
       "fill": "#F6F8FA",
       "stroke": "#A3B1BF",
       "radius": 2.0,
-      "dashed": true,
       "badge": {
         "text": "02",
         "bbox": [
@@ -65,7 +63,6 @@
       "fill": "#F6F8FA",
       "stroke": "#A3B1BF",
       "radius": 2.0,
-      "dashed": true,
       "badge": {
         "text": "03",
         "bbox": [
@@ -93,18 +90,19 @@
       "weight": "bold"
     },
     {
-      "id": "input-rule",
-      "type": "divider",
+      "id": "features",
+      "type": "box",
       "parent": "input",
       "bbox": [
-        27,
-        95,
-        157,
-        96.0
+        23,
+        100,
+        161,
+        199
       ],
-      "style": "solid",
-      "color": "outline",
-      "stroke_width": 0.6
+      "fill": "#E9F0F5",
+      "stroke": "#94A9BA",
+      "stroke_width": 0.65,
+      "radius": 2
     },
     {
       "id": "encode-name",
@@ -121,18 +119,19 @@
       "weight": "bold"
     },
     {
-      "id": "encode-rule",
-      "type": "divider",
+      "id": "representation",
+      "type": "box",
       "parent": "encode",
       "bbox": [
-        205,
-        95,
-        335,
-        96.0
+        201,
+        100,
+        339,
+        199
       ],
-      "style": "solid",
-      "color": "outline",
-      "stroke_width": 0.6
+      "fill": "#E9F0F5",
+      "stroke": "#94A9BA",
+      "stroke_width": 0.65,
+      "radius": 2
     },
     {
       "id": "assess-name",
@@ -149,18 +148,19 @@
       "weight": "bold"
     },
     {
-      "id": "assess-rule",
-      "type": "divider",
+      "id": "convergence",
+      "type": "box",
       "parent": "assess",
       "bbox": [
-        383,
-        95,
-        513,
-        96.0
+        379,
+        100,
+        517,
+        199
       ],
-      "style": "solid",
-      "color": "outline",
-      "stroke_width": 0.6
+      "fill": "#E9F0F5",
+      "stroke": "#94A9BA",
+      "stroke_width": 0.65,
+      "radius": 2
     },
     {
       "id": "title",
@@ -193,7 +193,7 @@
     {
       "id": "tensor",
       "type": "tensor_stack",
-      "parent": "input",
+      "parent": "features",
       "bbox": [
         27,
         111,
@@ -205,7 +205,7 @@
     {
       "id": "input-caption",
       "type": "text",
-      "parent": "input",
+      "parent": "features",
       "bbox": [
         27,
         177,
@@ -218,21 +218,24 @@
       "weight": "bold"
     },
     {
-      "id": "input-record-rule",
-      "type": "divider",
+      "id": "records",
+      "type": "box",
       "parent": "input",
       "bbox": [
-        31,
-        203,
-        153,
-        204
+        23,
+        207,
+        161,
+        273
       ],
-      "style": "dashed"
+      "fill": "#E9F0F5",
+      "stroke": "#94A9BA",
+      "stroke_width": 0.65,
+      "radius": 2
     },
     {
       "id": "data-icon",
       "type": "icon",
-      "parent": "input",
+      "parent": "records",
       "bbox": [
         45,
         217,
@@ -244,7 +247,7 @@
     {
       "id": "input-meta",
       "type": "text",
-      "parent": "input",
+      "parent": "records",
       "bbox": [
         76,
         217,
@@ -259,7 +262,7 @@
     {
       "id": "encoder",
       "type": "encoder_block",
-      "parent": "encode",
+      "parent": "representation",
       "bbox": [
         221,
         109,
@@ -271,7 +274,7 @@
     {
       "id": "encoding-caption",
       "type": "text",
-      "parent": "encode",
+      "parent": "representation",
       "bbox": [
         206,
         177,
@@ -284,21 +287,24 @@
       "weight": "bold"
     },
     {
-      "id": "encoding-rule",
-      "type": "divider",
+      "id": "vectors",
+      "type": "box",
       "parent": "encode",
       "bbox": [
-        209,
-        203,
-        331,
-        204
+        201,
+        207,
+        339,
+        273
       ],
-      "style": "dashed"
+      "fill": "#E9F0F5",
+      "stroke": "#94A9BA",
+      "stroke_width": 0.65,
+      "radius": 2
     },
     {
       "id": "vector-relations",
       "type": "mini_plot",
-      "parent": "encode",
+      "parent": "vectors",
       "bbox": [
         209,
         211,
@@ -354,7 +360,7 @@
     {
       "id": "trend",
       "type": "mini_plot",
-      "parent": "assess",
+      "parent": "convergence",
       "bbox": [
         383,
         111,
@@ -427,7 +433,7 @@
     {
       "id": "compare-label",
       "type": "text",
-      "parent": "assess",
+      "parent": "convergence",
       "bbox": [
         383,
         185,
@@ -440,21 +446,24 @@
       "color": "muted"
     },
     {
-      "id": "threshold-rule",
-      "type": "divider",
+      "id": "comparison",
+      "type": "box",
       "parent": "assess",
       "bbox": [
-        387,
-        203,
-        509,
-        204
+        379,
+        207,
+        517,
+        273
       ],
-      "style": "dashed"
+      "fill": "#E9F0F5",
+      "stroke": "#94A9BA",
+      "stroke_width": 0.65,
+      "radius": 2
     },
     {
       "id": "groups",
       "type": "mini_plot",
-      "parent": "assess",
+      "parent": "comparison",
       "bbox": [
         383,
         213,

@@ -79,6 +79,7 @@ def start(source,out,page=1,pages=None,venue='auto'):
     if os.environ.get('PAPER_FIGURE_EXTERNAL_REVIEW')=='1':
         brief+='\n此处已配置外部双审。交付 EDITION 后停下，由外部发起两位独立读者，无需自行再调用 review。\n'
     brief=('用户可用短句交代目标。由助手自行组织任务，references 返回 task_prompt 后读取并按原要求继续。'
+           '同组内容优先闭合框，禁止用横线或竖线作为装饰性分隔。保留科学线路与坐标。'
            '仅解释、仅提示词或只审不改时保持该范围。\n\n'+brief)
     (out/'START.md').write_text(brief,encoding='utf8')
     # Physical page anchors, without using a field classifier or sending whole documents twice.

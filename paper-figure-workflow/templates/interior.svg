@@ -28,7 +28,8 @@
  <text x="27" y="54" font-weight="bold">Keep a reference</text><text x="27" y="84" font-size="18">Align equivalent fields</text>
  <use xlink:href="#pair" x="303" y="33"/><use xlink:href="#arrow" x="433" y="63"/>
  <use xlink:href="#pair" x="509" y="33"/><rect x="576" y="43" width="26" height="40" rx="2" fill="#284653"/>
- <path d="M576 41V24H602V41" fill="none" stroke="#954A57" stroke-width="2"/>
+ <rect x="572" y="39" width="34" height="48" rx="4" fill="none" stroke="#954A57" stroke-width="2"/>
+ <rect x="644" y="27" width="208" height="74" rx="6" fill="#E2EFEF" stroke="#97B2B4" stroke-width="1.3"/>
  <text x="660" y="59" font-size="18">One field changes</text><text x="660" y="84" font-size="18">The rest stays fixed</text>
  <rect x="8" y="132" width="884" height="112" rx="12" fill="#F6F3EE"/>
  <text x="27" y="178" font-weight="bold">Follow one object</text><text x="27" y="208" font-size="18">Repeat the identifying detail</text>
@@ -45,7 +46,7 @@
  <rect x="375" y="325" width="36" height="18" rx="2" fill="#CC95A2" stroke="#24444C" stroke-width="1.5"/>
  <path d="M381 341L391 327M390 341L400 327M399 341L409 327" stroke="#58434F" stroke-width="1.5"/>
  <rect x="372" y="275" width="42" height="74" rx="4" fill="none" stroke="#914254" stroke-width="2.4"/>
- <path d="M414 312 H512" stroke="#914254" stroke-width="1.7"/>
+ <rect x="507" y="275" width="345" height="74" rx="6" fill="#F0E5EB" stroke="#C39BA8" stroke-width="1.3"/>
  <text x="525" y="305" font-size="18">Combine position, contour and ink</text><text x="525" y="332" font-size="18">so the change survives grayscale</text>
 </g>
 </svg>

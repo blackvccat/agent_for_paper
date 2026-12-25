@@ -1,7 +1,7 @@
 interface:
   display_name: "论文图文协同"
   short_description: "从简短要求自动拟定绘图任务，按论文证据制图、改图或审图"
-  default_prompt: "使用 $paper-figure-workflow 按当前稿件直接绘制方法图，沿用已有版式与色卡，跟踪同一对象的变化，检查去字稿并交付可编辑 PPTX。"
+  default_prompt: "使用 $paper-figure-workflow 按当前稿件直接绘制方法图，沿用已有版式与色卡，跟踪同一对象的变化，优先闭合框分组，禁止装饰性横竖分隔线，检查去字稿并交付可编辑 PPTX。"
 
 policy:
   allow_implicit_invocation: true

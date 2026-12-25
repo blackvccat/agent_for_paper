@@ -74,7 +74,7 @@ scene 增加绑定（每个 ref 内含 path 与 sha256，路径相对 scene）�
 
    `python3 harness/cli.py plan-beautification --scene BASELINE --out INVENTORY.json`
 
-2. 自动清单覆盖全部分组、框体、图标、张量、编码器、机理/定量图元；箭头端点或语义端点使用的独立文字/公式模块也纳入盘点；其他标签、公式和辅助分隔符继续保留原生矢量。逐项决策 `retain/redraw/remove`，新增候选用新 ID 添加 `add` 行；每行写 `reason`、`semantic_purpose`。`retain` 不能掩盖改动了位置、样式或素材的元素；这类项目应列为 `redraw`。新增/删除的对象集合也须匹配 final scene。`candidate_additions` 中每个候选填写唯一 id、decision=implement/decline 及 reason；implement 必须对应已落地的 add/redraw 行。涉及辅助标签或拓扑变化仍适用原事实与几何审计。
+2. 自动清单覆盖全部分组、框体、图标、张量、编码器、机理/定量图元；箭头端点或语义端点使用的独立文字/公式模块也纳入盘点；标签、公式和有科学含义的符号保留原生矢量。移除纯分区横竖线，用闭合框或留白组织内容。逐项决策 `retain/redraw/remove`，新增候选用新 ID 添加 `add` 行；每行写 `reason`、`semantic_purpose`。`retain` 不能掩盖改动了位置、样式或素材的元素；这类项目应列为 `redraw`。新增/删除的对象集合也须匹配 final scene。`candidate_additions` 中每个候选填写唯一 id、decision=implement/decline 及 reason；implement 必须对应已落地的 add/redraw 行。涉及辅助标签或拓扑变化仍适用原事实与几何审计。
 3. 全图检查哪些纯文字模块缺乏可识别实体表达、哪些旧图标需要重画、哪些局部视觉元素值得新增；候选必须解决，不能只扫描已有 asset_slot。无需修改的项目给出特定理由，不能泛填“无需美化”。
 4. 新蓝图按[素材边界](asset-policy.md)保留原件及生成溯源。只有实际生成的概念槽需要生成证明和统一的 style_contract，原生插图、直标、图例无需伪造生成记录。
 5. 概念素材的 prepare-asset 报告须对应正式 PNG 与最终槽位，contain 等比放置，按实际像素重算 ≥300 DPI。原件按来源身份复查。

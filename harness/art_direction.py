@@ -319,7 +319,6 @@ def align_fields(groups,info,height):
             dx=p-a;dy=mid-(b+v)/2
             m[1]+=dx;m[2]+=dy;delta.append([group,rows.index(m),dx,dy,m[4],m[4]])
             p+=width[i]+10
-            if i==0:divider=p-5
-        rows.append(['l',hits[0][1][5],.7,divider,mid-6,divider,mid+6])
+        # The existing enclosure and measured gap already group this pair.
         return delta
     return []

@@ -30,6 +30,7 @@
     "interior_guide": "paper-figure-workflow/references/interior.md",
     "interior_examples": "paper-figure-workflow/templates/interior.svg",
     "interior_check": "harness/interior.py",
+    "divider_check": "harness/dividers.py",
     "method_flow": "harness/method_flow.py",
     "legacy_layered_card_curve": "paper-2",
     "route_audit": "harness/route_audit.py",

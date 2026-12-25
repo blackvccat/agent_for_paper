@@ -52,6 +52,11 @@ def render(settings, reading, brief):
     if mode in ('draw','revise') and isinstance(brief.get('flow'),dict) and 'illustration' in brief['flow']:
         from .interior import prompt
         lines.extend(prompt(brief['flow']['illustration'],_quote))
+    lines.extend(['', '## 分组边界', '',
+                  '所有论文图都禁用装饰性横线和竖线。只起分隔作用的线，包括浅色、虚线、短划、单边线和细条，都要排除。'
+                  '先给能独立命名的内容做完整闭合框，已成组的内容用间距和对齐。检查列头、卡片内部、图例及底部说明。'
+                  '保留真实数据流、坐标轴、误差棒、刻度、公式、科学对象图纹和闭合轮廓。'
+                  '逐条追问去掉后会丢失什么科学含义，审阅时只报告问题，修改时对照实印与去字稿。'])
     for name, part in reading.get('modules', {}).items():
         page = part.get('source', profile['source'])[0]
         lines.extend(['', f"## 模块 {_quote(name)} · PDF 第 {page} 页", ''])
