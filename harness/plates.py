@@ -91,6 +91,7 @@ class Score:
         self.redraw={}
         self.palette=palette
         self.academic=None
+        self.relief=False
         self.structural_frames=False
         self.secondary_groups=set()
         self.ink=self.color('ink')
@@ -161,6 +162,8 @@ class Score:
             need(not self.secondary_groups.intersection(plan.get('groups',[])),
                  'A stage cannot also be a secondary group')
         if self.academic is not None:
+            self.relief=bool(data.get('relief_version')==1 and self.academic.get('layered_cards')
+                             and self.academic.get('relief',True))
             self.p.round_caps=self.academic.get('round_caps',False)
             self.p.icon_cutout=self.academic.get('cutout',False)
             self.p.photo_mount=self.academic.get('depth',True) and not self.p.icon_cutout
@@ -345,12 +348,18 @@ class Score:
                 if paper.upper() == '#FFFFFF':
                     paper = self.swatches['sky.outer' if group else 'sky.core']
                 need(paper.upper() != '#FFFFFF', 'Layered method cards require a tinted face')
+                if self.relief:
+                    from .relief import face
+                    pigment=paper
+                    paper=face(pigment,ink,w*h)
                 if self.academic.get('card_inks'):
                     from .scientific_color import contrast
                     need(contrast(ink,paper)>=4.5,'Method card text contrast below 4.5:1')
                 if not (taper or cut) and not (self.structural_frames and (group or secondary)):
                     scale = .72 if group else 1
-                    for dx,dy,opacity in ((1.5,2.1,.10),(1.1,1.7,.13),(.8,1.33,.16),(.5,.95,.18)):
+                    steps=(((.62,1.03,.23),) if self.relief else
+                           ((1.5,2.1,.10),(1.1,1.7,.13),(.8,1.33,.16),(.5,.95,.18)))
+                    for dx,dy,opacity in steps:
                         p._mark('rect',ink,None,0,x=x+dx*scale,y=y+dy*scale,
                                 width=w,height=h,rx=style['radius'],fill_opacity=opacity)
             elif not (group or secondary or taper or cut) and self.academic.get('depth',True):
@@ -366,6 +375,15 @@ class Score:
         if self.structural_frames:
             level='L3' if secondary else 'L1' if group else 'L2'
             ink,weight,dash=structural_stroke(level,self.ink,weight)
+        if self.relief:
+            # A bare stage, a hairline for supporting material, one keyline for operations.
+            if group:
+                ink,weight,dash=paper,0,None
+            elif secondary:
+                ink,weight,dash=tint(self.ink,.38),.38,None
+            else:
+                ink,weight,dash=self.ink,.94,None
+            style['radius']=4.5 if group else 1.65 if secondary else 2
         contour=(taper,paper,ink,weight,dash,cut,style.get('radius',3))
         self.contours[self.prefix+key]=contour
         self.outline(Bounds(x,y,w,h),*contour)
@@ -407,6 +425,8 @@ class Score:
                 p.text(x+inset,y+size+1.5,title,size,self.color(heading),
                        True,serif=style.get('serif',True))
         self.frames[key]=dict(title=title or '',ink=ink)
+        if self.relief:
+            self.frames[key].update(pigment=pigment,fill=paper)
         if self.structural_frames:
             self.frames[key].update(level=level,fill=paper,weight=weight,dash=dash)
         if role:self.frames[key].update(role=role,fill=paper,weight=weight,dash=dash)
@@ -1349,6 +1369,11 @@ def compose(desk,data,name,scene,settings,assets,*,legacy_frames=False):
         roles['artist'].update(scopes={k:dict(v,parent=parents[k],bounds=list(vars(score.refs[k]).values()))
                                        for k,v in score.frames.items()},
                                legend=score.legends)
+        if score.relief:
+            from .relief import audit
+            roles['artist']['relief']=audit(roles['artist']['scopes'],score.ink)
+        if data.get('geometry_anchor'):
+            roles['artist']['anchor']=data['geometry_anchor']
         roles['artist']['objects_in_use']=[]
         for item in score.illustrations:
             x,y,w,h=item['at']
@@ -1815,7 +1840,7 @@ def art_overview(desk,target,data,views):
                 optional=list(prompts))
 
 
-def studies(desk,spec,edition=None,*,draft=None):
+def studies(desk,spec,edition=None,*,draft=None,anchor=None):
     """Build a physical catalog of actual, relocatable relations before page design."""
     settings=book(desk)
     from .concept_art import palette_assets, component
@@ -1823,11 +1848,17 @@ def studies(desk,spec,edition=None,*,draft=None):
         spec=spec if isinstance(spec,dict) else read(spec)
         draft=spec.get('from_study')
     revised=edition or draft
+    previous_drawing=None
     if revised:
         patch=spec if isinstance(spec,dict) else read(spec)
         field='from' if edition else 'from_study'
         need(not (edition and draft) and patch.get(field,revised)==revised,'Conflicting parent')
         patch[field]=revised
+        if anchor is not None:
+            from .relief import geometry
+            prior=editable(desk,{field:revised},study=True)
+            if prior.get('geometry_anchor'):
+                previous_drawing=geometry(prior)
         data=editable(desk,patch,study=True)
         if patch.get('objects'):
             from .concept_art import assemble_objects
@@ -1922,6 +1953,19 @@ def studies(desk,spec,edition=None,*,draft=None):
     if not revised or 'method_style' in patch:
         if revised:data['method_style']=patch['method_style']
         method_style(data,data['figures'] if data.get('method') else data.get('directed',[]))
+    if any((v or {}).get('layered_cards') for v in data.get('academic',{}).values()):
+        data['relief_version']=1
+        data['relief_curve']='paper-1'
+    if anchor is not None:
+        from .relief import bind,changes
+        bind(data,anchor)
+        if previous_drawing and anchor['sha256'] != prior['geometry_anchor']['sha256']:
+            need(anchor.get('changes')==changes(previous_drawing,anchor['geometry']),
+                 'Incorrect parent-to-child geometry changes')
+    elif data.get('geometry_anchor'):
+        from .relief import geometry,digest
+        need(digest(geometry(data))==data['geometry_anchor']['geometry_hash'],
+             'The locked layout changed. Review it and supply a new --anchor.')
     if 'figure_title_pt' in settings['style']:
         if 'lettering' in data:data['lettering']=type_roles(settings)
     data.setdefault('palette',{})
@@ -2081,6 +2125,8 @@ def paint(desk,spec):
     settings=book(desk)
     need(identity(data)[:16]==token and saved['paper']==settings['source'] and
          saved['board']==sha(target/'board.png'),'Study or source changed')
+    if data.get('geometry_anchor') and 'figures' in plan:
+        need(plan['figures']==spread(data),'Compose the pinned layout without overriding scenes')
     if 'figures' not in plan and data.get('layout'):
         plan['figures']=spread(data)
     need(_designs(plan).keys()==_designs(data).keys(),'Keep the studied figure set')

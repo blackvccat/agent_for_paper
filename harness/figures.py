@@ -16,8 +16,9 @@ from .method_quality import DIMENSIONS, MIN_SCORE, RUBRIC, assessed, blind_gaps,
 
 def add_parser(commands):
     p=commands.add_parser('figures', help='Start a multi-figure design desk or request independent draft readers')
-    p.add_argument('action',choices=['start','references','issue','direct','mount','study','revise','paint','fit','review','recheck','check-scores'])
+    p.add_argument('action',choices=['start','anchor','scaffold','references','issue','direct','mount','study','revise','paint','fit','review','recheck','check-scores'])
     p.add_argument('--venue',choices=('auto','acl','generic'),default='auto')
+    p.add_argument('--anchor',type=Path,help='Pinned method geometry for study, scaffold, or an explicit anchor fork')
     p.add_argument('--catalog',type=Path,help='Local copy of FigureForge figures.json, metadata only')
     p.add_argument('--refresh',action='store_true',help='Refresh public FigureForge metadata. No manuscript query sent')
     p.add_argument('--tex-dir',type=Path,help='Authorized TeX source for separate blank layout trials')
@@ -72,8 +73,11 @@ def start(source,out,page=1,pages=None,venue='auto'):
     brief=sheet.read_text(encoding='utf8')
     brief+='\n\n'+sheet.with_name('method-quality.md').read_text(encoding='utf8')
     brief+='\n\n'+sheet.with_name('hybrid.md').read_text(encoding='utf8')
+    brief+='\n\n'+sheet.with_name('anchors.md').read_text(encoding='utf8')
     if os.environ.get('PAPER_FIGURE_EXTERNAL_REVIEW')=='1':
         brief+='\n此处已配置外部双审。交付 EDITION 后停下，由外部发起两位独立读者，无需自行再调用 review。\n'
+    brief=('用户可用短句交代目标。由助手自行组织任务，references 返回 task_prompt 后读取并按原要求继续。'
+           '仅解释、仅提示词或只审不改时保持该范围。\n\n'+brief)
     (out/'START.md').write_text(brief,encoding='utf8')
     # Physical page anchors, without using a field classifier or sending whole documents twice.
     index={n:' '.join(body.split())[:72] for n,body in text.items()}
@@ -295,6 +299,20 @@ def recheck(source,images,out,caller=None,methods=None):
 
 def command(a):
     from . import plates
+    anchor=getattr(a,'anchor',None)
+    need(not anchor or a.action in ('anchor','study','scaffold','revise'), 'Use --anchor with anchor, study, revise or scaffold')
+    if a.action in ('anchor','scaffold'):
+        from .relief import freeze, scaffold
+        need(a.out and not a.out.exists(),'Choose a new --out JSON file')
+        if a.action=='scaffold':
+            need(anchor,'Provide --anchor with a frozen layout')
+            store(a.out,scaffold(read(anchor)))
+            return dict(status='pass',scaffold=str(a.out),approved=False)
+        need(a.spec,'Use --spec with a native study JSON')
+        lock=freeze(read(a.spec), read(anchor) if anchor else None)
+        store(a.out,lock)
+        return dict(status='pass',anchor=str(a.out),sha256=lock['sha256'],
+                    changes=lock.get('changes',[]),approved=False)
     if a.action=='start':
         need(a.source and a.out,'Use --source PDF --out NEW')
         return start(a.source,a.out,a.page,a.pages,getattr(a,'venue','auto'))
@@ -340,10 +358,12 @@ def command(a):
         edition=a.edition or patch.get('from')
         draft=a.study or patch.get('from_study')
         need(edition or draft,'Use --study for a draft or --edition for an edition')
-        return plates.studies(a.desk,patch,edition,draft=draft)
+        return plates.studies(a.desk,patch,edition,draft=draft,anchor=read(anchor) if anchor else None)
     if a.action in ('study','paint'):
         need(a.spec and a.spec.is_file(),'Supply --spec JSON')
-        return (plates.studies if a.action=='study' else plates.paint)(a.desk,a.spec)
+        if a.action=='study':
+            return plates.studies(a.desk,a.spec,anchor=read(anchor) if anchor else None)
+        return plates.paint(a.desk,a.spec)
     if a.action=='fit':
         from .composition import fit_sources, compare_proofs
         need(a.source and a.out and a.edition and (a.tex_dir or a.compiled) and a.spec,

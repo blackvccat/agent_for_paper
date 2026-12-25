@@ -7,6 +7,19 @@
   "runtime_lock": "runtime-lock.json",
   "plugin_manifest": ".codex-plugin/plugin.json",
   "gemini_extension": "gemini-extension.json",
+  "figure_brief": {
+    "trigger": "figures references",
+    "input": "brief",
+    "output": "task_prompt",
+    "modes": ["draw", "revise", "review", "layout", "plot", "prompt"]
+  },
+  "geometry_anchor": {
+    "version": "method-anchor-v1",
+    "template_folder": "paper-figure-workflow/templates/anchors",
+    "guide": "paper-figure-workflow/references/anchors.md",
+    "actions": ["figures anchor", "figures scaffold", "figures study --anchor", "figures revise --anchor"],
+    "layered_card_curve": "paper-1"
+  },
   "hybrid_pipeline": {
     "provider": "image_gen",
     "default_palette": [

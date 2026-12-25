@@ -19,6 +19,6 @@
       "Write",
       "Interactive"
     ],
-    "defaultPrompt": "Use $paper-figure-workflow to read my paper and design a figure at publication size. Keep unreviewed work in draft."
+    "defaultPrompt": "Use $paper-figure-workflow to turn my short request into an evidence-based figure and check the result at print size."
   }
 }

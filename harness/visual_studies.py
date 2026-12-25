@@ -609,6 +609,8 @@ def references(desk,spec,catalog=None,refresh=False):
     result=dict(profile=profile,figure=figure,venue=venue,modules=modules,appearances=appearances,examples=results,use=selections,
                 finishes=spec.get('finishes',{}) if selections else {})
     if threads:result['threads']=threads
+    from .figure_brief import save_brief
+    prompt_path=save_brief(desk,settings,result,spec.get('brief',{}))
     save(path,result)
     # Each entry is a design question, not a prescribed pictogram.
     pending={key:part.get('nodes',[]) for key,part in modules.items()
@@ -631,7 +633,7 @@ def references(desk,spec,catalog=None,refresh=False):
                               shared=sorted(common),observation=row.get('observation','')))
             used.add(identity(row))
         explore[key]=dict(design_questions({**profile,**part}),analogies=sorted(other,key=lambda r:-len(r['shared']))[:2])
-    return dict(status='pass',notes=len(examples),indexed=len(gallery),warning=warning,
+    return dict(status='pass',task_prompt=prompt_path,notes=len(examples),indexed=len(gallery),warning=warning,
                 visual_plans=plans,visual_questions=questions,explore=explore,
                 source=_GALLERY+'data/figures.json' if gallery else None,
                 modules={k:[r.get('id',r['title']) for r in v['examples']] for k,v in modules.items()},

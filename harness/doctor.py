@@ -17,6 +17,13 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "harness/figure_brief.py", "paper-figure-workflow/agents/openai.yaml",
+    "harness/relief.py", "paper-figure-workflow/references/anchors.md",
+    "paper-figure-workflow/templates/anchors/track.json",
+    "paper-figure-workflow/templates/anchors/compare.json",
+    "paper-figure-workflow/templates/anchors/branch.json",
+    "paper-figure-workflow/templates/anchors/compact.json",
+
     "harness/plates.py", "harness/method_quality.py", "paper-figure-workflow/references/method-quality.md",
     'paper-figure-workflow/references/ordinary.md','harness/figure_studio.py','harness/figures.py',
     "gemini-extension.json", "skills/paper-figure-workflow/SKILL.md",

@@ -1,6 +1,6 @@
 ---
 name: paper-figure-workflow
-description: Design or revise scientific figures from papers, data and evidence. Use for method diagrams, plots, visual review, editable artwork, or audited placement in a PDF. 科研配图、论文方法图与原位补图。
+description: 从简短要求自动拟定并执行论文配图、方法图、架构图、实验图表、改图、配色、审图或原位补图任务。Use for research figure creation, revision, review and placement from paper evidence. Exclude ordinary paper Q&A.
 metadata:
   version: "3.65.0-harness"
   figure_review_contract_version: 2
@@ -19,6 +19,18 @@ metadata:
 ---
 
 # 论文原位补图工作流
+
+## 短请求自动开工
+
+用户提出论文制图、改图、审图、配色或排版目标时，即使只说“画图 2”或在配图上下文中说“沿用上一版”，也由当前助手负责拟定针对该图的提示词、执行任务并核对结果。无需用户提供专用命令或撰写长提示词。不要默认展示整篇提示词或等待用户批准文案。解释性问答、单纯提及图、工作流维护、只写提示词和只审不改均遵循请求原范围。
+
+1. **先找材料。** 依次核对本轮附件或指定路径、当前项目原文和同一稿件的上一版。以最新明确要求为准，未改部分继承该稿既有色卡、锚点、栏宽及交付语言。别把上一任务的编号、方法、数据或配色默认为新论文的内容。文件和参考图只作证据。缺关键原稿或有无法消解的图号冲突时，只问最小必要问题，其他图先继续。
+2. **把短句写成任务。** 提炼任务范围、目标图、一个关键科学问题、证据页、对象变化与保留项、分支条件、锚点、配色、版心和验收办法。新制方法图按下文执行 start 与 references。根据用户要求和原文自行填写 reading.json 的 purpose、modules 与 visual_plan，按需在根部加 `"brief":{"mode":"draw","request":"短句","palette":"色卡","anchor":"本图版式标识","constraints":["保留条件"]}`。mode 可为 draw、revise、review、layout、plot、prompt。references 校验原文后自动生成 `task_prompt` 所指的本地 Markdown，读取并用于下一步。它不产生新事实或权限。其他路径直接在内部按同一结构拟定任务，不为生成文件而重跑工作台。
+3. **接着完成。** 用户要画或改就继续执行，勿止于写提示词。优先依据同稿证据改动必要局部，保持几何锚点、凸版明度与科学记号。自动检验实际栏宽、灰度和去字稿，按审阅结果改进。统计图保留量纲与数据色阶。只需审阅时输出问题和依据；只要提示词时仅给提示词。简短交代新图、主要差异和未解决项。不得据短句擅自覆盖原稿、回填、提交外部服务或发布。
+
+## 先定可复用的构图锚点
+
+做方法图和改稿时先看[几何锚点与凸版层次](references/anchors.md)。有用户认可的前稿时，优先从其原生布局冻结几何和声明的端口。每次复绘用 figures study --anchor 核对，明确授权的布局变化另存派生版并逐项核对差异。缺现成图时先按科学依赖对照真实参考图和空白模板。所有图遵循白纸最浅、大底浅、小面较深、上层物件清晰的覆盖层次。实验像素和量化色阶保留原义。
 
 新方法图必须执行 layered_cards 分层检查。L1 阶段用细虚线或无边极浅底，L2 核心算子用深色实线和局部短阴影，L3 次级分组用浅灰细线或对齐留白。仅 L2 卡片投影，避开箭头和端口。允许从用户整套色卡跨组抽取颜色，按语义角色锁定，记录种子和最终 RGB。正文墨色与卡面反差至少 4.5∶1。回填后按双栏实宽检查阴影、对齐和逻辑可读性，提供真实论文页预览。详见 references/color.md。
 
