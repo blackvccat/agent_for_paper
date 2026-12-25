@@ -26,7 +26,9 @@
     "template_folder": "paper-figure-workflow/templates/anchors",
     "guide": "paper-figure-workflow/references/anchors.md",
     "actions": ["figures anchor", "figures scaffold", "figures study --anchor", "figures revise --anchor"],
-    "layered_card_curve": "paper-2",
+    "layered_card_curve": "paper-3",
+    "method_flow": "harness/method_flow.py",
+    "legacy_layered_card_curve": "paper-2",
     "route_audit": "harness/route_audit.py",
     "replay": "figures study --match replay.json"
   },

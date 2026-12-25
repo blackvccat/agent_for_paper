@@ -109,6 +109,12 @@ class NativeLines(unittest.TestCase):
         self.assertEqual(self.shapes['curve']._element.spPr.ln.find(qn('a:tailEnd')).get('type'), 'triangle')
         self.assertTrue(self.shapes['curve']._element.spPr.custGeom.xpath('.//a:cubicBezTo'))
 
+    def test_standard_dash_in_presentation_viewers(self):
+        self.compile('<path id="lane" d="M15 35H50" fill="none" stroke="#234" stroke-width="2" stroke-dasharray="8 6"/>')
+        ln=self.shapes['lane']._element.spPr.ln
+        self.assertEqual(ln.find(qn('a:prstDash')).get('val'), 'dash')
+        self.assertIsNone(ln.find(qn('a:custDash')))
+
     def test_dashes_and_stroked_chevron(self):
         self.compile('''
           <path id="a" d="M15 35H50" fill="none" stroke="#234" stroke-width="2" stroke-dasharray="6 2"/>

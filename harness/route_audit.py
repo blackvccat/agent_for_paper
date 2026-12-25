@@ -119,6 +119,11 @@ def report(score, roles, routes, prompt_hash=None):
         fact = evidence.get(row['id'])
         if fact:
             row.update(page=fact['page'], meaning=fact['meaning'])
+    plan = getattr(score,'method_flow',None)
+    if plan:
+        from .method_flow import trace, reading_warnings
+        check['flow'] = trace(plan,check['paths'])
+        check['warnings'].extend(reading_warnings(check['paths'],artist['scopes']))
     check['visual_sha256'] = digest(dict(routes=check['sha256'], relief=faces,
                                           scopes=artist['scopes'], size=artist['print_pt']))
     if prompt_hash:

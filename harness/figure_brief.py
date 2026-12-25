@@ -73,6 +73,21 @@ def render(settings, reading, brief):
                       '并行输入、拒绝出口和禁止的连接。按真实依赖安排阅读顺序，主路径对齐端口走短直线，'
                       '旁路走外沿，判断出口紧跟条件。穿卡、压字、交叉、重叠或无必要的折返先改布局。'
                       '若旧几何阻碍本次改线，沿旧锚点另建子版并检查变更表。不要覆写旧锁。'])
+        flow = brief.get('flow')
+        if flow is not None:
+            from .method_flow import validate
+            from .scientific_color import digest
+            validate(flow)
+            lines.extend(['', '## 先确定读图顺序，再冻结几何', '',
+                          '对照至少三种读法。读者应能跟踪同一对象。判定必须先汇合再分支，独立方案不能被编号串行化。'
+                          '优先消除误读，不考核直线率。用不同的线重与彩度区分主操作和辅助状态。'
+                          '核对去字稿、灰度和原文。需要额外输入或不能复述时先改结构。', '',
+                          '### 逐线依赖', '', 'flow-sha256 '+digest(flow)])
+            for key,rule in flow['edges'].items():
+                lines.append('- '+key+' · '+_quote(rule['from'])+' → '+_quote(rule['to'])+
+                             ' · '+_quote(rule['signal'])+' · '+_quote(rule['when'])+' · p. '+str(rule['page']))
+            for key in ('terminal','forbid','emphasis'):
+                if flow.get(key): lines.append('- '+key+' '+_quote(flow[key]))
         if brief.get('route_plan'):
             lines.extend(['', '### 本图路线与禁止路径', '',
                           *['- '+_quote(row) for row in brief['route_plan']]])
@@ -87,6 +102,8 @@ def render(settings, reading, brief):
                       '保留公式上下标，列明无法转为文字的公式。重开副本改线、改字、改色并渲染，'
                       '对照印刷版复核每条旁路和判断出口。用户明确限定交付范围时遵守其要求。'])
     lines.append('仅按当前用户请求执行。未获授权不得外发、覆盖或发布。')
+    if brief.get('flow'):
+        lines = [line.replace('按 paper-2 分层。','按 paper-3 分层。') for line in lines]
     return '\n'.join(lines)+'\n'
 
 
@@ -106,19 +123,31 @@ def save_brief(desk, settings, reading, brief):
 
 def bind_prompts(desk, data):
     """Pin this reading's exact brief without machine-specific paths or private text."""
-    pinned = {}
+    pinned, plans = {}, {}
     for name in _figure_names(data):
         ref = desk/'references'/(name+'.json')
         if not ref.is_file():
             continue  # archived studies and independently authored plates
-        key = json.loads(ref.read_text(encoding='utf8')).get('task_prompt_sha256')
+        metadata = json.loads(ref.read_text(encoding='utf8'))
+        key = metadata.get('task_prompt_sha256')
         if key is None:
             continue  # pre-brief desk
         need(isinstance(key, str) and re.fullmatch('[0-9a-f]{64}', key), 'Invalid prompt digest')
         path = desk/'prompts'/(name+'-'+key[:16]+'.md')
         need(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==key,
              'Missing or changed task prompt for '+name+'. Revisit figures references before composing.')
+        body = path.read_text(encoding='utf8').splitlines()
+        if 'flow' in metadata or any(s.startswith('flow-sha256 ') for s in body):
+            from .method_flow import validate
+            from .scientific_color import digest
+            plan = validate(metadata.get('flow'))
+            need('flow-sha256 '+digest(plan) in body,'Flow differs from the prompt: '+name)
+            plans[name] = plan
         pinned[name] = key
+    for name in data.get('method_flow', {}):
+        need(name in plans, 'Retain the original flow plan when revising '+name)
+    if plans:
+        data['method_flow'] = plans
     if pinned:
         data['task_prompt_sha256'] = pinned
 

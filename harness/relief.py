@@ -327,6 +327,9 @@ def audit(scopes, ink):
         color = slot['fill']
         rows.append(dict(frame=key, area_pt2=area, original=slot['pigment'], fill=color,
                          luminance=round(luminance(color), 6), contrast=round(contrast(ink, color), 4)))
+        if 'tone' in slot:
+            from math import hypot
+            rows[-1].update(tone=slot['tone'],oklab_chroma=round(hypot(*_ab(color)),5))
         if modern:
             rows[-1].update(stage=slot['level']=='L1',
                             rgb_span=round((max(rgb(color))-min(rgb(color)))*255))
@@ -355,4 +358,64 @@ def audit(scopes, ink):
             report['card_depth'].update(version=2, cards=len(cards),
                                         flat_cards=sorted(set(cards)-set(raised)))
             report.update(version=2, curve='paper-2', ink=ink)
+    if rows and 'tone' in rows[0]:
+        report.update(version=3,curve='paper-3')
     return report
+
+
+def _ab(color):
+    """OKLab hue vector for an sRGB swatch under D65."""
+    r,g,b = (v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in rgb(color))
+    l = (.4122214708*r+.5363325363*g+.0514459929*b)**(1/3)
+    m = (.2119034982*r+.6806995451*g+.1073969566*b)**(1/3)
+    s = (.0883024619*r+.2817188376*g+.6299787005*b)**(1/3)
+    return 1.9779984951*l-2.428592205*m+.4505937099*s, .0259040371*l+.7827717662*m-.808675766*s
+
+
+def _linear(lightness,a,b):
+    l = (lightness+.3963377774*a+.2158037573*b)**3
+    m = (lightness-.1055613458*a-.0638541728*b)**3
+    s = (lightness-.0894841775*a-1.291485548*b)**3
+    return (4.0767416621*l-3.3077115913*m+.2309699292*s,
+            -1.2684380046*l+2.6097574011*m-.3413193965*s,
+            -.0041960863*l-.7034186147*m+1.707614701*s)
+
+
+@lru_cache(maxsize=4096)
+def print_face(base, ink, area, stage=False, secondary=False, emphasis=False):
+    """Follow seed hue in OKLab. Role controls chroma, area controls luminance."""
+    from math import hypot
+    need(isfinite(area) and area>0,'Invalid print area')
+    size = area/(area+4200)
+    target = .858+.076*size if stage else .474+.397*size
+    floor = 4.5*(luminance(ink)+.05)-.05
+    need(floor<.98, 'Choose darker text ink')
+    target = max(target, floor+.005)
+    ca,cb = _ab(base)
+    chroma = hypot(ca,cb)
+    role = .060 if emphasis else .023 if secondary else .038
+    amount = .010 if stage else role*(1-.3*size)
+    factor = min(4., amount/max(1e-9,chroma)) if chroma>.002 else 0.
+    # Reduce chroma before clipping. Keep area ordering independent of hue.
+    for _ in range(28):
+        lo,hi = 0.,1.
+        for _ in range(20):
+            L = (lo+hi)/2
+            triple = _linear(L,ca*factor,cb*factor)
+            if sum(x*w for x,w in zip(triple,(.2126,.7152,.0722)))<target:
+                lo=L
+            else:
+                hi=L
+        if min(triple)>=0 and max(triple)<=1:
+            break
+        factor *= .82
+    encoded = [round(255*(12.92*x if x<.0031308 else 1.055*x**(1/2.4)-.055)) for x in triple]
+    options = []
+    for dr in range(-2,3):
+        for dg in range(-1,2):
+            for db in range(-2,3):
+                c = hexcolor((v+d)/255 for v,d in zip(encoded,(dr,dg,db)))
+                if contrast(ink,c)>=4.5:
+                    options.append((abs(luminance(c)-target)+.000115*(abs(dr)+abs(dg)+abs(db)), c))
+    need(options, 'Print contrast below 4.5:1')
+    return min(options)[1]

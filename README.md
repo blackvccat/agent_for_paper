@@ -28,21 +28,9 @@ python3 paper.py install-skill "$HOME/.agents/skills"
 
 macOS 也可双击仓库根目录的 `Install-Paper-Figures.command` 完成同一操作。安装到当前系统用户的 Codex 本地发现目录，已存在同名目录时停止，不覆盖。新机器还需具备本项目的运行依赖。切换账号不会转移论文文件、网盘权限或任务上下文。项目版在当前目录使用仓库内的 paper.py，便携版使用随包附带的 .runtime，不依赖用户的电脑路径。
 
-## 一句话制图
-
-在载入本仓库项目规则的 Codex 会话中，提供论文后可以直接说“帮我画 Figure 2，沿用上一版的颜色”。助手先核对材料，自行组织任务并继续制图。说“只审图”或“只写提示词”时会保留你的操作范围。方法图工作台的 references 会把逐图任务写入工作台 prompts 目录，返回 task_prompt。改动目标或色卡时另存新记录。
-
-另一账号可打开同一项目。若需要在其他论文项目复用，可以在这份仓库根目录运行以下命令一次。
-
-~~~bash
-python3 paper.py install-skill "$HOME/.agents/skills"
-~~~
-
-安装到当前系统用户的 Codex 本地发现目录，已存在同名目录时停止，不覆盖。新机器还需具备本项目的运行依赖。切换账号不会转移论文文件、网盘权限或任务上下文。项目版在当前目录使用仓库内的 paper.py，便携版使用随包附带的 .runtime，不依赖用户的电脑路径。
-
 ## 本地扩展 · 先拟任务，按图验收
 
-使用当前目录的 paper.py。新建方法图先从原文写逐线计划并生成 task_prompt，所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
+本地 CAP V5 使用当前目录的 paper.py。短请求由助手补齐 [逐线任务与三个构图备选](paper-figure-workflow/references/anchors.md#先写本图提示词再排线)。新建分层方法图用 brief.flow 逐条登记真实输入、判定、拒绝出口和禁止依赖。references 先生成 task_prompt，study 对照实际线路的端口、页码和可达性。所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
 
 ## 本地扩展 · 几何锚点与凸版层次
 

@@ -17,6 +17,7 @@ from .render_backends import probe_chrome
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
+    "harness/method_flow.py",
     "harness/route_audit.py",
     "harness/editable_figure.py", "harness/pptx_math.py",
     "paper-figure-workflow/references/editable-figures.md",

@@ -155,6 +155,7 @@ class Score:
         if self.imprint is not None:
             self.ink=self.p.ink=self.palette['print.text']
             self.p.stock=data['print_profile']['inks']
+        self.method_flow=data.get('method_flow',{}).get(name)
         self.academic=data.get('academic',{}).get(name)
         self.structural_frames=bool(data.get('structure_version') and
                                     (data.get('method') or name in data.get('directed',[])))
@@ -357,8 +358,13 @@ class Score:
                 if self.relief:
                     from .relief import face, plate_face
                     pigment=paper
-                    paper=(plate_face(pigment,ink,w*h,group) if self.card_depth==2
-                           else face(pigment,ink,w*h))
+                    if self.method_flow:
+                        from .relief import print_face
+                        emphasis=self.prefix+key in self.method_flow.get('emphasis',[])
+                        paper=print_face(pigment,ink,w*h,group,secondary,emphasis)
+                    else:
+                        paper=(plate_face(pigment,ink,w*h,group) if self.card_depth==2
+                               else face(pigment,ink,w*h))
                 if self.academic.get('card_inks'):
                     from .scientific_color import contrast
                     need(contrast(ink,paper)>=4.5,'Method card text contrast below 4.5:1')
@@ -394,6 +400,8 @@ class Score:
             if self.card_depth==2 and not group:
                 ink,weight,dash=self.ink,(.91 if secondary else 1.14),None
                 style['radius']=2.65 if secondary else 3.1
+                if self.method_flow:
+                    weight=1.22 if emphasis else .81 if secondary else 1.02
         contour=(taper,paper,ink,weight,dash,cut,style.get('radius',3))
         self.contours[self.prefix+key]=contour
         if self.card_depth:
@@ -442,6 +450,9 @@ class Score:
         self.frames[key]=dict(title=title or '',ink=ink)
         if self.relief:
             self.frames[key].update(pigment=pigment,fill=paper)
+            if self.method_flow:
+                self.frames[key].update(tone='stage' if group else 'focus' if emphasis else
+                                        'support' if secondary else 'operation')
         if self.card_depth:
             self.frames[key].update(card_surface=surface,level=level)
         if self.structural_frames:
@@ -1984,6 +1995,12 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
         data['card_depth_version']=2
         from .figure_brief import bind_prompts
         bind_prompts(desk,data)
+        if data.get('method_flow'):
+            data['relief_curve']='paper-3'
+            for item in data['method_flow']:
+                plan=data.get('academic',{}).get(item) or {}
+                need(plan.get('layered_cards') and plan.get('relief',True),
+                     'A flow plan requires a composed layered method figure')
     if anchor is not None:
         from .relief import bind,changes
         bind(data,anchor)

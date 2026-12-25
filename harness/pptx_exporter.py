@@ -917,7 +917,12 @@ def _add_vector(slide, vector):
             for on, off in zip(dash[::2], dash[1::2]):
                 custom.append(_xml("ds", d=round(on / vector.line_width * 100000),
                                    sp=round(off / vector.line_width * 100000)))
-            ln.append(custom)
+            # A native preset survives viewers that ignore custom dash arrays.
+            # Keep other ratios, multiple segments and offsets as authored.
+            if len(custom)==1 and custom[0].get('d')=='400000' and custom[0].get('sp')=='300000':
+                ln.append(_xml('prstDash', val='dash'))
+            else:
+                ln.append(custom)
         join = {"round": "round", "bevel": "bevel", "miter": "miter"}[vector.join]
         ln.append(_xml(join, **({"lim": round(vector.miter_limit * 100000)} if join == "miter" else {})))
         for tag, marker in (("headEnd", vector.head), ("tailEnd", vector.tail)):
