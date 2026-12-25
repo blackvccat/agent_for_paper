@@ -192,6 +192,8 @@ class Plate:
                 for layer in self.parents[:2]:
                     g=ET.SubElement(layer,'g',{'transform':f'translate({x} {y})',
                         'data-latex':text,'fill':ink})
+                    if getattr(self,'editable_version',None):
+                        g.set('data-math-size',str(size))
                     for path,_ in paths:ET.SubElement(g,'path',d=path)
                 for _,(a,b,c,d) in paths:
                     self.labels.append((text,size,(x+a+self.dx,y+b+self.dy,x+c+self.dx,y+d+self.dy)))

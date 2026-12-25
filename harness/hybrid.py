@@ -315,7 +315,7 @@ def finish(root):
     parse_svg(blob)
     path=root/'4_final.svg'
     pdf=root/'4_final.pdf'
-    need(not path.exists() and not pdf.exists(),'Use a fresh run for new exports')
+    need(not any(p.exists() for p in (path,pdf,path.with_suffix('.pptx'))),'Use a fresh run for new exports')
     # MuPDF reads absolute SVG units inconsistently. Normalize only the print copy.
     def pt(value):
         m=re.fullmatch(r'([0-9.]+)(pt|mm|cm|in|px)?',value)
@@ -337,6 +337,8 @@ def finish(root):
     report=dict(status='pass',approved=False,assets=names,print_pt=[w,h],raster_images=0,
                 text_objects=len(scene.findall('.//{*}text')),paths=len(scene.findall('.//{*}path')),
                 svg_sha256=digest(path),pdf_sha256=digest(pdf))
+    from .editable_figure import export_figure
+    report['powerpoint']=export_figure(path)
     save(root/'4_check.json',report)
     return report
 
@@ -407,7 +409,10 @@ def export_desk(directory,name,plate,assets):
     ET.ElementTree(tree).write(root/'3_template.svg',encoding='utf-8')
     with fitz.open(directory/(name+'.pdf')) as pdf:
         need(not pdf[0].get_images(),'Raster objects in method export')
-    for ext in ('.svg','.pdf'):
+    extensions=['.svg','.pdf']
+    if getattr(plate,'editable_version',None)==1:
+        extensions.append('.pptx')
+    for ext in extensions:
         (root/('4_final'+ext)).write_bytes((directory/(name+ext)).read_bytes())
     save(root/'4_check.json',dict(approved=False,slots=slots,sources=sources,raster_images=0,
          files={str(p.relative_to(root)):digest(p) for p in sorted(root.rglob('*')) if p.is_file() and p.name!='4_check.json'}))

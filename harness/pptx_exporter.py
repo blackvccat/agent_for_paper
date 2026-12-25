@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
@@ -27,7 +27,7 @@ from fontTools.svgLib.path import parse_path
 from PIL import ImageColor
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
@@ -72,6 +72,9 @@ class Vector:
     dash: tuple
     rule: str
     gradient: bool
+    preset: tuple = ()
+    head: tuple = ()
+    tail: tuple = ()
 
     def opaque_signature(self):
         paint = [c for c in (self.fill, self.stroke) if c is not None]
@@ -297,8 +300,11 @@ def _segments_intersect(first, second):
         b0, b1 = min(p[axis] for p in second), max(p[axis] for p in second)
         if a1 < b0 or b1 < a0:
             return False
+    # fontTools may report intersections of the supporting infinite lines.
+    # An intersection must be on both finite segments to change their winding.
     if (first[0] in (second[0], second[-1]) or first[-1] in (second[0], second[-1])
-            or segmentSegmentIntersections(first, second)):
+            or any(-_EPS <= hit.t1 <= 1+_EPS and -_EPS <= hit.t2 <= 1+_EPS
+                   for hit in segmentSegmentIntersections(first, second))):
         return True
     if len(first) == len(second) == 2:
         dx, dy = (first[1][k] - first[0][k] for k in (0, 1))
@@ -344,6 +350,25 @@ def _winding(commands, fill_rule):
 
 def _scale(t):
     return math.hypot(t.xx, t.xy), math.hypot(t.yx, t.yy)
+
+
+def _primitive(node, tag, transform):
+    """Only choose a preset when it reproduces the transformed SVG outline."""
+    if abs(transform.xy) > _EPS or abs(transform.yx) > _EPS:
+        return ()
+    if tag in ("ellipse", "circle"):
+        return (MSO_SHAPE.OVAL,)
+    if tag == "rect":
+        width, height = _coordinates(node, ("width", "height"))
+        rx = min(width/2, _length(node.get("rx", node.get("ry", "0"))))
+        ry = min(height/2, _length(node.get("ry", node.get("rx", "0"))))
+        if min(rx, ry) <= 0:
+            return (MSO_SHAPE.RECTANGLE,)
+        sx, sy = _scale(transform)
+        short = min(width*sx, height*sy)
+        if short > _EPS and math.isclose(rx*sx, ry*sy, rel_tol=1e-7):
+            return (MSO_SHAPE.ROUNDED_RECTANGLE, round(100000*rx*sx/short))
+    return ()
 
 
 @lru_cache(maxsize=32)
@@ -431,7 +456,8 @@ class _Compiler:
         else:
             self.geometry_cache[key] = _recording(path, transform)
         commands = self.geometry_cache[key]
-        fill, grad_fill = (None, False) if tag == "line" else self._paint(name, "fill", style, opacity)
+        straight = len(commands) == 3 and commands[1][0] == "lineTo" and commands[-1][0] == "endPath"
+        fill, grad_fill = (None, False) if straight or tag == "line" else self._paint(name, "fill", style, opacity)
         stroke, grad_stroke = self._paint(name, "stroke", style, opacity)
         width = _length(style["stroke-width"])
         if width <= 0:
@@ -454,7 +480,8 @@ class _Compiler:
             self.warnings.append({"object": name, "reason": "SVG dash phase uses zero offset in native PPTX"})
         replacement = Vector(name, commands, fill, stroke, width * scale, style["stroke-linecap"],
                              style["stroke-linejoin"], float(style["stroke-miterlimit"]),
-                             tuple(d * scale for d in dash_values), style["fill-rule"], grad_fill or grad_stroke)
+                             tuple(d * scale for d in dash_values), style["fill-rule"], grad_fill or grad_stroke,
+                             _primitive(node, tag, transform))
         previous = self.atoms[-1] if self.atoms else None
         match = replacement.opaque_signature()
         if match is not None and isinstance(previous, Vector) and previous.opaque_signature() == match:
@@ -652,23 +679,195 @@ def _drawing_path(commands, rect, fill, stroke):
     return path
 
 
-def _add_vector(slide, vector):
-    bounds = BoundsPen(None)
-    replayRecording(vector.commands, bounds)
-    if bounds.bounds is None:
+def _arrow_attrs(kind, length, width, weight):
+    # DrawingML offers three relative dimensions for each end of a line.
+    def size(value):
+        ratio = value / weight
+        return "sm" if ratio < 2.5 else "med" if ratio < 4 else "lg"
+
+    return kind, size(length), size(width)
+
+
+def _straight_runs(commands):
+    if (len(commands) < 3 or commands[0][0] != "moveTo" or commands[-1][0] != "endPath"
+            or any(op != "lineTo" for op, _ in commands[1:-1])):
+        return ()
+    return tuple(points[0] for _, points in commands[:-1])
+
+
+def _as_stroke(vector):
+    """Recover a single editable line from the studio's open V-tip or physical dashes."""
+    if vector.fill or not vector.stroke or vector.dash:
+        return vector
+    contours = _contours(vector.commands)
+    if len(contours) < 2:
+        return vector
+    runs = [_straight_runs(c) for c in contours]
+    if len(runs) == 2 and len(runs[0]) == 3 and len(runs[1]) == 2:
+        (a, tip, b), (joint, c) = runs
+        mid = ((b[0] + c[0])/2, (b[1] + c[1])/2)
+        length, width = math.dist(mid, tip), math.dist(b, c)
+        if (min(length, width) > _EPS and math.dist(joint, tip) < _EPS
+                and math.isclose(math.dist(a, mid) + length, math.dist(a, tip), abs_tol=1e-5)
+                and math.isclose(math.dist(b, tip), math.dist(c, tip), abs_tol=1e-5)):
+            return replace(vector, commands=tuple(contours[0][:2] + [("endPath", ())]),
+                           tail=_arrow_attrs("arrow", length, width, vector.line_width))
+    # Only fold regular, collinear, equally spaced physical dashes; never join
+    # independent data marks or guess the extent of a gap at a corner.
+    if len(runs) >= 3 and all(len(run) == 2 for run in runs):
+        start, end = runs[0][0], runs[-1][1]
+        lengths = [math.dist(*run) for run in runs]
+        gaps = [math.dist(a[1], b[0]) for a, b in zip(runs, runs[1:])]
+        if (min(lengths + gaps) > _EPS
+                and math.isclose(math.dist(start, end), sum(lengths) + sum(gaps), abs_tol=1e-6)
+                and max(gaps) - min(gaps) < 1e-6 and lengths[-1] <= lengths[0] + 1e-6
+                and max(lengths[:-1]) - min(lengths[:-1]) < 1e-6):
+            return replace(vector, dash=(lengths[0], gaps[0]),
+                           commands=(("moveTo", (start,)), ("lineTo", (end,)), ("endPath", ())))
+    return vector
+
+
+def _fuse_tip(shaft, candidate):
+    """Match the adjacent triangle only at the actual centerline, pointing outwards."""
+    if (not isinstance(candidate, Vector) or candidate.stroke or candidate.fill != shaft.stroke
+            or candidate.gradient or len(candidate.commands) != 5
+            or [k for k, _ in candidate.commands] != ["moveTo", "lineTo", "lineTo", "lineTo", "closePath"]):
         return None
-    left, top, right, bottom = map(_emu, bounds.bounds)
-    width = max(1, right - left)
-    height = max(1, bottom - top)
-    rect = left, top, width, height
+    corners = [p[0] for _, p in candidate.commands[:3]]
+    for n, tip in enumerate(corners):
+        b, c = corners[n-1], corners[n-2]
+        mid = ((b[0]+c[0])/2, (b[1]+c[1])/2)
+        length, width = math.dist(tip, mid), math.dist(b, c)
+        if (length < 1e-5 or not .25 <= width/length <= 2
+                or abs(math.dist(b, tip) - math.dist(c, tip)) > .002):
+            continue
+        for side in ("tail", "head"):
+            if getattr(shaft, side):
+                continue
+            at_end = side == "tail"
+            idx = -2 if at_end else 0
+            op, pts = shaft.commands[idx]
+            here = pts[-1]
+            prev = ((pts[-2] if len(pts) > 1 else shaft.commands[-3][1][-1])
+                    if at_end else shaft.commands[1][1][0])
+            distance = math.dist(prev, here)
+            if not distance or math.dist(tip, here) + math.dist(mid, here) > length + .002:
+                continue
+            if sum((here[d]-prev[d])*(tip[d]-mid[d]) for d in (0, 1)) < .998 * distance * length:
+                continue
+            commands = list(shaft.commands)
+            commands[idx] = op, (*pts[:-1], tip)
+            marker = _arrow_attrs("triangle", length, width, shaft.line_width)
+            return replace(shaft, commands=tuple(commands), **{side: marker})
+    return None
+
+
+def _native_strokes(atoms):
+    items = [_as_stroke(atom) if isinstance(atom, Vector) else atom for atom in atoms]
+    consumed, merged = set(), []
+    for i, shaft in enumerate(items):
+        if (not isinstance(shaft, Vector) or not shaft.stroke or shaft.fill or shaft.gradient
+                or len(shaft.commands) < 3 or shaft.commands[-1][0] != "endPath"
+                or len(_contours(shaft.commands)) != 1):
+            continue
+        # Studio writes the tip first, the scene renderer writes it last and
+        # may add a second tip for bidirectional links.
+        for j in (i-1, i+1, i+2):
+            if j < 0 or j >= len(items) or j in consumed or (j == i+2 and j-1 not in consumed):
+                continue
+            result = _fuse_tip(shaft, items[j])
+            if result is not None:
+                merged.append({"head": items[j].name, "shaft": shaft.name})
+                consumed.add(j)
+                items[i] = shaft = result
+    return [atom for i, atom in enumerate(items) if i not in consumed], merged
+
+
+def _split_turnbacks(atoms):
+    """A U-turn cannot express its excursion as a fraction of a zero-size axis.
+
+    Some viewers omit a connector with custom geometry altogether. Split a
+    same-edge arrow in the middle of its return lane into two preset elbows,
+    preserving the tip on the final piece. The caller can group both names.
+    """
+    result, splits = [], []
+    for vector in atoms:
+        if not isinstance(vector, Vector) or not (vector.head or vector.tail):
+            result.append(vector)
+            continue
+        points = _straight_runs(vector.commands)
+        if len(points) != 4:
+            result.append(vector)
+            continue
+        a, b, c, d = points
+        axis = 0 if abs(b[0]-a[0]) > 1e-5 else 1
+        if (abs(a[axis]-d[axis]) > 1e-5 or abs(b[axis]-c[axis]) > 1e-5 or
+                abs(a[1-axis]-b[1-axis]) > 1e-5 or abs(c[1-axis]-d[1-axis]) > 1e-5):
+            result.append(vector)
+            continue
+        mid = tuple((u+v)/2 for u,v in zip(b,c))
+        names = [vector.name + "--route-1", vector.name + "--route-2"]
+        for i, (start, corner, end) in enumerate(((a,b,mid), (mid,c,d))):
+            result.append(replace(vector, name=names[i], head=() if i else vector.head,
+                                  tail=vector.tail if i else (),
+                                  commands=(("moveTo", (start,)), ("lineTo", (corner,)),
+                                            ("lineTo", (end,)), ("endPath", ()))))
+        splits.append({"shaft": vector.name, "parts": names})
+    return result, splits
+
+
+def _elbow(slide, points):
+    """Map user-space bends to DrawingML guides in the preset's local axes."""
+    if not 3 <= len(points) <= 6:
+        return None
+    vertical = abs(points[1][0] - points[0][0]) < 1e-5
+    if vertical:
+        # All bentConnectorN presets start horizontally. Invert the final
+        # 90 degree rotation around the endpoint midpoint BEFORE computing flips.
+        cx, cy = ((a+b)/2 for a, b in zip(points[0], points[-1]))
+        points = [(cx+y-cy, cy+cx-x) for x, y in points]
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        if abs(a[1-i%2] - b[1-i%2]) > 1e-5:
+            return None
+    start, end = points[0], points[-1]
+    guides = []
+    for i, bend in enumerate(points[1:-2]):
+        axis = i % 2
+        extent = end[axis] - start[axis]
+        if abs(extent) < 1e-5:
+            return None  # Same-edge U-turn has a zero-size preset axis.
+        adj = round(100000*(bend[axis]-start[axis])/extent)
+        if abs(adj) > 2147483647:
+            return None
+        guides.append(adj)
+    shape = slide.shapes.add_connector(MSO_CONNECTOR.ELBOW, *map(_emu, (*start, *end)))
+    geom = shape._element.spPr.prstGeom
+    geom.set("prst", f"bentConnector{len(points)-1}")
+    for i, val in enumerate(guides, 1):
+        geom.find(qn("a:avLst")).append(_xml("gd", name=f"adj{i}", fmla=f"val {val}"))
+    if vertical:
+        shape.rotation = 90
+    return shape
+
+
+def _native_geometry(slide, vector, rect):
+    if vector.preset:
+        shape = slide.shapes.add_shape(vector.preset[0], *rect)
+        if len(vector.preset) > 1:
+            geom = shape._element.spPr.prstGeom
+            geom.find(qn("a:avLst")).append(_xml("gd", name="adj", fmla=f"val {vector.preset[1]}"))
+        return shape
+    if vector.stroke and not vector.fill:
+        points = _straight_runs(vector.commands)
+        if len(points) == 2 and math.dist(*points) > _EPS:
+            return slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, *map(_emu, (*points[0], *points[1])))
+        elbow = _elbow(slide, points)
+        if elbow is not None:
+            return elbow
+    # A custom curve with an arrow uses a freeform plus a native line end,
+    # not a custom p:cxnSp, which some viewers silently omit altogether.
     shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, *rect)
-    shape.name = vector.name
-    shape_el = shape._element
-    for tag in ("p:style", "p:txBody"):
-        element = shape_el.find(qn(tag))
-        if element is not None:
-            shape_el.remove(element)
-    sp = shape_el.spPr
+    sp = shape._element.spPr
     a = _xml("custGeom")
     sp.replace(sp.prstGeom, a)
     for tag in ("avLst", "gdLst", "ahLst", "cxnLst"):
@@ -682,10 +881,31 @@ def _add_vector(slide, vector):
     if vector.stroke:
         paths.append(_drawing_path(vector.commands, rect, "none", True))
     if not len(paths):
-        shape_el.getparent().remove(shape_el)
+        shape._element.getparent().remove(shape._element)
         return None
     a.append(paths)
-    _set_color(shape.fill, vector.fill)
+    return shape
+
+
+def _add_vector(slide, vector):
+    bounds = BoundsPen(None)
+    replayRecording(vector.commands, bounds)
+    if bounds.bounds is None:
+        return None
+    left, top, right, bottom = map(_emu, bounds.bounds)
+    rect = left, top, max(1, right - left), max(1, bottom - top)
+    shape = _native_geometry(slide, vector, rect)
+    if shape is None:
+        return None
+    shape.name = vector.name
+    shape_el = shape._element
+    for tag in ("p:style", "p:txBody"):
+        element = shape_el.find(qn(tag))
+        if element is not None:
+            shape_el.remove(element)
+    sp = shape_el.spPr
+    if shape.shape_type != MSO_SHAPE_TYPE.LINE:
+        _set_color(shape.fill, vector.fill)
     _set_color(shape.line.fill, vector.stroke)
     if vector.stroke:
         shape.line.width = max(1, _emu(vector.line_width))
@@ -700,6 +920,9 @@ def _add_vector(slide, vector):
             ln.append(custom)
         join = {"round": "round", "bevel": "bevel", "miter": "miter"}[vector.join]
         ln.append(_xml(join, **({"lim": round(vector.miter_limit * 100000)} if join == "miter" else {})))
+        for tag, marker in (("headEnd", vector.head), ("tailEnd", vector.tail)):
+            if marker:
+                ln.append(_xml(tag, type=marker[0], len=marker[1], w=marker[2]))
     return shape
 
 
@@ -770,7 +993,9 @@ def export_pptx(svg_path, output_path, allow_raster=False):
     deck.slide_width, deck.slide_height = map(_emu, size)
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     expected = []
-    for atom in compiler.atoms:
+    atoms, merged = _native_strokes(compiler.atoms)
+    atoms, splits = _split_turnbacks(atoms)
+    for atom in atoms:
         if isinstance(atom, LiveText):
             shape = _add_text(slide, atom)
             kind, txt = "text", atom.text
@@ -795,8 +1020,23 @@ def export_pptx(svg_path, output_path, allow_raster=False):
     if len(reopened.slides) != 1 or (reopened.slide_width, reopened.slide_height) != tuple(map(_emu, size)):
         raise ValueError("Reopened PPTX changed the requested slide dimensions")
     actual = []
+    connectors = arrows = elbows = custom = presets = freeforms = freeform_arrows = 0
     for shape in reopened.slides[0].shapes:
         if shape.shape_type == MSO_SHAPE_TYPE.FREEFORM and shape._element.spPr.custGeom is not None:
+            freeforms += 1
+            sp = shape._element.spPr
+            freeform_arrows += int(sp.ln is not None and any(
+                sp.ln.find(qn(tag)) is not None for tag in ("a:tailEnd", "a:headEnd")))
+            actual.append((shape.name, "vector", None))
+        elif shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE:
+            presets += 1
+            actual.append((shape.name, "vector", None))
+        elif shape.shape_type == MSO_SHAPE_TYPE.LINE:
+            sp = shape._element.spPr
+            connectors += 1
+            custom += int(sp.custGeom is not None)
+            elbows += int(sp.prstGeom is not None and sp.prstGeom.get("prst", "").startswith("bentConnector"))
+            arrows += int(any(sp.ln.find(qn(tag)) is not None for tag in ("a:tailEnd", "a:headEnd")))
             actual.append((shape.name, "vector", None))
         elif shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX:
             actual.append((shape.name, "text", shape.text_frame.text))
@@ -821,6 +1061,10 @@ def export_pptx(svg_path, output_path, allow_raster=False):
             "slide_size_pt": list(size), "native_shape_count": len(actual), "shape_count": len(actual),
             "vector_shapes": counts["vector"], "text_shapes": counts["text"],
             "image_shapes": counts["picture"], "allow_raster": bool(allow_raster), "reopened": True,
+            "connector_shapes": connectors, "arrow_shapes": arrows + freeform_arrows, "elbow_shapes": elbows,
+            "freeform_arrows": freeform_arrows,
+            "custom_connectors": custom, "preset_shapes": presets, "freeform_shapes": freeforms,
+            "merged_arrowheads": merged, "split_routes": splits,
             "gradient_downgrades": compiler.gradients, "deduplicated_shapes": compiler.deduplicated,
             "geometry_cache": {"unique_paths": len(compiler.geometry_cache), "hits": compiler.geometry_hits},
             "hidden_or_empty": compiler.hidden, "warnings": compiler.warnings,

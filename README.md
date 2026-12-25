@@ -151,6 +151,10 @@ python3 paper.py figures review --source paper.pdf --desk new-study --edition ID
 
 工作台随原稿提取可用的线框色相，在纸面、主干、重点和数据身份之间分配颜色。颜色不足时标明后备来源。单墨、双墨或灰阶的框线设计可在同一份图稿上比较，量值与科学色标独立保留。详见[印刷配色](paper-figure-workflow/references/color.md)。
 
+## 直接修改图中的线和字
+
+本地扩展默认附带 PowerPoint 文件。新制或修订的整体布局在 study 生成可编辑校样，在 paint 生成按图号命名的 PPTX、SVG、PDF 和 PNG。核心操作卡的纸边、正面、亮线分别可调。跨卡连接线保留原生线端，移动卡片后请核对线端。可在[制作说明](paper-figure-workflow/references/editable-figures.md)查看自动提示词、兼容性和旧图转换办法。论文纸面尺寸仍以 PDF 为准。
+
 ## 第一次安装
 
 以下命令安装 v3.65.0。插件内部版本号为 `3.65.0-harness`。

@@ -13,6 +13,14 @@
     "output": "task_prompt",
     "modes": ["draw", "revise", "review", "layout", "plot", "prompt"]
   },
+  "editable_figure": {
+    "version": 1,
+    "guide": "paper-figure-workflow/references/editable-figures.md",
+    "outputs": ["figures study (composed proof)", "figures paint", "hybrid finish"],
+    "reexport": "export-pptx --figure",
+    "card_depth_version": 1,
+    "required_backends": ["pptx-ooxml"]
+  },
   "geometry_anchor": {
     "version": "method-anchor-v1",
     "template_folder": "paper-figure-workflow/templates/anchors",
@@ -67,6 +75,7 @@
       "3_template.svg",
       "4_final.svg",
       "4_final.pdf",
+      "4_final.pptx",
       "4_check.json"
     ]
   },
@@ -255,7 +264,7 @@
     "figure_desk": "Manuscript, source-linked operations, authored boundaries, independent bindings for non-evidence artwork, typed signals and measured publication constraints. Optional authorized TeX copy and exact placeholder mapping for reflow."
   },
   "output_contract": {
-    "hybrid": "1_visual_draft.png or 1_icon_sheet.png for commissioned work, 2_assets/, 3_template.svg, 4_final.svg, 4_final.pdf and 4_check.json. Never automatically approved.",
+    "hybrid": "1_visual_draft.png or 1_icon_sheet.png for commissioned work, 2_assets/, 3_template.svg, 4_final.svg, 4_final.pdf, 4_final.pptx and 4_check.json. Never automatically approved.",
     "thread": "A shared reader question in labels.runs groups printed evidence across modules, from reference widths to actual print locations in the reading proof.",
     "within_module": "scope.inside and transfers trace an anchored change between named child frames. Local steps survive withdrawal and are navigable in the reading proof.",
     "module_lettering": "labels.runs → real mixed text and TeX widths at references → vector study and print → copyeditor.readings and SVG data-latex",

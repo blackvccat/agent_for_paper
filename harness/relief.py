@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from math import isfinite
+import re
 
 from .review_contracts import need
 from .scientific_color import contrast, digest, hexcolor, luminance, rgb
@@ -195,6 +196,54 @@ def face(base, ink, area):
     return min(options)[1]
 
 
+def card_surface(score, name, level, bounds, contour):
+    """Editable print layers, back to front. Ports always refer to the front face.
+
+    A short coloured edge and a fainter contact footprint model paper thickness.
+    Use no blur, gradient or off-slide duplicate. Stages and supporting groups stay
+    flat. A directional silhouette keeps its authored edge instead of a box.
+    """
+    p = score.p
+    taper, paper, ink, weight, dash, cut, radius = contour
+    x, y, w, h = bounds.x, bounds.y, bounds.w, bounds.h
+    token = name if re.fullmatch('[A-Za-z0-9_-]+', name) and '--' not in name else digest(name)[:16]
+    group = 'relief-' + token
+    if group in p.ids:
+        group += '-' + str(len(p.ids))
+    depth = dict(group=group, layers=['face'])
+    # Confine the footprint to the actual canvas and any nested local frame.
+    # In a tight slot, remove the backing before touching the front geometry.
+    right = min(score.area[0], p.w-p.dx) - x - w
+    below = min(score.area[1], p.h-p.dy) - y - h
+    scale = min(1., w/22, h/22, (right-.35)/1.46, (below-.35)/2.52)
+    raised = level == 'L2' and scale >= .6 and not (cut or taper or dash)
+    with p.group(group):
+        for parent in p.parents:
+            parent.set('data-level', level)
+        if raised:
+            def shade(amount):
+                return hexcolor(a+(b-a)*amount for a,b in zip(rgb(paper),rgb(ink)))
+            depth.update(layers=['contact', 'edge', 'face', 'light'],
+                         contact=shade(.12), edge=shade(.43), light='#FFFFFF',
+                         dx_pt=round(1.46*scale,3), dy_pt=round(2.52*scale,3))
+            for layer, ratio in (('contact',1.), ('edge',.71)):
+                p.rect(x+depth['dx_pt']*ratio, y+depth['dy_pt']*ratio,
+                       w, h, depth[layer], None, 0, radius)
+        score.outline(bounds, *contour)
+        if raised:
+            # The single inset glint follows the upper-left corner, never
+            # encircles the card or enters the connector registry.
+            u, v = x+1., y+1.
+            r = max(0., radius-1.)
+            p.path(f'M{u} {y+h-2.8} V{v+r} Q{u} {v} {u+r} {v} H{x+w-2.8}',
+                   None, depth['light'], .72)
+        for parent in p.parents:
+            need(len(parent)==len(depth['layers']), 'Unexpected relief layer count')
+            for node, layer in zip(parent,depth['layers']):
+                node.set('id', group+'--'+layer)
+    return depth
+
+
 def audit(scopes, ink):
     rows = []
     for key, slot in scopes.items():
@@ -210,4 +259,18 @@ def audit(scopes, ink):
                   if a['area_pt2'] < b['area_pt2'] and a['luminance'] > b['luminance']+.002]
     need(not inversions, 'Larger relief faces must be lighter: '+str(inversions))
     need(all(r['contrast'] >= 4.5 for r in rows), 'Relief text contrast below 4.5:1')
-    return dict(version=1, frames=rows, inversions=inversions, tolerance=.002)
+    report = dict(version=1, frames=rows, inversions=inversions, tolerance=.002)
+    depths = {k: v['card_surface'] for k,v in scopes.items() if 'card_surface' in v}
+    if depths:
+        raised = []
+        for k, depth in depths.items():
+            if depth['layers'] == ['face']:
+                continue
+            need(scopes[k]['level']=='L2' and depth['layers']==['contact','edge','face','light'],
+                 'Reserve the raised edge for the main operation')
+            need(luminance(depth['edge']) < luminance(depth['contact']) <
+                 luminance(scopes[k]['fill']) < luminance(depth['light']),
+                 'Check paper edge and highlight contrast')
+            raised.append(k)
+        report['card_depth'] = dict(version=1, raised=raised, surfaces=len(depths))
+    return report

@@ -92,6 +92,7 @@ class Score:
         self.palette=palette
         self.academic=None
         self.relief=False
+        self.card_depth=False
         self.structural_frames=False
         self.secondary_groups=set()
         self.ink=self.color('ink')
@@ -138,6 +139,7 @@ class Score:
 
     def studio(self,data,name):
         apply_lettering(self,data,name)
+        self.p.editable_version=data.get('editable_version')
         self.interiors=data.get("modules",{}).get(name,{})
         self.node_sources=data.get('method',{}).get('node_sources',{})
         self.p.prepare_runs(self.style,[self.interiors,data.get('figures',{}).get(name),
@@ -164,6 +166,7 @@ class Score:
         if self.academic is not None:
             self.relief=bool(data.get('relief_version')==1 and self.academic.get('layered_cards')
                              and self.academic.get('relief',True))
+            self.card_depth=self.relief and data.get('card_depth_version')==1
             self.p.round_caps=self.academic.get('round_caps',False)
             self.p.icon_cutout=self.academic.get('cutout',False)
             self.p.photo_mount=self.academic.get('depth',True) and not self.p.icon_cutout
@@ -355,7 +358,7 @@ class Score:
                 if self.academic.get('card_inks'):
                     from .scientific_color import contrast
                     need(contrast(ink,paper)>=4.5,'Method card text contrast below 4.5:1')
-                if not (taper or cut) and not (self.structural_frames and (group or secondary)):
+                if not self.card_depth and not (taper or cut) and not (self.structural_frames and (group or secondary)):
                     scale = .72 if group else 1
                     steps=(((.62,1.03,.23),) if self.relief else
                            ((1.5,2.1,.10),(1.1,1.7,.13),(.8,1.33,.16),(.5,.95,.18)))
@@ -382,11 +385,16 @@ class Score:
             elif secondary:
                 ink,weight,dash=tint(self.ink,.38),.38,None
             else:
-                ink,weight,dash=self.ink,.94,None
-            style['radius']=4.5 if group else 1.65 if secondary else 2
+                ink,weight,dash=self.ink,1.06 if self.card_depth else .94,None
+            style['radius']=4.5 if group else 1.65 if secondary else 2.5 if self.card_depth else 2
         contour=(taper,paper,ink,weight,dash,cut,style.get('radius',3))
         self.contours[self.prefix+key]=contour
-        self.outline(Bounds(x,y,w,h),*contour)
+        if self.card_depth:
+            from .relief import card_surface
+            level='L3' if secondary else 'L1' if group else 'L2'
+            surface=card_surface(self,self.prefix+key,level,Bounds(x,y,w,h),contour)
+        else:
+            self.outline(Bounds(x,y,w,h),*contour)
         # A short operator belongs on its silhouette. Use the real type size
         # and the centre of the usable face, independent of orientation.
         if 'caption' in style:
@@ -427,6 +435,8 @@ class Score:
         self.frames[key]=dict(title=title or '',ink=ink)
         if self.relief:
             self.frames[key].update(pigment=pigment,fill=paper)
+        if self.card_depth:
+            self.frames[key].update(card_surface=surface,level=level)
         if self.structural_frames:
             self.frames[key].update(level=level,fill=paper,weight=weight,dash=dash)
         if role:self.frames[key].update(role=role,fill=paper,weight=weight,dash=dash)
@@ -1950,12 +1960,15 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None):
             need(not missing,figure+' | '+' | '.join(missing))
         if len(settings.get('layout',{}).get('columns',[]))==2:
             data['double_column_version']=1
+    # Freeze the companion contract in the study id. Older receipts replay unchanged.
+    data['editable_version']=1
     if not revised or 'method_style' in patch:
         if revised:data['method_style']=patch['method_style']
         method_style(data,data['figures'] if data.get('method') else data.get('directed',[]))
     if any((v or {}).get('layered_cards') for v in data.get('academic',{}).values()):
         data['relief_version']=1
         data['relief_curve']='paper-1'
+        data['card_depth_version']=1
     if anchor is not None:
         from .relief import bind,changes
         bind(data,anchor)
@@ -2060,6 +2073,9 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None):
             pilot,notes[key]=compose(desk,data,key,scene,settings,assets)
             views[key]=pilot,target/('proof-'+key)
             proof=pilot.p.export(target/('proof-'+key),108)
+            from .editable_figure import export_figure
+            result.setdefault('powerpoint',{})[key]=export_figure(target/('proof-'+key+'.svg'),
+                        allow_raster=bool(assets),body_pt=settings['style'].get('figure_body_pt',8.5))
             detail_proof(target/('proof-'+key),pilot)
             focus_proof(target/('proof-'+key),notes[key])
             notes[key]['copyeditor']['collisions']=proof['collisions']
@@ -2167,6 +2183,10 @@ def paint(desk,spec):
     report={}
     for name,score in scenes.items():
         proof=score.export(directory/name)
+        if data.get('editable_version')==1:
+            from .editable_figure import export_figure
+            proof['powerpoint']=export_figure(directory/(name+'.svg'),allow_raster=bool(assets),
+                                             body_pt=settings['style'].get('figure_body_pt',8.5))
         if getattr(score.p,'hybrid_palette',None):
             from .hybrid import export_desk
             export_desk(directory,name,score.p,assets)
@@ -2192,7 +2212,8 @@ def paint(desk,spec):
     store(directory/'editorial.json',notes)
     receipt=dict(paper=settings['source'],edition=revision,study=token,source=plan,
                  files={p.name:sha(p) for p in sorted(directory.iterdir())
-                        if p.suffix in ('.png','.pdf','.svg','.html') or p.name=='editorial.json'},
+                        if p.suffix in ('.png','.pdf','.svg','.html') or p.name=='editorial.json' or
+                        (p.suffix=='.pptx' and p.stem in report and 'powerpoint' in report[p.stem])},
                  figures=report)
     if (directory/'hybrid').is_dir():
         receipt['hybrid_files']={str(p.relative_to(directory)):sha(p) for p in
@@ -2252,6 +2273,10 @@ def selected(desk,edition,source):
                  'Replayed editorial record disagrees')
         need(demo['figures']==d['figures'],'Study or measured edition changed')
         for name in _designs(d['source']):
+            if data.get('editable_version')==1:
+                companion=name+'.pptx'
+                need(d['files'].get(companion)==sha(Path(demo['folder'])/companion),
+                     'Replayed PowerPoint does not match the selected edition')
             detail=name+'.details.html'
             if detail in d['files']:
                 need(sha(path/detail)==sha(Path(demo['folder'])/detail),'Changed detail proof')
@@ -2266,7 +2291,7 @@ def handoff(desk,edition,out):
     obj=read(desk/'studies'/d['study']/'source.json')
     # Return editable intent. The frozen inks travel in source.json and editorial.json.
     store(out/'studies.json',{k:v for k,v in obj['data'].items()
-                              if k not in ('print_profile','frame_version')})
+                              if k not in ('print_profile','frame_version','editable_version','card_depth_version')})
     store(out/'plates.json',d['source'])
     store(out/'edit.json',{'from':edition,'figures':{}})
     # Preserve the selected composition, not just two unrelated arrays of drawing commands.

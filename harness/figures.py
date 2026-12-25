@@ -74,6 +74,7 @@ def start(source,out,page=1,pages=None,venue='auto'):
     brief+='\n\n'+sheet.with_name('method-quality.md').read_text(encoding='utf8')
     brief+='\n\n'+sheet.with_name('hybrid.md').read_text(encoding='utf8')
     brief+='\n\n'+sheet.with_name('anchors.md').read_text(encoding='utf8')
+    brief+='\n\n'+sheet.with_name('editable-figures.md').read_text(encoding='utf8')
     if os.environ.get('PAPER_FIGURE_EXTERNAL_REVIEW')=='1':
         brief+='\n此处已配置外部双审。交付 EDITION 后停下，由外部发起两位独立读者，无需自行再调用 review。\n'
     brief=('用户可用短句交代目标。由助手自行组织任务，references 返回 task_prompt 后读取并按原要求继续。'
@@ -463,7 +464,7 @@ def issue_plan(desk,req):
          required_reviewers=[source],mechanism_reviews=[contract])
     step('blueprint',[design['blueprint']],['semantic_layout','art_direction','visual_slot_reservation'],
          blueprint_contracts=[design])
-    files=[name+s for s in ('.pdf','.svg','.png')]
+    files=[name+s for s in ('.pdf','.svg','.png','.pptx')]
     step('canvas',[canvas['scene'],*(work/f for f in files)],sc+vi,figure_reviews=[canvas],
          required_reviewers=[science,visual],reviewer_checks={science:sc,visual:vi})
     step('approved_figures',[*(dest/'figures'/f for f in files),edit/'desk.zip',edit/'mechanism.json',
@@ -659,7 +660,10 @@ def verify_plate(g,stage,contract,row,reviewer,evidence):
         plates.selected(desk,selected['edition'],source)
         cache.add(identity)
         g._selected_prints=cache
-    for ext in ('.pdf','.svg','.png'):
+    extensions=['.pdf','.svg','.png']
+    if str(image.with_suffix('.pptx').resolve()) in g.outputs(stage):
+        extensions.append('.pptx')
+    for ext in extensions:
         path=image.with_suffix(ext)
         need(str(path.resolve()) in g.outputs(stage) and sha(path)==record['files'][key+ext],
              'The delivery file differs from the reviewed edition')
@@ -726,7 +730,10 @@ def package_plate(desk,root,g):
     qa=root/'qa_and_advisory'
     edit=root/'editable_sources'
     for path in [qa,edit,root/'figures']:path.mkdir(exist_ok=True,parents=True)
-    for ext in ('.pdf','.png','.svg'):
+    extensions=['.pdf','.png','.svg']
+    if str((w/(key+'.pptx')).resolve()) in g.outputs(g.steps['canvas']):
+        extensions.append('.pptx')
+    for ext in extensions:
         shutil.copyfile(w/(key+ext),root/'figures'/(key+ext))
     for f in ('mechanism.json','blueprint.json'):shutil.copyfile(w/f,edit/f)
     folder=desk/'editions'/read(w/'scene.json')['edition']

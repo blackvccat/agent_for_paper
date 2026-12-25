@@ -181,6 +181,8 @@ def _parser(command=None):
     pptx.add_argument("--allow-raster", action="store_true",
                       help="Permit explicitly declared transparent icon <image> slots as native PPTX picture objects")
     pptx.add_argument("--report", type=Path)
+    pptx.add_argument("--figure", action="store_true",
+                      help="Group native card layers and recover editable scientific text on a scaled canvas")
 
     slots = commands.add_parser("list-slots", help="Extract semantic visual slots from a Scene IR JSON")
     slots.add_argument("--scene", required=True, type=Path)
@@ -585,7 +587,11 @@ def _run(args):
         from harness.svg_validator import report_json
 
         _check_report_path(args.report, args.svg, args.output)
-        report = export_pptx(args.svg, args.output, allow_raster=args.allow_raster)
+        if args.figure:
+            from harness.editable_figure import export_figure
+            report = export_figure(args.svg, args.output, allow_raster=args.allow_raster)
+        else:
+            report = export_pptx(args.svg, args.output, allow_raster=args.allow_raster)
         if args.report:
             report_json(args.report, report)
         return report
