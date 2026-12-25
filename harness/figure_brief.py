@@ -49,6 +49,9 @@ def render(settings, reading, brief):
         ('构图锚点', brief.get('anchor'))):
         if value:
             lines.append(f'- {label} {_quote(value)}')
+    if mode in ('draw','revise') and isinstance(brief.get('flow'),dict) and 'illustration' in brief['flow']:
+        from .interior import prompt
+        lines.extend(prompt(brief['flow']['illustration'],_quote))
     for name, part in reading.get('modules', {}).items():
         page = part.get('source', profile['source'])[0]
         lines.extend(['', f"## 模块 {_quote(name)} · PDF 第 {page} 页", ''])
@@ -103,7 +106,8 @@ def render(settings, reading, brief):
                       '对照印刷版复核每条旁路和判断出口。用户明确限定交付范围时遵守其要求。'])
     lines.append('仅按当前用户请求执行。未获授权不得外发、覆盖或发布。')
     if brief.get('flow'):
-        lines = [line.replace('按 paper-2 分层。','按 paper-3 分层。') for line in lines]
+        curve='paper-4' if 'illustration' in brief['flow'] else 'paper-3'
+        lines = [line.replace('按 paper-2 分层。','按 '+curve+' 分层。') for line in lines]
     return '\n'.join(lines)+'\n'
 
 

@@ -30,7 +30,7 @@ macOS 也可双击仓库根目录的 `Install-Paper-Figures.command` 完成同�
 
 ## 本地扩展 · 先拟任务，按图验收
 
-本地 CAP V5 使用当前目录的 paper.py。短请求由助手补齐 [逐线任务与三个构图备选](paper-figure-workflow/references/anchors.md#先写本图提示词再排线)。新建分层方法图用 brief.flow 逐条登记真实输入、判定、拒绝出口和禁止依赖。references 先生成 task_prompt，study 对照实际线路的端口、页码和可达性。所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
+本地 CAP V6 使用当前目录的 paper.py。先看[匿名物件示例](paper-figure-workflow/templates/interior.svg)与[局部科学插画](paper-figure-workflow/references/interior.md)。助手依据本文写 brief.illustration，工作台在去字图检查卡片内图形与并列彩度。短请求由助手补齐 [逐线任务与三个构图备选](paper-figure-workflow/references/anchors.md#先写本图提示词再排线)。新建分层方法图用 brief.flow 逐条登记真实输入、判定、拒绝出口和禁止依赖。references 先生成 task_prompt，study 对照实际线路的端口、页码和可达性。所有语义卡均有厚度，分区底色更浅。study 给出路由检查与 replay.json。换环境重放时用同一原稿、同一版本的输入、字体及工具，在新目录执行 figures study --anchor 锚点文件 --match 旧版复现记录。前后不一致时先检查文件、工具和字体。详见[复绘说明](paper-figure-workflow/references/anchors.md)。
 
 ## 本地扩展 · 几何锚点与凸版层次
 

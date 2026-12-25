@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="376" viewBox="0 0 900 376">
+<title>Three ways to show a change. Anonymous visual examples, no observations.</title>
+<defs>
+ <g id="strip" fill="#ffffff" stroke="#24444C" stroke-width="1.5">
+  <path d="M0 0H121L133 12V34H0Z"/>
+  <rect x="9" y="8" width="24" height="18" rx="2" fill="#A3C7CB"/>
+  <rect x="39" y="8" width="17" height="18" rx="2" fill="#D7E2E8"/>
+  <rect x="62" y="8" width="36" height="18" rx="2" fill="#A3C7CB"/>
+  <rect x="104" y="8" width="17" height="18" rx="2" fill="#D7E2E8"/>
+ </g>
+ <g id="page" stroke="#24444C" stroke-width="1.7">
+  <path fill="white" d="M0 0 H46 L60 14 V69 H0Z"/><path d="M46 0 V14 H60" fill="#BDCED9"/>
+  <path d="M7 0H21V20L14 15L7 20Z" fill="#D7B379"/>
+  <path d="M9 28H47M9 35H51M9 55H37" fill="none"/>
+  <rect x="8" y="41" width="43" height="8" fill="#F8E7B6" stroke="#AE8346"/>
+  <path d="M11 45H25 M30 45H46" stroke-width="3.5"/>
+ </g>
+ <g id="pair" stroke="#24444C" stroke-width="1.6">
+  <rect x="0" y="0" width="105" height="60" rx="4" fill="#fff"/>
+  <path d="M9 15H37M9 24H51M9 33H56M9 42H35" fill="none"/>
+  <rect x="67" y="10" width="26" height="40" fill="#B6D6CF" rx="2"/>
+ </g>
+ <g id="arrow" fill="#24444C"><path d="M0 0h41" stroke="#24444C" stroke-width="2"/><path d="M41 -5L51 0 41 5Z"/></g>
+</defs>
+<rect width="900" height="376" fill="white"/>
+<g fill="#18383F" font-family="Georgia,serif" font-size="22">
+ <rect x="8" y="8" width="884" height="112" rx="12" fill="#F0F6F5"/>
+ <text x="27" y="54" font-weight="bold">Keep a reference</text><text x="27" y="84" font-size="18">Align equivalent fields</text>
+ <use xlink:href="#pair" x="303" y="33"/><use xlink:href="#arrow" x="433" y="63"/>
+ <use xlink:href="#pair" x="509" y="33"/><rect x="576" y="43" width="26" height="40" rx="2" fill="#284653"/>
+ <path d="M576 41V24H602V41" fill="none" stroke="#954A57" stroke-width="2"/>
+ <text x="660" y="59" font-size="18">One field changes</text><text x="660" y="84" font-size="18">The rest stays fixed</text>
+ <rect x="8" y="132" width="884" height="112" rx="12" fill="#F6F3EE"/>
+ <text x="27" y="178" font-weight="bold">Follow one object</text><text x="27" y="208" font-size="18">Repeat the identifying detail</text>
+ <use xlink:href="#page" x="312" y="153"/><use xlink:href="#arrow" x="393" y="188"/>
+ <circle cx="470" cy="188" r="18" fill="#BDDBD5" stroke="#24444C" stroke-width="2"/>
+ <path d="M461 188L467 195L478 181" fill="none" stroke="#24444C" stroke-width="3.5"/>
+ <use xlink:href="#arrow" x="491" y="188"/><use xlink:href="#page" x="556" y="153"/>
+ <use xlink:href="#arrow" x="627" y="198"/>
+ <rect x="695" y="186" width="129" height="24" rx="3" fill="#F8E7B6" stroke="#AE8346" stroke-width="1.5"/>
+ <path d="M704 198H746 M761 198H809" stroke="#24444C" stroke-width="10"/>
+ <rect x="8" y="256" width="884" height="112" rx="12" fill="#F6F1F5"/>
+ <text x="27" y="302" font-weight="bold">Compare in place</text><text x="27" y="332" font-size="18">Mark only the difference</text>
+ <use xlink:href="#strip" x="313" y="273"/><use xlink:href="#strip" x="313" y="317"/>
+ <rect x="375" y="325" width="36" height="18" rx="2" fill="#CC95A2" stroke="#24444C" stroke-width="1.5"/>
+ <path d="M381 341L391 327M390 341L400 327M399 341L409 327" stroke="#58434F" stroke-width="1.5"/>
+ <rect x="372" y="275" width="42" height="74" rx="4" fill="none" stroke="#914254" stroke-width="2.4"/>
+ <path d="M414 312 H512" stroke="#914254" stroke-width="1.7"/>
+ <text x="525" y="305" font-size="18">Combine position, contour and ink</text><text x="525" y="332" font-size="18">so the change survives grayscale</text>
+</g>
+</svg>

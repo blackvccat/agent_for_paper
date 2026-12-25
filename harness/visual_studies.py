@@ -610,9 +610,11 @@ def references(desk,spec,catalog=None,refresh=False):
                 finishes=spec.get('finishes',{}) if selections else {})
     if threads:result['threads']=threads
     from .figure_brief import save_brief
-    prompt_path=save_brief(desk,settings,result,spec.get('brief',{}))
-    if 'flow' in spec.get('brief',{}) and spec['brief'].get('mode','draw') in ('draw','revise'):
-        result['flow']=spec['brief']['flow']
+    from .interior import prepare
+    brief=prepare(spec.get('brief',{}),result)
+    prompt_path=save_brief(desk,settings,result,brief)
+    if 'flow' in brief and brief.get('mode','draw') in ('draw','revise'):
+        result['flow']=brief['flow']
     result['task_prompt_sha256']=hashlib.sha256(Path(prompt_path).read_bytes()).hexdigest()
     save(path,result)
     # Each entry is a design question, not a prescribed pictogram.

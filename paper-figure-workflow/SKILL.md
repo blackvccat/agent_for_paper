@@ -28,6 +28,10 @@ metadata:
 2. **把短句写成任务。** 提炼任务范围、目标图、一个关键科学问题、证据页、对象变化与保留项、分支条件、锚点、配色、版心和验收办法。新制方法图按下文执行 start 与 references。根据用户要求和原文自行填写 reading.json 的 purpose、modules 与 visual_plan，按需在根部加 `"brief":{"mode":"draw","request":"短句","palette":"色卡","anchor":"本图版式标识","constraints":["保留条件"]}`。mode 可为 draw、revise、review、layout、plot、prompt。references 校验原文后自动生成 `task_prompt` 所指的本地 Markdown，画前读取并用于下一步。新建或重排分层方法图时，先对照三种不同的构图并按[逐线模板](references/anchors.md#先写本图提示词再排线)写 brief.flow，声明起止节点、信号、条件、证据页、终止节点与禁止依赖。目标是让读者能独立追踪主角。brief.route_plan 可补充分支说明。不得从已经画好的线逆向生成验收答案。图中的 logic.facts 单独依据原文填写。若用户要求先看提示词，先简要展示再执行。工作台绑定提示词摘要。它不产生新事实或权限。其他路径直接在内部按同一结构拟定任务，不为生成文件而重跑工作台。
 3. **接着完成。** 用户要画或改就继续执行，勿止于写提示词。优先依据同稿证据改动必要局部，保持几何锚点、凸版明度与科学记号。检查 study.routing 中的异常和旁路，记录复核依据。沿用冻结稿时在新目录用 figures study --anchor 与 --match 核对 replay.json，保留复现记录。自动检验实际栏宽、灰度和去字稿，按审阅结果改进。统计图保留量纲与数据色阶。只需审阅时输出问题和依据；只要提示词时仅给提示词。简短交代新图、主要差异和未解决项。不得据短句擅自覆盖原稿、回填、提交外部服务或发布。
 
+## 分层方法图的卡内插画
+
+CAP V6 的绘制和改稿先按[机制与对象](references/interior.md)读[可复用的局部示意](templates/interior.svg)。先用相同参照画出最小变化，再布置端口。助手自动补齐 brief.flow 和 brief.illustration，执行 references 后先读本图任务。按 paper-4 处理承载面。study 复核 interior 的去字区域与并列彩度。自查遗漏，独立读者复读科学含义。预览、原生 PPTX 与重放检查按同一图稿交付。
+
 ## 默认交付可编辑 PowerPoint
 
 每次新制或修订论文图，按[卡片与可编辑交付](references/editable-figures.md)主动生成专用提示词。所有功能卡片都需要有厚度，分区底保持浅色。普通工作台与混合管线都应同时交付 PPTX、矢量 PDF、SVG 和预览。文字、卡面、纸边、线条及端点箭头分别可改。检查重开文件和实际渲染，明确披露公式回退或自由端点。只审不改、只写提示词和明确的格式限制优先。

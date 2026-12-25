@@ -272,6 +272,8 @@ def card_surface(score, name, level, bounds, contour):
     below = min(score.area[1], p.h-p.dy) - y - h
     scale = min(1., w/22, h/22, (right-.35)/1.46, (below-.35)/2.52)
     modern = score.card_depth == 2
+    strength = 1.
+    interior = bool(getattr(score,'interior',None))
     if modern:
         depth['version'] = 2
         scale = min(1., w/19, h/19, (right-.17)/1.46, (below-.17)/2.52)
@@ -291,6 +293,10 @@ def card_surface(score, name, level, bounds, contour):
                 strength = 1. if level == 'L2' else .84
                 depth.update(contact=shade(.18), edge=shade(.46 if level=='L2' else .39),
                              dx_pt=round(1.46*scale*strength,3), dy_pt=round(2.52*scale*strength,3))
+            if interior:
+                depth.update(contact=shade(.145),edge=shade(.42 if level=='L2' else .35),
+                             highlight_pt=.40,dx_pt=round(1.23*scale*strength,3),
+                             dy_pt=round(2.1*scale*strength,3))
             for layer, ratio in (('contact',1.), ('edge',.71)):
                 translated = type(bounds)(x+depth['dx_pt']*ratio, y+depth['dy_pt']*ratio, w, h)
                 score.outline(translated, taper, depth[layer], None, 0, None, cut, radius)
@@ -309,7 +315,9 @@ def card_surface(score, name, level, bounds, contour):
                 path = 'M'+' L'.join(f'{a} {b}' for a,b in inset[-(2 if cut else 1):]+inset[:2])
             else:
                 path = f'M{u} {y+h-2.8} V{v+r} Q{u} {v} {u+r} {v} H{x+w-2.8}'
-            p.path(path, None, depth['light'], .72)
+            if interior and not (taper or cut):
+                path=f'M{u} {y+max(r+1,h*.54)} V{v+r} Q{u} {v} {u+r} {v} H{x+max(r+1,w*.66)}'
+            p.path(path, None, depth['light'], depth.get('highlight_pt',.72))
         for parent in p.parents:
             need(len(parent)==len(depth['layers']), 'Unexpected relief layer count')
             for node, layer in zip(parent,depth['layers']):
@@ -360,6 +368,8 @@ def audit(scopes, ink):
             report.update(version=2, curve='paper-2', ink=ink)
     if rows and 'tone' in rows[0]:
         report.update(version=3,curve='paper-3')
+        if any(t.get('interior_version') for t in scopes.values()):
+            report.update(version=4,curve='paper-4')
     return report
 
 
@@ -382,12 +392,15 @@ def _linear(lightness,a,b):
 
 
 @lru_cache(maxsize=4096)
-def print_face(base, ink, area, stage=False, secondary=False, emphasis=False):
+def print_face(base, ink, area, stage=False, secondary=False, emphasis=False,
+               *, interior=False, quiet=False, peer=False):
     """Follow seed hue in OKLab. Role controls chroma, area controls luminance."""
     from math import hypot
     need(isfinite(area) and area>0,'Invalid print area')
     size = area/(area+4200)
     target = .858+.076*size if stage else .474+.397*size
+    if interior:
+        target = .876+.058*size if stage else .575+.296*size
     floor = 4.5*(luminance(ink)+.05)-.05
     need(floor<.98, 'Choose darker text ink')
     target = max(target, floor+.005)
@@ -395,6 +408,9 @@ def print_face(base, ink, area, stage=False, secondary=False, emphasis=False):
     chroma = hypot(ca,cb)
     role = .060 if emphasis else .023 if secondary else .038
     amount = .010 if stage else role*(1-.3*size)
+    if interior:
+        role = .030 if quiet and peer else .019 if quiet else .037 if peer else .048 if emphasis else .022 if secondary else .031
+        amount = .009 if stage else role*(1-.36*size)
     factor = min(4., amount/max(1e-9,chroma)) if chroma>.002 else 0.
     # Reduce chroma before clipping. Keep area ordering independent of hue.
     for _ in range(28):

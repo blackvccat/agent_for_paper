@@ -5,4 +5,4 @@
 - 查看 [模块清单](module.json)，确认输入、工具、硬阻塞和交付契约。使用本文件所在目录的 `paper.py`，以本地版本为准，不委托同名缓存副本。
 - 用 [Harness CLI](harness/cli.py) 执行本地确定性操作。运行 `python3 harness/cli.py --help` 查看命令。
 
-- CAP V5 分层方法图从论文独立拟定三种构图和 brief.flow，执行 references 生成本图提示词后才排图。先按实际依赖走通路径，再对齐端口。所有语义卡都有短纸边和亮线。检查 study 的 routing、禁行路径、实印灰度与去字小稿。保留可编辑 PPTX。只读或限定格式依用户意图执行。
+- CAP V6 先看[卡内示例](paper-figure-workflow/templates/interior.svg)和[局部作图与复核](paper-figure-workflow/references/interior.md)。助手自动按本稿填 brief.illustration。检查去字稿的对象、变化、去向与 study 的 interior 提示。分层方法图从论文独立拟定三种构图和 brief.flow，执行 references 生成本图提示词后才排图。先按实际依赖走通路径，再对齐端口。所有语义卡都有短纸边和亮线。检查 study 的 routing、禁行路径、实印灰度与去字小稿。保留可编辑 PPTX。只读或限定格式依用户意图执行。

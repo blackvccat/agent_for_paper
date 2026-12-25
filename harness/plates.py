@@ -93,6 +93,7 @@ class Score:
         self.academic=None
         self.relief=False
         self.card_depth=False
+        self.interior=None
         self.structural_frames=False
         self.secondary_groups=set()
         self.ink=self.color('ink')
@@ -156,6 +157,7 @@ class Score:
             self.ink=self.p.ink=self.palette['print.text']
             self.p.stock=data['print_profile']['inks']
         self.method_flow=data.get('method_flow',{}).get(name)
+        self.interior=(self.method_flow or {}).get('illustration')
         self.academic=data.get('academic',{}).get(name)
         self.structural_frames=bool(data.get('structure_version') and
                                     (data.get('method') or name in data.get('directed',[])))
@@ -361,7 +363,10 @@ class Score:
                     if self.method_flow:
                         from .relief import print_face
                         emphasis=self.prefix+key in self.method_flow.get('emphasis',[])
-                        paper=print_face(pigment,ink,w*h,group,secondary,emphasis)
+                        quiet=bool(self.interior and self.prefix+key in self.interior.get('quiet',[]))
+                        peer=bool(self.interior and any(self.prefix+key in pair for pair in self.interior.get('peers',[])))
+                        paper=print_face(pigment,ink,w*h,group,secondary,emphasis,
+                                         interior=bool(self.interior),quiet=quiet,peer=peer)
                     else:
                         paper=(plate_face(pigment,ink,w*h,group) if self.card_depth==2
                                else face(pigment,ink,w*h))
@@ -402,6 +407,8 @@ class Score:
                 style['radius']=2.65 if secondary else 3.1
                 if self.method_flow:
                     weight=1.22 if emphasis else .81 if secondary else 1.02
+                    if self.interior:
+                        weight=.74 if quiet else 1.06 if emphasis or peer else .72 if secondary else .87
         contour=(taper,paper,ink,weight,dash,cut,style.get('radius',3))
         self.contours[self.prefix+key]=contour
         if self.card_depth:
@@ -451,7 +458,9 @@ class Score:
         if self.relief:
             self.frames[key].update(pigment=pigment,fill=paper)
             if self.method_flow:
-                self.frames[key].update(tone='stage' if group else 'focus' if emphasis else
+                if self.interior:
+                    self.frames[key].update(interior_version=1)
+                self.frames[key].update(tone='stage' if group else 'quiet' if quiet else 'peer' if peer else 'focus' if emphasis else
                                         'support' if secondary else 'operation')
         if self.card_depth:
             self.frames[key].update(card_surface=surface,level=level)
@@ -1996,7 +2005,7 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
         from .figure_brief import bind_prompts
         bind_prompts(desk,data)
         if data.get('method_flow'):
-            data['relief_curve']='paper-3'
+            data['relief_curve']='paper-4' if any('illustration' in f for f in data['method_flow'].values()) else 'paper-3'
             for item in data['method_flow']:
                 plan=data.get('academic',{}).get(item) or {}
                 need(plan.get('layered_cards') and plan.get('relief',True),
@@ -2111,6 +2120,11 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
             detail_proof(target/('proof-'+key),pilot)
             focus_proof(target/('proof-'+key),notes[key])
             notes[key]['copyeditor']['collisions']=proof['collisions']
+            if pilot.interior:
+                from .interior import inspect_proof
+                local=inspect_proof(pilot.interior,notes[key]['artist'],target/('proof-'+key+'.ink.png'))
+                notes[key]['reviewer']['interior']=local
+                result.setdefault('interior',{})[key]=local
         (target/'editorial.json').write_text(json.dumps(notes,ensure_ascii=False,indent=2),encoding='utf8')
         result['editorial']=str(target/'editorial.json')
         from .method_quality import review_gaps

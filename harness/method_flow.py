@@ -26,6 +26,9 @@ def validate(plan):
     blocked = plan.get('forbid', [])
     need(isinstance(blocked, list) and all(isinstance(p,list) and len(p)==2 and
          all(isinstance(n,str) and n in nodes for n in p) for p in blocked), 'Invalid forbidden path')
+    if 'illustration' in plan:
+        from .interior import validate as check_interior
+        check_interior(plan['illustration'],plan)
     return plan
 
 

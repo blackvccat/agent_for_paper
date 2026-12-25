@@ -20,3 +20,4 @@ __pycache__/
 
 # Editable structural input, not a local render.
 !/paper-figure-workflow/templates/hybrid.structure.svg
+!/paper-figure-workflow/templates/interior.svg
