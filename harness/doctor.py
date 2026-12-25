@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = "paper-figure-in-place-patcher"
 REQUIRED_INDEX = {
     "harness/interior.py", "paper-figure-workflow/references/interior.md",
+    "harness/motif_review.py", "paper-figure-workflow/references/motifs.md",
     "paper-figure-workflow/templates/interior.svg",
     "harness/method_flow.py",
     "harness/route_audit.py",

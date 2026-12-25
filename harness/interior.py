@@ -17,6 +17,9 @@ def validate(plan, flow):
                 and len(keys)==len(set(keys)))
     need(group(plan.get('cards')) and plan['cards'], 'Identify the illustrated cards in the flow')
     need(group(plan.get('quiet',[])), 'Unknown quiet card')
+    if 'motifs' in plan:
+        from .motif_review import validate as validate_motifs
+        validate_motifs(plan['motifs'], nodes)
     pairs=plan.get('peers',[])
     need(isinstance(pairs,list) and all(group(pair) and len(pair)==2 for pair in pairs),
          'Each peer pair requires two different flow nodes')
@@ -58,6 +61,10 @@ def prompt(plan,quote):
                   '沿用同稿锚点。依次对照卡内插画、纸面明暗、端口汇合。分区最浅，功能卡都有短纸边和贴影，'
                   '内槽用细边、对齐和遮挡，最强局部对比留给证据。先看实际栏宽去字与灰度，再核对公式和出口。'
                   '记录实际读图分歧。检查 PPTX 的分组、可编辑文字、卡内物件和跨卡连接。'])
+    # Old readings must render the original byte-for-byte brief for replay.
+    if 'motifs' in plan:
+        from .motif_review import instructions
+        lines.extend(instructions(plan, quote))
     if plan.get('draft'):
         lines.append('以上为从阅读记录提取的初稿。按原文明确关键卡片和变化部位，必要时补写 brief.illustration 再生成。')
     return lines

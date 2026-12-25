@@ -1,5 +1,8 @@
 # 论文原位补图模块入口
 
+**CAP V8 · 卡内插画。** 先读[卡内科学插画与图标复用](paper-figure-workflow/references/motifs.md)。每篇主动构思不同的主物件，在 brief.illustration.motifs 记录身份、计数和操作。独立选择 flow.emphasis。先读 references 的 task_prompt 和 illustration_prompt，后查 study 的 motifs。多图自动运行 figures motifs --svg 联看，结合去字稿判读。保留同一对象的身份，替换含义不同的重复图标。仅审图或只要提示词时保持原范围。
+
+
 - 用户用中文或英文提出论文配图、改图、图表审阅、版面调整等请求时，主动采用本地版本。若前文明确是配图工作，“继续画”“图 2 再改一版”“换成单栏”等也按同一任务处理。用户无需提供专用命令、长提示词或阶段确认。
 - 先完整读取 [唯一工作流规则](paper-figure-workflow/SKILL.md)，按其中的短请求规则自动拟定任务并执行。仅询问原理、评估可行性、修改工作流本身或仅索要提示词时，不要启动绘图或回填。
 - 查看 [模块清单](module.json)，确认输入、工具、硬阻塞和交付契约。使用本文件所在目录的 `paper.py`，以本地版本为准，不委托同名缓存副本。

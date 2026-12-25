@@ -2137,6 +2137,9 @@ def studies(desk,spec,edition=None,*,draft=None,anchor=None,match=None):
                 local=inspect_proof(pilot.interior,notes[key]['artist'],target/('proof-'+key+'.ink.png'))
                 notes[key]['reviewer']['interior']=local
                 result.setdefault('interior',{})[key]=local
+                # Advisory only. Keep this out of both archived editions and their digests.
+                from .motif_review import inspect as inventory
+                result.setdefault('motifs',{})[key]=inventory(target/('proof-'+key+'.svg'), pilot.interior)
         (target/'editorial.json').write_text(json.dumps(notes,ensure_ascii=False,indent=2),encoding='utf8')
         result['editorial']=str(target/'editorial.json')
         from .method_quality import review_gaps

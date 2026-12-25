@@ -1,5 +1,8 @@
 # Agent for Paper
 
+**CAP V8 · 卡内插画。** 先读[卡内科学插画与图标复用](paper-figure-workflow/references/motifs.md)。每篇主动构思不同的主物件，在 brief.illustration.motifs 记录身份、计数和操作。独立选择 flow.emphasis。先读 references 的 task_prompt 和 illustration_prompt，后查 study 的 motifs。多图自动运行 figures motifs --svg 联看，结合去字稿判读。保留同一对象的身份，替换含义不同的重复图标。仅审图或只要提示词时保持原范围。
+
+
 **[v3.65.0-harness 正式版](https://github.com/blackvccat/agent_for_paper/releases/tag/v3.65.0)** · [安装与升级](#第一次安装) · [发布说明](CHANGELOG.md) · [工作流契约](paper-figure-workflow/SKILL.md) · [输入输出清单](module.json)
 
 把论文中的问题、方法与数据做成可编辑科研图。适合需要讲清方法、重画统计图，或在没有 LaTeX 源码时为 PDF 补图的作者。保留原论文语言。默认只做获准的图稿，正文、图注和排版调整需单独授权。

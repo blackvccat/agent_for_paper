@@ -49,6 +49,9 @@ def icon_treatment(medium='', inks=()):
     return style(('Minimalist 2D flat vector icon, Filled Outline / Lineal Color style. '
             'Clean uniform black or dark outlines with rounded ends, simple geometric '
             'silhouettes, solid flat color fills, clear open gaps at print size. ' + pigment +
+            'Give different concepts distinct silhouettes. Use negative space and one purposeful '
+            'detail to show the action. Keep the identifying contour of a recurring subject. '
+            'Avoid generic paper, gear and brain symbols unless the subject calls for them. '
             'Match outline weight, scale and palette across the set. Center each subject '
             'isolated on a pure white background. No gradients, no shadows, no text, '
             'no 3D, lighting, textures, emoji, mascots, arrows, logos or watermarks.'),hexes if len(hexes)>=2 else None)

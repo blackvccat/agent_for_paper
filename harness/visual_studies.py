@@ -638,7 +638,14 @@ def references(desk,spec,catalog=None,refresh=False):
                               shared=sorted(common),observation=row.get('observation','')))
             used.add(identity(row))
         explore[key]=dict(design_questions({**profile,**part}),analogies=sorted(other,key=lambda r:-len(r['shared']))[:2])
-    return dict(status='pass',task_prompt=prompt_path,notes=len(examples),indexed=len(gallery),warning=warning,
+    advice = {}
+    if brief.get('mode','draw') in ('draw','revise','prompt') and (
+            'flow' in brief or any(g in ('architecture','framework','method') for g in profile.get('genres',[]))):
+        # Provide the automatic directions even when replaying a pre-V8 prompt.
+        from .motif_review import instructions
+        from .figure_brief import _quote
+        advice['illustration_prompt'] = '\n'.join(instructions(brief.get('flow',{}).get('illustration'), _quote))
+    return dict(status='pass',task_prompt=prompt_path,**advice,notes=len(examples),indexed=len(gallery),warning=warning,
                 visual_plans=plans,visual_questions=questions,explore=explore,
                 source=_GALLERY+'data/figures.json' if gallery else None,
                 modules={k:[r.get('id',r['title']) for r in v['examples']] for k,v in modules.items()},
